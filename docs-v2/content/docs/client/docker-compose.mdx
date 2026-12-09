@@ -83,6 +83,7 @@ come only from labels.
 | `portr.name` | service name | Label shown in logs and the inspector. |
 | `portr.basic_auth` | — | HTTP only. `user:password` required to reach the tunnel. |
 | `portr.host_header` | — | HTTP only. Host header sent to the service. Use `rewrite` for the local address, or any hostname. |
+| `portr.scheme` | `http` | HTTP only. `https` reaches the service over TLS. See the note below. |
 
 Unknown `portr.*` labels are rejected, so a typo such as `portr.prot` is
 reported instead of silently ignored. A service with invalid labels is skipped
@@ -95,6 +96,14 @@ unreachable, it is retried with backoff, up to every five minutes.
   running the same project against one Portr server will collide. Set
   `portr.subdomain` explicitly, for example from an environment variable:
   `portr.subdomain: "${USER}-app"`.
+</Callout>
+
+<Callout type="warn">
+  Portr reaches a service by its container IP address, so with
+  `portr.scheme: https` the service's certificate must be valid for that IP
+  and its CA must be trusted inside the `portr` container. Most container
+  certificates are not, and the tunnel then answers with a 503 TLS error page.
+  Serving plain HTTP inside the compose network is usually simpler.
 </Callout>
 
 ## Networking
