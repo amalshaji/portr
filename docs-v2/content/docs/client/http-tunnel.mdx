@@ -31,8 +31,9 @@ portr http '[::1]:8000'
 The IPv6 form is quoted because zsh treats the brackets as a glob pattern.
 
 This is the same as setting `host:` on a saved tunnel. Traffic between
-`portr` and that host is plain HTTP on your network. With `--host-header
-rewrite`, the Host header becomes that address.
+`portr` and that host is plain HTTP on your network, unless the target is an
+`https://` URL (see below). With `--host-header rewrite`, the Host header
+becomes that address.
 
 <Callout type="info">
   This also starts the portr inspector on [http://localhost:7777](http://localhost:7777) by default, where you can inspect and replay HTTP requests. Change `dashboard_port` in the client config to move it to another local port, or set `disable_dashboard: true` to skip starting it entirely.
@@ -67,6 +68,38 @@ tunnels:
 </Callout>
 
 `host_header` is only valid on `type: http` tunnels. The inspector always records the original public host, not the rewritten one.
+
+## Tunneling a local HTTPS site
+
+If your local server only speaks HTTPS — for example a site secured by
+Laravel Herd, Valet or mkcert — pass the target as a URL:
+
+```bash
+portr http https://myapp.test --host-header myapp.test
+portr http https://myapp.test:8443 --host-header myapp.test
+```
+
+The port defaults to 443 for `https://` and 80 for `http://`. Virtual-host-based
+servers route on the Host header, so pass `--host-header` with the site's
+name, or they will not recognize the public host.
+
+Or per tunnel in the config file:
+
+```yaml
+tunnels:
+  - name: myapp
+    subdomain: myapp
+    host: myapp.test
+    port: 443
+    scheme: https
+    host_header: myapp.test
+```
+
+The local certificate is verified against your system trust store, so a local
+development CA works once it is installed there. If the TLS handshake fails, for
+example because the certificate is not trusted or the server does not speak
+HTTPS, the tunnel answers with a 503 page that says so. `scheme` is only valid on
+`type: http` tunnels.
 
 ## Password-protecting a tunnel
 

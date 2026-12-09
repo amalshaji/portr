@@ -64,3 +64,34 @@ func TestHttpTunnelFromContextAcceptsHostPort(t *testing.T) {
 		t.Fatalf("unexpected tunnel: %+v", tunnel)
 	}
 }
+
+func TestHttpTunnelFromContextAcceptsHTTPSURL(t *testing.T) {
+	set := flag.NewFlagSet("http", flag.ContinueOnError)
+	if err := set.Parse([]string{"https://myapp.test"}); err != nil {
+		t.Fatal(err)
+	}
+	tunnel, err := httpTunnelFromContext(cli.NewContext(nil, set, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tunnel.Host != "myapp.test" || tunnel.Port != 443 || tunnel.Scheme != "https" {
+		t.Fatalf("unexpected tunnel: %+v", tunnel)
+	}
+	if tunnel.HostHeader != "" {
+		t.Fatalf("expected no host header, got %q", tunnel.HostHeader)
+	}
+}
+
+func TestHttpTunnelFromContextKeepsSchemeEmptyForPort(t *testing.T) {
+	set := flag.NewFlagSet("http", flag.ContinueOnError)
+	if err := set.Parse([]string{"5999"}); err != nil {
+		t.Fatal(err)
+	}
+	tunnel, err := httpTunnelFromContext(cli.NewContext(nil, set, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tunnel.Scheme != "" {
+		t.Fatalf("expected empty scheme, got %q", tunnel.Scheme)
+	}
+}

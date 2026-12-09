@@ -12,7 +12,7 @@ func httpCmd() *cli.Command {
 	return &cli.Command{
 		Name:      "http",
 		Usage:     "Expose http/ws port",
-		ArgsUsage: "<port | host:port>",
+		ArgsUsage: "<port | host:port | http(s)://host[:port]>",
 		Flags: []cli.Flag{
 			&cli.StringFlag{
 				Name:    "subdomain",
@@ -37,7 +37,7 @@ func httpCmd() *cli.Command {
 }
 
 func httpTunnelFromContext(c *cli.Context) (*config.Tunnel, error) {
-	host, port, err := parseLocalTarget(c.Args().First())
+	scheme, host, port, err := parseHTTPTarget(c.Args().First())
 	if err != nil {
 		return nil, err
 	}
@@ -45,6 +45,7 @@ func httpTunnelFromContext(c *cli.Context) (*config.Tunnel, error) {
 	return &config.Tunnel{
 		Host:       host,
 		Port:       port,
+		Scheme:     scheme,
 		Subdomain:  httpSubdomainFromContext(c),
 		Type:       constants.Http,
 		HostHeader: c.String("host-header"),
