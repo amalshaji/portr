@@ -75,13 +75,16 @@ If your local server only speaks HTTPS — for example a site secured by
 Laravel Herd, Valet or mkcert — pass the target as a URL:
 
 ```bash
-portr http https://myapp.test --host-header myapp.test
-portr http https://myapp.test:8443 --host-header myapp.test
+portr http https://myapp.test
+portr http https://myapp.test:8443
 ```
 
-The port defaults to 443 for `https://` and 80 for `http://`. Virtual-host-based
-servers route on the Host header, so pass `--host-header` with the site's
-name, or they will not recognize the public host.
+The port defaults to 443 for `https://` and 80 for `http://`. Because
+virtual-host-based servers route on the Host header, a URL target sends that
+host as the Host header (`myapp.test`, or `myapp.test:8443` with a non-default
+port). `--host-header` overrides it. The `port` and `host:port` forms, and
+tunnels in the config file, still pass the public host unless `host_header` is
+set.
 
 Or per tunnel in the config file:
 
