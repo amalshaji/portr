@@ -315,3 +315,30 @@ func newTestManager() *Manager {
 	manager.SetEventLogger(log.New(io.Discard), "Tunnel event")
 	return manager
 }
+
+func TestStartTunnelPassesSchemeToWorker(t *testing.T) {
+	var got clientcfg.ClientConfig
+	var shutdowns atomic.Int32
+	manager := newTestManager()
+	manager.newWorker = func(cfg clientcfg.ClientConfig, _ func(tunneltransport.Event)) tunneltransport.Worker {
+		got = cfg
+		return failingWorker{startErr: errors.New("stop here"), shutdowns: &shutdowns}
+	}
+
+	_, _ = manager.StartTunnel(context.Background(), StartTunnelRequest{
+		Type: constants.Http, Host: "myapp.test", Port: 443, PoolSize: 1, Scheme: "https",
+	})
+	if got.Tunnel.Scheme != "https" || got.Tunnel.LocalScheme() != "https" {
+		t.Fatalf("expected scheme https to reach the worker, got %q", got.Tunnel.Scheme)
+	}
+}
+
+func TestStartTunnelRejectsInvalidScheme(t *testing.T) {
+	manager := newTestManager()
+	_, err := manager.StartTunnel(context.Background(), StartTunnelRequest{
+		Type: constants.Http, Port: 443, PoolSize: 1, Scheme: "ftp",
+	})
+	if err == nil || !strings.Contains(err.Error(), "scheme") {
+		t.Fatalf("expected a scheme error, got %v", err)
+	}
+}

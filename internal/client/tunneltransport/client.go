@@ -3,6 +3,8 @@ package tunneltransport
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -54,6 +56,8 @@ type Client struct {
 	localMu         sync.Mutex
 	localTransport  *http.Transport
 	localEndpoint   string
+	// localRootCAs overrides the system roots for https targets; tests only.
+	localRootCAs *x509.CertPool
 }
 
 func (s *Client) setTUIActive(active bool) {
@@ -241,7 +245,15 @@ func (s *Client) httpTunnel(src net.Conn, localEndpoint string) {
 }
 
 func writeLocalServerUnavailable(writer io.Writer, localEndpoint string) error {
-	htmlContent := []byte(utils.LocalServerNotOnline(localEndpoint))
+	return writeLocalError(writer, "local-server-not-online", utils.LocalServerNotOnline(localEndpoint))
+}
+
+func writeLocalTLSError(writer io.Writer) error {
+	return writeLocalError(writer, "local-tls-error", utils.LocalTLSError())
+}
+
+func writeLocalError(writer io.Writer, reason, page string) error {
+	htmlContent := []byte(page)
 	response := &http.Response{
 		Status:        "503 Service Unavailable",
 		StatusCode:    http.StatusServiceUnavailable,
@@ -254,8 +266,17 @@ func writeLocalServerUnavailable(writer io.Writer, localEndpoint string) error {
 	}
 	response.Header.Set("Content-Type", "text/html")
 	response.Header.Set("X-Portr-Error", "true")
-	response.Header.Set("X-Portr-Error-Reason", "local-server-not-online")
+	response.Header.Set("X-Portr-Error-Reason", reason)
 	return response.Write(writer)
+}
+
+// isLocalTLSError reports whether err comes from the TLS handshake with an
+// https target, as opposed to the target being unreachable.
+func isLocalTLSError(err error) bool {
+	var verifyErr *tls.CertificateVerificationError
+	var recordErr tls.RecordHeaderError
+	var alertErr tls.AlertError
+	return errors.As(err, &verifyErr) || errors.As(err, &recordErr) || errors.As(err, &alertErr)
 }
 
 // localHTTPTransport returns the transport shared by every tunnel stream, so
@@ -270,9 +291,17 @@ func (s *Client) localHTTPTransport(localEndpoint string) *http.Transport {
 		s.localTransport.CloseIdleConnections()
 	}
 	s.localEndpoint = localEndpoint
+	// The dial is pinned to the local endpoint, so a proxy CONNECT cannot work
+	// for https targets.
+	proxy := http.ProxyFromEnvironment
+	if s.config.Tunnel.LocalScheme() == "https" {
+		proxy = nil
+	}
 	s.localTransport = &http.Transport{
-		Proxy:             http.ProxyFromEnvironment,
-		ForceAttemptHTTP2: false,
+		Proxy:               proxy,
+		ForceAttemptHTTP2:   false,
+		TLSClientConfig:     s.localTLSConfig(localEndpoint),
+		TLSHandshakeTimeout: 10 * time.Second,
 		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
 			d := net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second}
 			return d.DialContext(ctx, network, localEndpoint)
@@ -282,6 +311,16 @@ func (s *Client) localHTTPTransport(localEndpoint string) *http.Transport {
 		IdleConnTimeout:     90 * time.Second,
 	}
 	return s.localTransport
+}
+
+// localTLSConfig verifies an https target against the system roots, using the
+// target's hostname for SNI.
+func (s *Client) localTLSConfig(localEndpoint string) *tls.Config {
+	host, _, err := net.SplitHostPort(localEndpoint)
+	if err != nil {
+		host = localEndpoint
+	}
+	return &tls.Config{ServerName: host, RootCAs: s.localRootCAs}
 }
 
 func (s *Client) closeLocalTransport() {
@@ -296,7 +335,7 @@ func (s *Client) httpTunnelReverseProxy(src net.Conn, localEndpoint string) {
 	defer src.Close()
 
 	target := &url.URL{
-		Scheme: "http",
+		Scheme: s.config.Tunnel.LocalScheme(),
 		Host:   localEndpoint,
 	}
 
@@ -352,9 +391,12 @@ func (s *Client) httpTunnelReverseProxy(src net.Conn, localEndpoint string) {
 			s.logDebug("HTTP reverse proxy failed", err)
 		}
 
-		htmlContent := utils.LocalServerNotOnline(localEndpoint)
+		reason, htmlContent := "local-server-not-online", utils.LocalServerNotOnline(localEndpoint)
+		if isLocalTLSError(err) {
+			reason, htmlContent = "local-tls-error", utils.LocalTLSError()
+		}
 		writer.Header().Set("X-Portr-Error", "true")
-		writer.Header().Set("X-Portr-Error-Reason", "local-server-not-online")
+		writer.Header().Set("X-Portr-Error-Reason", reason)
 		writer.Header().Set("Content-Type", "text/html")
 		writer.WriteHeader(http.StatusServiceUnavailable)
 		_, _ = writer.Write([]byte(htmlContent))

@@ -29,6 +29,7 @@ type Tunnel struct {
 	RemotePort           int
 	PoolSize             int    `yaml:"pool_size"`
 	HostHeader           string `yaml:"host_header"`
+	Scheme               string `yaml:"scheme"`
 	BasicAuth            string `yaml:"basic_auth"`
 }
 
@@ -63,6 +64,14 @@ func (t *Tunnel) SetDefaults() {
 func (t *Tunnel) Validate() error {
 	if strings.TrimSpace(t.HostHeader) != "" && t.Type != constants.Http {
 		return fmt.Errorf("host_header is only supported for http tunnels")
+	}
+
+	switch {
+	case t.Scheme == "":
+	case t.Type != constants.Http:
+		return fmt.Errorf("scheme is only supported for http tunnels")
+	case t.Scheme != "http" && t.Scheme != "https":
+		return fmt.Errorf("scheme must be http or https")
 	}
 
 	if err := t.validateBasicAuth(); err != nil {
@@ -106,6 +115,14 @@ func (t *Tunnel) Validate() error {
 
 func (t *Tunnel) GetLocalAddr() string {
 	return net.JoinHostPort(t.Host, strconv.Itoa(t.Port))
+}
+
+// LocalScheme returns the scheme used to reach the local service.
+func (t *Tunnel) LocalScheme() string {
+	if t.Scheme == "https" {
+		return "https"
+	}
+	return "http"
 }
 
 // ResolvedHostHeader returns the Host header to send to the local service, or

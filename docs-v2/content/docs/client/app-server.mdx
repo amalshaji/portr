@@ -265,6 +265,7 @@ curl -X POST http://127.0.0.1:7778/api/v1/tunnels \
 | `response_tmpl_file` | string | Stub only | Stub response template file path, resolved from the app-server process working directory. |
 | `basic_auth` | string | No | `user:password` credential required to reach the tunnel URL. HTTP and stub tunnels only. |
 | `host_header` | string | HTTP only | Host header sent to the local server. Use `rewrite` for the local address, or any literal hostname. Defaults to passing the public host through. |
+| `scheme` | string | HTTP only | `http` (default) or `https` to reach the local server over TLS. See [tunneling a local HTTPS site](/docs/client/http-tunnel#tunneling-a-local-https-site). |
 | `callback_url` | string | No | Single webhook URL for lifecycle events. |
 | `callback_urls` | string[] | No | Additional webhook URLs for lifecycle events. Duplicate URLs are ignored. |
 
