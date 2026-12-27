@@ -1,17 +1,33 @@
 package db
 
 import (
+	"context"
+	"database/sql"
+	"fmt"
 	"log"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/amalshaji/portr/internal/server/config"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/stdlib"
 	_ "github.com/mattn/go-sqlite3"
 	"gorm.io/driver/postgres"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 )
+
+// maxPostgresConns stays well below the PostgreSQL default of 100 connections,
+// so bursts wait for a free connection instead of failing. It leaves room for
+// separate admin and tunnel processes and overlapping deploys.
+const maxPostgresConns = 25
+
+// postgresStatementTimeout ends any query that runs, or waits for a lock, for
+// too long. Without it, a few stuck queries could hold every pooled connection
+// and leave all other callers waiting forever.
+const postgresStatementTimeout = 10 * time.Second
 
 type Db struct {
 	Conn   *gorm.DB
@@ -22,6 +38,22 @@ func New(config *config.DatabaseConfig) *Db {
 	return &Db{
 		config: config,
 	}
+}
+
+func openPostgres(url string) (*sql.DB, error) {
+	config, err := pgx.ParseConfig(url)
+	if err != nil {
+		return nil, err
+	}
+
+	// Set the timeout after connecting instead of as a startup parameter, which
+	// poolers such as PgBouncer reject.
+	conn := stdlib.OpenDB(*config, stdlib.OptionAfterConnect(func(ctx context.Context, conn *pgx.Conn) error {
+		_, err := conn.Exec(ctx, fmt.Sprintf("SET statement_timeout = %d", postgresStatementTimeout.Milliseconds()))
+		return err
+	}))
+	conn.SetMaxOpenConns(maxPostgresConns)
+	return conn, nil
 }
 
 func (d *Db) Connect() {
@@ -64,7 +96,11 @@ func (d *Db) Connect() {
 			}
 		}
 	case "postgres", "postgresql":
-		d.Conn, err = gorm.Open(postgres.Open(d.config.Url), &gorm.Config{})
+		var conn *sql.DB
+		conn, err = openPostgres(d.config.Url)
+		if err == nil {
+			d.Conn, err = gorm.Open(postgres.New(postgres.Config{Conn: conn}), &gorm.Config{})
+		}
 	default:
 		log.Fatalf("unsupported database driver: %s", d.config.Driver)
 	}
