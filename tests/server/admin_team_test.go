@@ -3,12 +3,16 @@ package server_test
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
+	serverAdmin "github.com/amalshaji/portr/internal/server/admin"
 	"github.com/amalshaji/portr/internal/server/admin/models"
+	"gorm.io/gorm"
 )
 
 type teamResponse struct {
@@ -316,5 +320,72 @@ func TestAddUser_NonAdminForbidden(t *testing.T) {
 
 	if resp.StatusCode != http.StatusForbidden {
 		t.Fatalf("expected status %d Forbidden for non-admin, got %d", http.StatusForbidden, resp.StatusCode)
+	}
+}
+
+func removeTeamUser(t *testing.T, srv *serverAdmin.Server, session *models.Session, teamUser *models.TeamUser) int {
+	t.Helper()
+
+	req := httptest.NewRequest("DELETE", fmt.Sprintf("/api/v1/team/users/%d", teamUser.ID), nil)
+	req.Header.Set("Cookie", SessionCookieValue(session))
+	req.Header.Set("X-Team-Slug", teamUser.Team.Slug)
+
+	resp := DoRequest(t, srv, req)
+	defer resp.Body.Close()
+	return resp.StatusCode
+}
+
+func TestRemoveUser_LastSuperuserCannotBeDeleted(t *testing.T) {
+	db, cleanup := NewTestDB(t)
+	defer cleanup()
+
+	owner := CreateTestUser(t, db, "owner@example.com", true)
+	_, ownerTeamUser := CreateTeamAndTeamUser(t, db, "Default Team", owner, models.RoleAdmin)
+	// Another user must not count as a remaining superuser.
+	_ = CreateTestUser(t, db, "member@example.com", false)
+	srv := NewTestServer(t, db)
+
+	if status := removeTeamUser(t, srv, CreateSessionForUser(t, db, owner), ownerTeamUser); status != http.StatusBadRequest {
+		t.Errorf("expected status 400 when removing the last superuser, got %d", status)
+	}
+	if err := db.First(&models.User{}, owner.ID).Error; err != nil {
+		t.Errorf("expected the last superuser to remain: %v", err)
+	}
+	if err := db.First(&models.TeamUser{}, ownerTeamUser.ID).Error; err != nil {
+		t.Errorf("expected the team membership to be rolled back: %v", err)
+	}
+}
+
+func TestRemoveUser_SuperuserCanBeDeletedWhenAnotherRemains(t *testing.T) {
+	db, cleanup := NewTestDB(t)
+	defer cleanup()
+
+	owner := CreateTestUser(t, db, "owner@example.com", true)
+	_, ownerTeamUser := CreateTeamAndTeamUser(t, db, "Default Team", owner, models.RoleAdmin)
+	_ = CreateTestUser(t, db, "second@example.com", true)
+	srv := NewTestServer(t, db)
+
+	if status := removeTeamUser(t, srv, CreateSessionForUser(t, db, owner), ownerTeamUser); status != http.StatusOK {
+		t.Fatalf("expected status 200 when another superuser remains, got %d", status)
+	}
+	if err := db.First(&models.User{}, owner.ID).Error; !errors.Is(err, gorm.ErrRecordNotFound) {
+		t.Fatalf("expected the user to be deleted, got error %v", err)
+	}
+}
+
+func TestRemoveUser_LastSuperuserCanLeaveOneOfSeveralTeams(t *testing.T) {
+	db, cleanup := NewTestDB(t)
+	defer cleanup()
+
+	owner := CreateTestUser(t, db, "owner@example.com", true)
+	_, ownerTeamUser := CreateTeamAndTeamUser(t, db, "Default Team", owner, models.RoleAdmin)
+	_, _ = CreateTeamAndTeamUser(t, db, "Second Team", owner, models.RoleAdmin)
+	srv := NewTestServer(t, db)
+
+	if status := removeTeamUser(t, srv, CreateSessionForUser(t, db, owner), ownerTeamUser); status != http.StatusOK {
+		t.Fatalf("expected status 200 when another membership remains, got %d", status)
+	}
+	if err := db.First(&models.User{}, owner.ID).Error; err != nil {
+		t.Fatalf("expected the superuser to remain: %v", err)
 	}
 }
