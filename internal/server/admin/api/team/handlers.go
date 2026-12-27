@@ -11,6 +11,7 @@ import (
 	"github.com/gofiber/fiber/v2"
 	"github.com/gofiber/fiber/v2/middleware/session"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 type Handler struct {
@@ -424,6 +425,26 @@ func (h *Handler) RemoveUser(c *fiber.Ctx) error {
 
 	// If user has no other teams, delete the user entirely
 	if otherTeamCount == 0 {
+		// Without a superuser the server cannot be administered, and without any
+		// users the next visitor to sign up would become superuser. Lock the rows
+		// so that superusers removed at the same moment cannot all be deleted.
+		if teamUserToDelete.User.IsSuperuser {
+			var superuserIDs []uint
+			if err := tx.Model(&models.User{}).Clauses(clause.Locking{Strength: "UPDATE"}).
+				Where("is_superuser = ?", true).Order("id").Pluck("id", &superuserIDs).Error; err != nil {
+				tx.Rollback()
+				return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
+					"error": "Failed to check remaining superusers",
+				})
+			}
+			if len(superuserIDs) <= 1 {
+				tx.Rollback()
+				return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+					"error": "Cannot remove the last superuser",
+				})
+			}
+		}
+
 		if err := tx.Delete(&teamUserToDelete.User).Error; err != nil {
 			tx.Rollback()
 			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
