@@ -275,8 +275,10 @@ func writeLocalError(writer io.Writer, reason, page string) error {
 func isLocalTLSError(err error) bool {
 	var verifyErr *tls.CertificateVerificationError
 	var recordErr tls.RecordHeaderError
-	var alertErr tls.AlertError
-	return errors.As(err, &verifyErr) || errors.As(err, &recordErr) || errors.As(err, &alertErr)
+	// crypto/tls reports an alert sent by the server as a net.OpError.
+	var opErr *net.OpError
+	return errors.As(err, &verifyErr) || errors.As(err, &recordErr) ||
+		(errors.As(err, &opErr) && opErr.Op == "remote error")
 }
 
 // localHTTPTransport returns the transport shared by every tunnel stream, so

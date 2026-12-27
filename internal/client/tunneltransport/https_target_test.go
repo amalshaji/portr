@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -88,6 +89,27 @@ func TestHTTPSTargetReportsPlainHTTPServerAsTLSError(t *testing.T) {
 	assertLocalError(t, response, "local-tls-error")
 }
 
+// alertingTLSConfig makes the server reject every handshake with an alert.
+func alertingTLSConfig() *tls.Config {
+	return &tls.Config{GetConfigForClient: func(*tls.ClientHelloInfo) (*tls.Config, error) {
+		return nil, errors.New("handshake refused")
+	}}
+}
+
+func TestHTTPSTargetReportsServerAlertAsTLSError(t *testing.T) {
+	backend := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {}))
+	backend.TLS = alertingTLSConfig()
+	backend.StartTLS()
+	defer backend.Close()
+
+	client := httpsTunnelClient(nil)
+	defer client.closeLocalTransport()
+	response := runRawRequest(t, client, strings.TrimPrefix(backend.URL, "https://"),
+		"GET / HTTP/1.1\r\nHost: test.example\r\nConnection: close\r\n\r\n")
+
+	assertLocalError(t, response, "local-tls-error")
+}
+
 func TestHTTPSTargetUnreachableIsNotOnline(t *testing.T) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -117,6 +139,30 @@ func TestWebSocketUpgradeReportsUntrustedCertificate(t *testing.T) {
 	go serveWebSocketEcho(listener, make(chan string, 1))
 
 	client := httpsTunnelClient(x509.NewCertPool())
+	response := runRawRequest(t, client, rawListener.Addr().String(), strings.Join([]string{
+		"GET /ws HTTP/1.1",
+		"Host: test.example",
+		"Connection: Upgrade",
+		"Upgrade: websocket",
+		"Sec-WebSocket-Version: 13",
+		"Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==",
+		"",
+		"",
+	}, "\r\n"))
+
+	assertLocalError(t, response, "local-tls-error")
+}
+
+func TestWebSocketUpgradeReportsServerAlert(t *testing.T) {
+	rawListener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	listener := tls.NewListener(rawListener, alertingTLSConfig())
+	t.Cleanup(func() { _ = listener.Close() })
+	go serveWebSocketEcho(listener, make(chan string, 1))
+
+	client := httpsTunnelClient(nil)
 	response := runRawRequest(t, client, rawListener.Addr().String(), strings.Join([]string{
 		"GET /ws HTTP/1.1",
 		"Host: test.example",
