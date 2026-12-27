@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"sync"
 	"time"
@@ -140,7 +141,9 @@ func (s *Session) Close() error {
 			s.closeErr = s.client.Close()
 		}
 		if s.listener != nil {
-			if err := s.listener.Close(); err != nil && s.closeErr == nil {
+			// The client is already closed, so cancelling the remote forward can
+			// fail with EOF even though the shutdown succeeded.
+			if err := s.listener.Close(); err != nil && !errors.Is(err, io.EOF) && s.closeErr == nil {
 				s.closeErr = err
 			}
 		}

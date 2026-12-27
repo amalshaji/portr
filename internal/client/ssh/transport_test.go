@@ -2,6 +2,8 @@ package ssh
 
 import (
 	"errors"
+	"io"
+	"net"
 	"testing"
 	"time"
 
@@ -52,6 +54,24 @@ func TestCheckKeepAliveTimesOut(t *testing.T) {
 	close(blocked)
 	if err == nil || err.Error() != "ssh keepalive timed out" {
 		t.Fatalf("expected timeout, got %v", err)
+	}
+}
+
+type closeErrListener struct {
+	net.Listener
+	err error
+}
+
+func (l closeErrListener) Close() error { return l.err }
+
+func TestSessionCloseIgnoresListenerEOF(t *testing.T) {
+	if err := (&Session{listener: closeErrListener{err: io.EOF}}).Close(); err != nil {
+		t.Fatalf("expected EOF from listener close to be ignored, got %v", err)
+	}
+
+	closeErr := errors.New("close failed")
+	if err := (&Session{listener: closeErrListener{err: closeErr}}).Close(); !errors.Is(err, closeErr) {
+		t.Fatalf("expected listener close error, got %v", err)
 	}
 }
 
