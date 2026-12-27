@@ -306,8 +306,8 @@ func (h *tunnelHarness) close(t *testing.T) {
 		case <-time.After(testTimeout):
 			t.Error("timed out waiting for SSH server shutdown")
 		}
-		h.waitForConnectionClosed(t)
 	}
+	h.waitForConnectionClosed(t)
 	h.publicServer.Close()
 }
 
