@@ -69,7 +69,12 @@ func safeNextPath(raw string) (string, bool) {
 
 func (h *Handler) GetAuthConfig(c *fiber.Ctx) error {
 	var userCount int64
-	h.db.Model(&models.User{}).Count(&userCount)
+	if err := h.db.Model(&models.User{}).Count(&userCount).Error; err != nil {
+		log.Error("Failed to count users", "error", err)
+		return c.Status(fiber.StatusServiceUnavailable).JSON(fiber.Map{
+			"error": "Service unavailable, please try again later",
+		})
+	}
 
 	githubEnabled := h.githubService != nil && h.githubService.IsEnabled()
 
@@ -101,9 +106,15 @@ func (h *Handler) Login(c *fiber.Ctx) error {
 		})
 	}
 
-	// Check if this is the first user
+	// Check if this is the first user. A failed count must never be treated as
+	// zero users, since the first user becomes superuser.
 	var userCount int64
-	h.db.Model(&models.User{}).Count(&userCount)
+	if err := h.db.Model(&models.User{}).Count(&userCount).Error; err != nil {
+		log.Error("Failed to count users", "error", err)
+		return c.Status(fiber.StatusServiceUnavailable).JSON(fiber.Map{
+			"email": "Service unavailable, please try again later",
+		})
+	}
 	if userCount == 0 && len(input.Password) < 8 {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
 			"password": "Password must be at least 8 characters",
@@ -126,31 +137,29 @@ func (h *Handler) Login(c *fiber.Ctx) error {
 			})
 		}
 
-		if err := h.db.Create(user).Error; err != nil {
-			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+		// Create the user, default team and membership together, so a failure
+		// cannot leave a stray superuser behind
+		if err := h.db.Transaction(func(tx *gorm.DB) error {
+			if err := tx.Create(user).Error; err != nil {
+				return err
+			}
+
+			team := &models.Team{
+				Name: "Default Team",
+			}
+			if err := tx.Create(team).Error; err != nil {
+				return err
+			}
+
+			return tx.Create(&models.TeamUser{
+				UserID: user.ID,
+				TeamID: team.ID,
+				Role:   models.RoleAdmin,
+			}).Error
+		}); err != nil {
+			log.Error("Failed to create first user", "error", err)
+			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
 				"email": "Failed to create user",
-			})
-		}
-
-		// Create default team
-		team := &models.Team{
-			Name: "Default Team",
-		}
-		if err := h.db.Create(team).Error; err != nil {
-			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
-				"error": "Failed to create team",
-			})
-		}
-
-		// Add user to team
-		teamUser := &models.TeamUser{
-			UserID: user.ID,
-			TeamID: team.ID,
-			Role:   models.RoleAdmin,
-		}
-		if err := h.db.Create(teamUser).Error; err != nil {
-			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
-				"error": "Failed to add user to team",
 			})
 		}
 
