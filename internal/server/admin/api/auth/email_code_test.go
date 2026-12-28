@@ -91,8 +91,19 @@ func (b *browser) post(path, body string) (int, map[string]any) {
 	return resp.StatusCode, decoded
 }
 
+// send asks for a code, after GitHub sign-in if nothing is waiting yet.
 func (b *browser) send(email string) (int, map[string]any) {
 	b.t.Helper()
+	codes := services.NewLoginCodeService(b.db)
+	if _, err := codes.Find(context.Background(), b.cookies["__Host-portr_login"]); err != nil {
+		attempt, err := codes.BeginConnect(context.Background(), models.ProviderAccount{
+			Provider: models.ProviderGitHub, ID: "of " + models.NormalizeEmail(email),
+		})
+		if err != nil {
+			b.t.Fatal(err)
+		}
+		b.cookies["__Host-portr_login"] = attempt
+	}
 	return b.post("/code", fmt.Sprintf(`{"email":%q}`, email))
 }
 
@@ -292,8 +303,8 @@ func TestEmailCode_LimitsSendingAndGuessing(t *testing.T) {
 func TestEmailCode_RefusesBadInputAndFailedMail(t *testing.T) {
 	c := newCodeTest(t)
 	b := c.browser("192.0.2.1")
-	for _, email := range []string{"", "dev", "dev@example", "a@example.com\\r\\nBcc: b@example.com", strings.Repeat("a", 250) + "@example.com"} {
-		if status, body := b.post("/code", fmt.Sprintf(`{"email":"%s"}`, email)); status != http.StatusBadRequest || body["code"] != "invalid_email" {
+	for _, email := range []string{"", "dev", "dev@example", "a@example.com\r\nBcc: b@example.com", strings.Repeat("a", 250) + "@example.com"} {
+		if status, body := b.send(email); status != http.StatusBadRequest || body["code"] != "invalid_email" {
 			t.Errorf("%q: %d %v", email, status, body)
 		}
 	}
@@ -306,8 +317,24 @@ func TestEmailCode_RefusesBadInputAndFailedMail(t *testing.T) {
 		t.Fatalf("failed mail: %d %v", status, body)
 	}
 	var codes int64
-	c.db.Model(&models.LoginCode{}).Count(&codes)
+	c.db.Model(&models.LoginCode{}).Where("code_hash <> ''").Count(&codes)
 	if codes != 0 {
 		t.Fatal("a code that was never sent must not stay")
+	}
+	c.mailer.err = nil
+	if status, body := b.post("/code", `{"email":"dev@example.com"}`); status != http.StatusOK {
+		t.Fatalf("the account no longer waits: %d %v", status, body)
+	}
+	b.expect(c.mailer.code(), http.StatusOK, "")
+}
+
+func TestEmailCode_IsNotAWayToSignInByItself(t *testing.T) {
+	c := newCodeTest(t)
+	if err := c.db.Create(&models.User{Email: "dev@example.com"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	b := c.browser("192.0.2.1")
+	if status, body := b.post("/code", `{"email":"dev@example.com"}`); status != http.StatusBadRequest || body["code"] != "code_expired" || c.mailer.to != "" {
+		t.Fatalf("got %d %v, sent to %q", status, body, c.mailer.to)
 	}
 }
