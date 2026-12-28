@@ -444,6 +444,55 @@ func runTunnelDataFlowHTTP(t *testing.T, transport clientconfig.Transport) {
 	}
 }
 
+// An answer that starts before the upload ends must not cut either one off.
+func TestTunnelDataFlowAnswersDuringUpload(t *testing.T) {
+	for _, transport := range dataFlowTransports {
+		t.Run(string(transport), func(t *testing.T) {
+			backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_ = http.NewResponseController(w).EnableFullDuplex()
+				w.WriteHeader(http.StatusOK)
+				_, _ = io.WriteString(w, "started,")
+				w.(http.Flusher).Flush()
+				body, err := io.ReadAll(r.Body)
+				_, _ = fmt.Fprintf(w, "%s,%v", body, err)
+			}))
+			defer backend.Close()
+
+			harness := startHTTPTunnelHarness(t, transport, backend.URL)
+			ctx, cancel := context.WithTimeout(context.Background(), testTimeout)
+			defer cancel()
+			upload, uploadWriter := io.Pipe()
+			defer uploadWriter.Close()
+			// Do waits for the upload to be readable even after ctx ends.
+			context.AfterFunc(ctx, func() { _ = uploadWriter.CloseWithError(ctx.Err()) })
+			request, err := http.NewRequestWithContext(ctx, http.MethodPost, harness.publicServer.URL, upload)
+			if err != nil {
+				t.Fatal(err)
+			}
+			request.Host = harness.tunnelHost
+			go func() { _, _ = io.WriteString(uploadWriter, "one ") }()
+
+			response, err := http.DefaultClient.Do(request)
+			if err != nil {
+				t.Fatalf("answer did not start during the upload: %v", err)
+			}
+			defer response.Body.Close()
+			started := make([]byte, len("started,"))
+			if _, err := io.ReadFull(response.Body, started); err != nil {
+				t.Fatalf("read start of answer: %v", err)
+			}
+			if _, err := io.WriteString(uploadWriter, "two"); err != nil {
+				t.Fatalf("finish upload: %v", err)
+			}
+			_ = uploadWriter.Close()
+			rest, err := io.ReadAll(response.Body)
+			if err != nil || string(rest) != "one two,<nil>" {
+				t.Fatalf("rest of answer = %q, error %v", rest, err)
+			}
+		})
+	}
+}
+
 func TestTunnelDataFlowStreamsRequestBody(t *testing.T) {
 	for _, transport := range dataFlowTransports {
 		t.Run(string(transport), func(t *testing.T) {
