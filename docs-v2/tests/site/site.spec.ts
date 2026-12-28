@@ -52,6 +52,12 @@ test("legal pages fit a phone and offer signup only on the hosted site", async (
     await expect(page.locator('footer a[href="/pricing"]')).toHaveCount(
       hosted ? 1 : 0,
     );
+    await expect(page.locator('footer a[href$="/report-abuse"]')).toHaveCount(
+      hosted ? 1 : 0,
+    );
+    await expect(page.locator('main a[href$="/report-abuse"]')).toHaveCount(
+      hosted && path === "/acceptable-use" ? 1 : 0,
+    );
     expect(
       await page.evaluate(
         () => document.documentElement.scrollWidth - innerWidth,

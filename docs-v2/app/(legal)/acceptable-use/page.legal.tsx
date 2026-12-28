@@ -3,6 +3,8 @@ import {
   legalMetadata,
   SupportEmail,
 } from "@/components/site/legal/legal-page";
+import { REPORT_ABUSE_URL } from "@/lib/hosted";
+import { hostedSite } from "@/lib/legal-pages";
 
 export const metadata = legalMetadata(
   "Acceptable use policy",
@@ -19,8 +21,18 @@ export default function AcceptableUsePage() {
     >
       <h2>Report a harmful address</h2>
       <p>
-        Write to <SupportEmail /> with the full address and what you saw. A
-        screenshot helps. Please don’t send passwords or other private details.
+        {hostedSite ? (
+          <>
+            Use the <a href={REPORT_ABUSE_URL}>report form</a>, or write to{" "}
+            <SupportEmail />,
+          </>
+        ) : (
+          <>
+            Write to <SupportEmail />
+          </>
+        )}{" "}
+        with the full address and what you saw. If you write, a screenshot
+        helps. Please don’t send passwords or other private details.
       </p>
 
       <h2>What is not allowed</h2>

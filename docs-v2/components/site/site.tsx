@@ -3,7 +3,12 @@ import "./site.css";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { buttonVariants } from "@/components/ui/button";
-import { LOGIN_URL, REPO_URL, SIGNUP_URL } from "@/lib/hosted";
+import {
+  LOGIN_URL,
+  REPO_URL,
+  REPORT_ABUSE_URL,
+  SIGNUP_URL,
+} from "@/lib/hosted";
 import { hostedSite, LEGAL_PAGES, legalPages } from "@/lib/legal-pages";
 import { cn } from "@/lib/utils";
 import { Mark } from "./mark";
@@ -26,6 +31,7 @@ const footerLinks = [
   ["Self-host", "/docs/server"],
   ["GitHub", REPO_URL],
   ...(legalPages ? LEGAL_PAGES : []),
+  ...(hostedSite ? [["Report abuse", REPORT_ABUSE_URL]] : []),
 ];
 
 export function Site({ children }: { children: ReactNode }) {
