@@ -2,7 +2,18 @@ package models
 
 import "time"
 
-const ProviderGitHub = "github"
+const (
+	ProviderGitHub = "github"
+	ProviderGoogle = "google"
+)
+
+// ProviderName is how people know a provider.
+func ProviderName(provider string) string {
+	if provider == ProviderGoogle {
+		return "Google"
+	}
+	return "GitHub"
+}
 
 // ProviderAccount is an account at GitHub or Google that someone signed in
 // with. Email is empty unless the provider says it is verified.
@@ -12,6 +23,9 @@ type ProviderAccount struct {
 	Email     string
 	Name      string
 	AvatarURL string
+	// RunsMailbox means that the provider itself runs the mailbox, so the
+	// address certainly belongs to this account today.
+	RunsMailbox bool `gorm:"-"`
 }
 
 // UserIdentity connects a provider account to a user. The provider's ID says

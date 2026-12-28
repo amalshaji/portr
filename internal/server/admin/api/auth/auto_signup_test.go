@@ -118,7 +118,7 @@ func TestGitHubCallbackHostedSignupStartsWithoutTeam(t *testing.T) {
 	createAutoSignupSettings(t, db, models.AutoSignupDomain{Domain: "example.com", TeamID: team.ID})
 
 	verifier := &fakeGitHubService{verifiedEmail: "Dev@example.com"}
-	result, err := newGitHubLoginResolver(db, true).resolve(context.Background(), verifier, &services.GitHubUser{ID: 7}, &oauth2.Token{AccessToken: "token"})
+	result, err := newLoginResolver(db, true).resolveGitHub(context.Background(), verifier, &services.GitHubUser{ID: 7}, &oauth2.Token{AccessToken: "token"})
 	if err != nil {
 		t.Fatalf("resolve: %v", err)
 	}

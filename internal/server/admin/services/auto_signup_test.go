@@ -9,7 +9,7 @@ import (
 	"gorm.io/gorm"
 )
 
-func TestProvisionGitHubUserRechecksDisabledPolicyBeforeWriting(t *testing.T) {
+func TestProvisionUserRechecksDisabledPolicyBeforeWriting(t *testing.T) {
 	db := newAutoSignupServiceTestDB(t)
 
 	team := models.Team{Name: "Engineering"}
@@ -31,7 +31,7 @@ func TestProvisionGitHubUserRechecksDisabledPolicyBeforeWriting(t *testing.T) {
 		t.Fatalf("failed to disable auto signup: %v", err)
 	}
 
-	_, err := NewAutoSignupService(db).ProvisionGitHubUser(models.ProviderAccount{
+	_, err := NewAutoSignupService(db).ProvisionUser(models.ProviderAccount{
 		Provider: models.ProviderGitHub,
 		ID:       "12345",
 		Email:    "new-user@example.com",
@@ -52,7 +52,7 @@ func TestProvisionGitHubUserRechecksDisabledPolicyBeforeWriting(t *testing.T) {
 	}
 }
 
-func TestProvisionGitHubUserReusesLegacyMixedCaseUser(t *testing.T) {
+func TestProvisionUserReusesLegacyMixedCaseUser(t *testing.T) {
 	db := newAutoSignupServiceTestDB(t)
 
 	team := models.Team{Name: "Engineering"}
@@ -74,7 +74,7 @@ func TestProvisionGitHubUserReusesLegacyMixedCaseUser(t *testing.T) {
 		t.Fatalf("failed to create legacy user: %v", err)
 	}
 
-	result, err := NewAutoSignupService(db).ProvisionGitHubUser(models.ProviderAccount{
+	result, err := NewAutoSignupService(db).ProvisionUser(models.ProviderAccount{
 		Provider: models.ProviderGitHub,
 		ID:       "54321",
 		Email:    "member@example.com",

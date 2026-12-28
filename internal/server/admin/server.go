@@ -175,6 +175,8 @@ func (s *Server) setupAuthRoutes(v1 fiber.Router) {
 
 	authGroup.Get("/github", authHandler.GitHubLogin)
 	authGroup.Get("/github/callback", authHandler.GitHubCallback)
+	authGroup.Get("/google", authHandler.GoogleLogin)
+	authGroup.Get("/google/callback", authHandler.GoogleCallback)
 }
 
 func (s *Server) setupUserRoutes(v1 fiber.Router) {

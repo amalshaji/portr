@@ -77,6 +77,8 @@ type AdminConfig struct {
 	UseVite                bool
 	GithubClientID         string
 	GithubSecret           string
+	GoogleClientID         string
+	GoogleSecret           string
 	ServerURL              string
 	SshURL                 string
 	WsURL                  string
@@ -91,6 +93,10 @@ type AdminConfig struct {
 
 func (c *AdminConfig) GithubEnabled() bool {
 	return c.GithubClientID != "" && c.GithubSecret != ""
+}
+
+func (c *AdminConfig) GoogleEnabled() bool {
+	return c.GoogleClientID != "" && c.GoogleSecret != ""
 }
 
 // EmailEnabled reports whether email can be sent. Debug servers
@@ -128,6 +134,9 @@ func (c *Config) validateHosted() error {
 	}
 	if !c.Admin.EmailEnabled() {
 		return errors.New("PORTR_HOSTED needs to send email for sign-in codes: set PORTR_SMTP_HOST and PORTR_EMAIL_FROM")
+	}
+	if !c.Admin.Debug && (!c.Admin.GithubEnabled() || !c.Admin.GoogleEnabled()) {
+		return errors.New("PORTR_HOSTED needs both GitHub and Google sign-in: set the PORTR_ADMIN_GITHUB_CLIENT_* and PORTR_ADMIN_GOOGLE_CLIENT_* settings")
 	}
 	if !c.Database.isPrivate() {
 		return errors.New("PORTR_HOSTED needs an encrypted database connection: add sslmode=verify-full, or sslmode=require, to PORTR_DB_URL")
@@ -293,6 +302,8 @@ func new() *Config {
 			UseVite:                os.Getenv("PORTR_ADMIN_USE_VITE") == "true",
 			GithubClientID:         os.Getenv("PORTR_ADMIN_GITHUB_CLIENT_ID"),
 			GithubSecret:           os.Getenv("PORTR_ADMIN_GITHUB_CLIENT_SECRET"),
+			GoogleClientID:         os.Getenv("PORTR_ADMIN_GOOGLE_CLIENT_ID"),
+			GoogleSecret:           os.Getenv("PORTR_ADMIN_GOOGLE_CLIENT_SECRET"),
 			ServerURL:              serverURL,
 			SshURL:                 sshURL,
 			WsURL:                  wsURL,

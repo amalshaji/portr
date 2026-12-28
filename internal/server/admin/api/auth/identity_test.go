@@ -1,11 +1,14 @@
 package auth
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"testing"
+	"time"
 
 	"github.com/amalshaji/portr/internal/server/admin/middleware"
 	"github.com/amalshaji/portr/internal/server/admin/models"
@@ -15,9 +18,27 @@ import (
 	"github.com/gofiber/fiber/v2/middleware/session"
 )
 
+type fakeGoogleService struct {
+	state, nonce string
+	account      models.ProviderAccount
+}
+
+func (f *fakeGoogleService) AuthURL(state, _, nonce string) string {
+	f.state, f.nonce = state, nonce
+	return "/google/oauth"
+}
+
+func (f *fakeGoogleService) Account(_ context.Context, _, _, nonce string) (models.ProviderAccount, error) {
+	if nonce == "" || nonce != f.nonce {
+		return models.ProviderAccount{}, errors.New("wrong nonce")
+	}
+	return f.account, nil
+}
+
 type identityTest struct {
 	*codeTest
 	github *fakeGitHubService
+	google *fakeGoogleService
 }
 
 func newIdentityTest(t *testing.T, hosted bool) *identityTest {
@@ -26,15 +47,17 @@ func newIdentityTest(t *testing.T, hosted bool) *identityTest {
 	handler := NewHandler(db, session.New(), &serverConfig.AdminConfig{
 		Hosted: hosted, Debug: true, ClientIPHeader: "X-Test-IP", GithubClientID: "id", GithubSecret: "secret",
 	})
-	mailer, github := &fakeMailer{}, &fakeGitHubService{}
-	handler.mailer, handler.githubService = mailer, github
+	mailer, github, google := &fakeMailer{sent: make(chan string, 5)}, &fakeGitHubService{}, &fakeGoogleService{}
+	handler.mailer, handler.githubService, handler.googleService = mailer, github, google
 	app := fiber.New()
 	app.Get("/code", handler.GetCode)
 	app.Post("/code", handler.SendCode)
 	app.Post("/code/verify", handler.VerifyCode)
 	app.Get("/github", handler.GitHubLogin)
 	app.Get("/github/callback", handler.GitHubCallback)
-	return &identityTest{codeTest: &codeTest{t: t, db: db, app: app, mailer: mailer}, github: github}
+	app.Get("/google", handler.GoogleLogin)
+	app.Get("/google/callback", handler.GoogleCallback)
+	return &identityTest{codeTest: &codeTest{t: t, db: db, app: app, mailer: mailer}, github: github, google: google}
 }
 
 func (b *browser) get(path string) *http.Response {
@@ -64,6 +87,15 @@ func (i *identityTest) signInWithGitHub(b *browser, id int64, verifiedEmail stri
 	return b.get("/github/callback?code=ok&state=" + url.QueryEscape(i.github.state)).Header.Get("Location")
 }
 
+// signInWithGoogle returns the page that Google sign-in ends on.
+func (i *identityTest) signInWithGoogle(b *browser, id, verifiedEmail string, runsMailbox bool) string {
+	i.t.Helper()
+	i.google.account = models.ProviderAccount{Provider: models.ProviderGoogle, ID: id, Email: verifiedEmail, RunsMailbox: runsMailbox}
+	delete(b.cookies, middleware.SessionCookie)
+	b.get("/google")
+	return b.get("/google/callback?code=ok&state=" + url.QueryEscape(i.google.state)).Header.Get("Location")
+}
+
 // signedInAs returns the email of the person signed in, or nothing.
 func (b *browser) signedInAs() string {
 	var session models.Session
@@ -86,7 +118,7 @@ func (i *identityTest) addUser(email string, githubIDs ...int64) *models.User {
 	return user
 }
 
-func (i *identityTest) githubIDs(user *models.User) []string {
+func (i *identityTest) connectedIDs(user *models.User) []string {
 	ids := []string{}
 	i.db.Model(&models.UserIdentity{}).Where("user_id = ?", user.ID).Order("id").Pluck("provider_user_id", &ids)
 	return ids
@@ -122,7 +154,7 @@ func TestAccounts_ExistingEmailNeedsACode(t *testing.T) {
 	user := i.addUser("dev@example.com")
 	b := i.browser("192.0.2.1")
 
-	if page := i.signInWithGitHub(b, 7, "dev@example.com"); page != "/link-account" || b.signedInAs() != "" || len(i.githubIDs(user)) != 0 {
+	if page := i.signInWithGitHub(b, 7, "dev@example.com"); page != "/link-account" || b.signedInAs() != "" || len(i.connectedIDs(user)) != 0 {
 		t.Fatalf("an address alone opened the account: %s %q", page, b.signedInAs())
 	}
 	if status, body := b.verify("123456"); status != http.StatusBadRequest || body["code"] != "code_expired" {
@@ -132,12 +164,12 @@ func TestAccounts_ExistingEmailNeedsACode(t *testing.T) {
 		t.Fatalf("send: %d %v", status, body)
 	}
 	b.expect(otherCode(i.mailer.code()), http.StatusBadRequest, "code_wrong")
-	if len(i.githubIDs(user)) != 0 {
+	if len(i.connectedIDs(user)) != 0 {
 		t.Fatal("a wrong code connected GitHub")
 	}
 	b.expect(i.mailer.code(), http.StatusOK, "")
-	if b.signedInAs() != "dev@example.com" || len(i.githubIDs(user)) != 1 || i.users() != 1 {
-		t.Fatalf("signed in as %q with %v", b.signedInAs(), i.githubIDs(user))
+	if b.signedInAs() != "dev@example.com" || len(i.connectedIDs(user)) != 1 || i.users() != 1 {
+		t.Fatalf("signed in as %q with %v", b.signedInAs(), i.connectedIDs(user))
 	}
 
 	// From now on GitHub is enough.
@@ -157,8 +189,8 @@ func TestAccounts_OutdatedEmailCannotOpenTheAccount(t *testing.T) {
 		t.Fatalf("send: %d", status)
 	}
 	former.expect(i.mailer.code(), http.StatusOK, "")
-	if former.signedInAs() != "former@example.com" || len(i.githubIDs(user)) != 0 {
-		t.Fatalf("signed in as %q, victim has %v", former.signedInAs(), i.githubIDs(user))
+	if former.signedInAs() != "former@example.com" || len(i.connectedIDs(user)) != 0 {
+		t.Fatalf("signed in as %q, victim has %v", former.signedInAs(), i.connectedIDs(user))
 	}
 }
 
@@ -211,7 +243,7 @@ func TestAccounts_RefusesASecondGitHubAccount(t *testing.T) {
 	i.signInWithGitHub(b, 8, "")
 	b.post("/code", `{"connect":true,"email":"dev@example.com"}`)
 	b.expect(i.mailer.code(), http.StatusConflict, "other_account_connected")
-	if ids := i.githubIDs(user); b.signedInAs() != "" || len(ids) != 1 || ids[0] != "7" {
+	if ids := i.connectedIDs(user); b.signedInAs() != "" || len(ids) != 1 || ids[0] != "7" {
 		t.Fatalf("signed in as %q with %v", b.signedInAs(), ids)
 	}
 }
@@ -222,7 +254,7 @@ func TestAccounts_OrdinaryCodeDoesNotConnectAWaitingAccount(t *testing.T) {
 	b := i.browser("192.0.2.1")
 	i.signInWithGitHub(b, 7, "dev@example.com")
 	b.expect(b.mustSend("dev@example.com"), http.StatusOK, "")
-	if len(i.githubIDs(user)) != 0 {
+	if len(i.connectedIDs(user)) != 0 {
 		t.Fatal("GitHub was connected without asking")
 	}
 	if status, body := i.browser("192.0.2.9").post("/code", `{"connect":true}`); status != http.StatusBadRequest || body["code"] != "code_expired" {
@@ -244,7 +276,7 @@ func TestAccounts_ResendingKeepsTheWaitingAccount(t *testing.T) {
 		t.Fatal("only the browser that asked may see what it is waiting for")
 	}
 	b.expect(i.mailer.code(), http.StatusOK, "")
-	if len(i.githubIDs(user)) != 1 {
+	if len(i.connectedIDs(user)) != 1 {
 		t.Fatal("GitHub was not connected")
 	}
 }
@@ -254,7 +286,7 @@ func TestAccounts_SelfHostedStillConnectsByVerifiedEmail(t *testing.T) {
 	user := i.addUser("dev@example.com", 7)
 	b := i.browser("192.0.2.1")
 	i.signInWithGitHub(b, 8, "dev@example.com")
-	if ids := i.githubIDs(user); b.signedInAs() != "dev@example.com" || len(ids) != 1 || ids[0] != "8" {
+	if ids := i.connectedIDs(user); b.signedInAs() != "dev@example.com" || len(ids) != 1 || ids[0] != "8" {
 		t.Fatalf("signed in as %q with %v", b.signedInAs(), ids)
 	}
 	if page := i.signInWithGitHub(b, 9, ""); page != "/?code=private-email" {
@@ -286,6 +318,95 @@ func TestGitHubLogin_StateWorksOnceAndNextIsKept(t *testing.T) {
 	i.github.user, i.github.verifiedEmail = &services.GitHubUser{ID: 9}, "other@example.com"
 	b.get("/github?next=" + url.QueryEscape("/acme/users"))
 	if page := b.get("/github/callback?code=ok&state=" + url.QueryEscape(i.github.state)).Header.Get("Location"); page != "/link-account?next=%2Facme%2Fusers" {
+		t.Fatalf("landed on %s", page)
+	}
+}
+
+func TestAccounts_GoogleConnectsTheMailboxesItRuns(t *testing.T) {
+	i := newIdentityTest(t, true)
+	user := i.addUser("dev@gmail.com", 7)
+	b := i.browser("192.0.2.1")
+	if page := i.signInWithGoogle(b, "g1", "dev@gmail.com", true); page != "/new-team" || b.signedInAs() != "dev@gmail.com" {
+		t.Fatalf("landed on %s as %q", page, b.signedInAs())
+	}
+	if ids := i.connectedIDs(user); len(ids) != 2 {
+		t.Fatalf("connected accounts: %v", ids)
+	}
+	select {
+	case notice := <-i.mailer.sent:
+		if notice != "dev@gmail.com" {
+			t.Fatalf("notice went to %s", notice)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("no notice about the new way to sign in")
+	}
+}
+
+func TestAccounts_GoogleNeedsACodeForOtherMailboxes(t *testing.T) {
+	i := newIdentityTest(t, true)
+	user := i.addUser("dev@example.com")
+	b := i.browser("192.0.2.1")
+	if page := i.signInWithGoogle(b, "g1", "dev@example.com", false); page != "/link-account" || b.signedInAs() != "" || len(i.connectedIDs(user)) != 0 {
+		t.Fatalf("landed on %s as %q", page, b.signedInAs())
+	}
+	b.post("/code", `{"connect":true}`)
+	b.expect(i.mailer.code(), http.StatusOK, "")
+	if b.signedInAs() != "dev@example.com" || len(i.connectedIDs(user)) != 1 {
+		t.Fatalf("signed in as %q with %v", b.signedInAs(), i.connectedIDs(user))
+	}
+}
+
+func TestAccounts_GitHubGoogleAndACodeReachOneAccount(t *testing.T) {
+	i := newIdentityTest(t, true)
+	b := i.browser("192.0.2.1")
+	i.signInWithGitHub(b, 7, "dev@gmail.com")
+	i.signInWithGoogle(b, "g1", "dev@gmail.com", true)
+	if b.signedInAs() != "dev@gmail.com" {
+		t.Fatalf("Google signed in as %q", b.signedInAs())
+	}
+	<-i.mailer.sent
+	b.expect(b.mustSend("dev@gmail.com"), http.StatusOK, "")
+	if b.signedInAs() != "dev@gmail.com" || i.users() != 1 {
+		t.Fatalf("signed in as %q with %d accounts", b.signedInAs(), i.users())
+	}
+}
+
+func TestAccounts_RefusesASecondGoogleAccount(t *testing.T) {
+	i := newIdentityTest(t, true)
+	b := i.browser("192.0.2.1")
+	i.signInWithGoogle(b, "g1", "dev@example.com", true)
+	if page := i.signInWithGoogle(b, "g2", "dev@example.com", true); page != "/?code=other-account-connected" || b.signedInAs() != "" {
+		t.Fatalf("landed on %s as %q", page, b.signedInAs())
+	}
+}
+
+func TestAccounts_SelfHostedGoogleOnlyTrustsMailboxesItRuns(t *testing.T) {
+	i := newIdentityTest(t, false)
+	i.addUser("dev@example.com")
+	b := i.browser("192.0.2.1")
+	if page := i.signInWithGoogle(b, "g1", "dev@example.com", false); page != "/?code=google-email-not-accepted" || b.signedInAs() != "" {
+		t.Fatalf("landed on %s as %q", page, b.signedInAs())
+	}
+	i.signInWithGoogle(b, "g1", "dev@example.com", true)
+	if b.signedInAs() != "dev@example.com" {
+		t.Fatalf("signed in as %q", b.signedInAs())
+	}
+	// People without an account still need auto signup.
+	if page := i.signInWithGoogle(b, "g2", "stranger@gmail.com", true); page != "/?code=auto-signup-disabled" || i.users() != 1 {
+		t.Fatalf("landed on %s", page)
+	}
+}
+
+func TestOAuth_AnswerOfOneProviderDoesNotFinishAnother(t *testing.T) {
+	i := newIdentityTest(t, true)
+	i.google.account = models.ProviderAccount{Provider: models.ProviderGoogle, ID: "g1", Email: "dev@gmail.com", RunsMailbox: true}
+	b := i.browser("192.0.2.1")
+	b.get("/github")
+	if page := b.get("/google/callback?code=ok&state=" + url.QueryEscape(i.github.state)).Header.Get("Location"); page != "/?code=invalid-state" {
+		t.Fatalf("landed on %s", page)
+	}
+	b.get("/google")
+	if page := b.get("/google/callback?error=access_denied&state=" + url.QueryEscape(i.google.state)).Header.Get("Location"); page != "/?code=google-cancelled" {
 		t.Fatalf("landed on %s", page)
 	}
 }

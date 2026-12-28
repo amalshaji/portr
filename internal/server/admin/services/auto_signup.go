@@ -22,7 +22,7 @@ type AutoSignupSettings struct {
 	Domains  []models.AutoSignupDomain
 }
 
-type GitHubAutoSignupResult struct {
+type AutoSignupResult struct {
 	User models.User
 	Team models.Team
 }
@@ -106,9 +106,9 @@ func (s *AutoSignupService) UpdateSettings(enabled bool, input []AutoSignupDomai
 	return s.GetSettings()
 }
 
-func (s *AutoSignupService) ProvisionGitHubUser(account models.ProviderAccount) (*GitHubAutoSignupResult, error) {
+func (s *AutoSignupService) ProvisionUser(account models.ProviderAccount) (*AutoSignupResult, error) {
 	account.Email = models.NormalizeEmail(account.Email)
-	var result GitHubAutoSignupResult
+	var result AutoSignupResult
 
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		settings, err := autoSignupSettingsForUpdate(tx)
@@ -152,7 +152,7 @@ func (s *AutoSignupService) ProvisionGitHubUser(account models.ProviderAccount) 
 			return err
 		}
 
-		result = GitHubAutoSignupResult{User: user, Team: *team}
+		result = AutoSignupResult{User: user, Team: *team}
 		return nil
 	})
 	if err != nil {

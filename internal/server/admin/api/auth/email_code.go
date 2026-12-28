@@ -58,7 +58,7 @@ func (l *codeLimit) allowSend(network, email string) (time.Duration, bool) {
 func (h *Handler) SendCode(c *fiber.Ctx) error {
 	var input struct {
 		Email string `json:"email"`
-		// Connect keeps the GitHub account that is waiting to be connected. It
+		// Connect keeps the GitHub or Google account that is waiting to be connected. It
 		// is explicit, so that signing in with a code never connects one by
 		// surprise.
 		Connect bool `json:"connect"`
@@ -176,7 +176,15 @@ func (h *Handler) VerifyCode(c *fiber.Ctx) error {
 	if !errors.Is(err, services.ErrLoginCodeWrong) && !errors.Is(err, services.ErrLoginCodeGone) {
 		h.codeLimit.wrongAddress.Return(email)
 	}
-	if err != nil {
+	provider := models.ProviderName(waiting.Account.Provider)
+	switch {
+	case errors.Is(err, services.ErrOtherAccountConnected):
+		return codeError(c, fiber.StatusConflict, "other_account_connected",
+			fmt.Sprintf("Your Portr account is already connected to a different %s account. Sign in with that one, or with a code", provider))
+	case errors.Is(err, services.ErrAccountTaken):
+		return codeError(c, fiber.StatusConflict, "account_taken",
+			fmt.Sprintf("This %s account is already connected to another Portr account", provider))
+	case err != nil:
 		return h.signInError(c, err)
 	}
 	h.codeLimit.triedNetwork.Return(network)
@@ -199,10 +207,6 @@ func (h *Handler) signInError(c *fiber.Ctx, err error) error {
 		return codeError(c, fiber.StatusBadRequest, "code_wrong", "That code is not right. Check it and try again")
 	case errors.Is(err, services.ErrLoginCodeGone):
 		return codeError(c, fiber.StatusBadRequest, "code_expired", expiredCodeMessage)
-	case errors.Is(err, services.ErrOtherAccountConnected):
-		return codeError(c, fiber.StatusConflict, "other_account_connected", "Your Portr account is already connected to a different GitHub account. Sign in with that one, or with a code")
-	case errors.Is(err, services.ErrAccountTaken):
-		return codeError(c, fiber.StatusConflict, "account_taken", "This GitHub account is already connected to another Portr account")
 	default:
 		log.Error("Failed to sign in with a code", "error", err)
 		return codeError(c, fiber.StatusServiceUnavailable, "unavailable", "Service unavailable, please try again later")

@@ -7,6 +7,12 @@ import (
 
 func TestValidateHosted(t *testing.T) {
 	smtp := SMTPConfig{Host: "smtp.example.com", From: "hello@example.com"}
+	valid := AdminConfig{Hosted: true, SMTP: smtp, GithubClientID: "id", GithubSecret: "secret", GoogleClientID: "id", GoogleSecret: "secret"}
+	without := func(change func(*AdminConfig)) AdminConfig {
+		admin := valid
+		change(&admin)
+		return admin
+	}
 	tests := []struct {
 		name      string
 		transport TunnelTransport
@@ -14,10 +20,12 @@ func TestValidateHosted(t *testing.T) {
 		valid     bool
 	}{
 		{"self-hosted is not checked", TransportSSH, AdminConfig{}, true},
-		{"email signup", TransportWebSocket, AdminConfig{Hosted: true, SMTP: smtp}, true},
-		{"github without email", TransportWebSocket, AdminConfig{Hosted: true, GithubClientID: "id", GithubSecret: "secret"}, false},
-		{"ssh transport", TransportSSH, AdminConfig{Hosted: true, SMTP: smtp}, false},
-		{"no email", TransportWebSocket, AdminConfig{Hosted: true}, false},
+		{"complete", TransportWebSocket, valid, true},
+		{"ssh transport", TransportSSH, valid, false},
+		{"no email", TransportWebSocket, without(func(c *AdminConfig) { c.SMTP = SMTPConfig{} }), false},
+		{"no github", TransportWebSocket, without(func(c *AdminConfig) { c.GithubSecret = "" }), false},
+		{"no google", TransportWebSocket, without(func(c *AdminConfig) { c.GoogleSecret = "" }), false},
+		{"development", TransportWebSocket, AdminConfig{Hosted: true, Debug: true}, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -49,7 +57,7 @@ func TestHostedNeedsAPrivateDatabaseConnection(t *testing.T) {
 	} {
 		config := Config{
 			Transport: TransportWebSocket,
-			Admin:     AdminConfig{Hosted: true, SMTP: SMTPConfig{Host: "smtp.example.com", From: "hello@example.com"}},
+			Admin:     AdminConfig{Hosted: true, Debug: true},
 			Database:  DatabaseConfig{Url: url, Driver: strings.Split(url, "://")[0]},
 		}
 		if err := config.validateHosted(); (err == nil) != valid {

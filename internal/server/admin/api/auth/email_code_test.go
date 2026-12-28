@@ -24,9 +24,14 @@ import (
 type fakeMailer struct {
 	to, body string
 	err      error
+	sent     chan string // addresses that got something other than a code
 }
 
-func (m *fakeMailer) Send(_ context.Context, to, _, body string) error {
+func (m *fakeMailer) Send(_ context.Context, to, subject, body string) error {
+	if subject != "Your Portr sign-in code" {
+		m.sent <- to
+		return nil
+	}
 	m.to, m.body = to, body
 	return m.err
 }
@@ -46,7 +51,7 @@ func newCodeTest(t *testing.T) *codeTest {
 	db, cleanup := newAuthTestDB(t)
 	t.Cleanup(cleanup)
 	handler := NewHandler(db, nil, &serverConfig.AdminConfig{Hosted: true, Debug: true, ClientIPHeader: "X-Test-IP"})
-	mailer := &fakeMailer{}
+	mailer := &fakeMailer{sent: make(chan string, 5)}
 	handler.mailer = mailer
 	app := fiber.New()
 	app.Post("/code", handler.SendCode)
