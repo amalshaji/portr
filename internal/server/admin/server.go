@@ -65,15 +65,24 @@ func NewServer(cfg *serverConfig.AdminConfig, database *gorm.DB) *Server {
 		Format: "[${time}] ${status} - ${latency} ${method} ${path}\n",
 	}))
 
+	https := strings.HasPrefix(cfg.DomainAddress(), "https://")
+	app.Use(middleware.SecurityHeaders(https, cfg.UseVite))
+
 	app.Use(cors.New(cors.Config{
 		AllowOrigins:     cfg.DomainAddress(),
 		AllowMethods:     "GET,POST,HEAD,PUT,DELETE,PATCH",
-		AllowHeaders:     "Origin, Content-Type, Accept, Authorization, X-Team-Slug",
+		AllowHeaders:     "Origin, Content-Type, Accept, Authorization, X-Team-Slug, X-CSRF-Token",
 		AllowCredentials: true,
 	}))
 
 	// Create session store
-	store := session.New()
+	store := session.New(session.Config{
+		KeyLookup:      "cookie:" + middleware.OAuthCookie,
+		CookiePath:     "/",
+		CookieSecure:   true,
+		CookieHTTPOnly: true,
+		CookieSameSite: "Lax",
+	})
 
 	server := &Server{
 		app:            app,
@@ -97,7 +106,7 @@ func NewServer(cfg *serverConfig.AdminConfig, database *gorm.DB) *Server {
 }
 
 func (s *Server) setupRoutes() {
-	api := s.app.Group("/api")
+	api := s.app.Group("/api", middleware.RequireSameOrigin(s.config.DomainAddress()))
 	v1 := api.Group("/v1")
 
 	v1.Get("/healthcheck", func(c *fiber.Ctx) error {
@@ -226,6 +235,7 @@ func (s *Server) setupAdminRoutes(v1 fiber.Router) {
 }
 
 func (s *Server) handleIndex(c *fiber.Ctx) error {
+	middleware.EnsureCSRFCookie(c)
 	data := fiber.Map{
 		"UseVite":  s.config.UseVite,
 		"ViteTags": s.generateViteTags(),

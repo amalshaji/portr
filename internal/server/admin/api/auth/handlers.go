@@ -201,14 +201,7 @@ func (h *Handler) Login(c *fiber.Ctx) error {
 		})
 	}
 
-	c.Cookie(&fiber.Cookie{
-		Name:     "portr_session",
-		Value:    session.Token,
-		HTTPOnly: true,
-		Secure:   true,
-		MaxAge:   7 * 24 * 60 * 60,
-		SameSite: "Lax",
-	})
+	middleware.SetSessionCookies(c, session.Token)
 
 	// Get first team for redirect
 	var team models.Team
@@ -222,17 +215,12 @@ func (h *Handler) Login(c *fiber.Ctx) error {
 }
 
 func (h *Handler) Logout(c *fiber.Ctx) error {
-	token := c.Cookies("portr_session")
+	token := c.Cookies(middleware.SessionCookie)
 	if token != "" {
 		h.db.Where("token = ?", token).Delete(&models.Session{})
 	}
 
-	c.Cookie(&fiber.Cookie{
-		Name:     "portr_session",
-		Value:    "",
-		HTTPOnly: true,
-		MaxAge:   -1,
-	})
+	middleware.ClearSessionCookies(c)
 
 	return c.SendStatus(fiber.StatusOK)
 }
@@ -344,15 +332,7 @@ func (h *Handler) GitHubCallback(c *fiber.Ctx) error {
 		return c.Redirect("/?code=session-creation-failed", fiber.StatusFound)
 	}
 
-	// Set authentication cookie (same as regular login)
-	c.Cookie(&fiber.Cookie{
-		Name:     "portr_session",
-		Value:    session.Token,
-		HTTPOnly: true,
-		Secure:   true,
-		MaxAge:   7 * 24 * 60 * 60,
-		SameSite: "Lax",
-	})
+	middleware.SetSessionCookies(c, session.Token)
 
 	// Get next URL or default redirect
 	nextURL := sess.Get("portr_next_url")
