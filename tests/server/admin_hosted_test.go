@@ -407,7 +407,7 @@ func TestPasswords_OnlyOnSelfHostedServers(t *testing.T) {
 		session := CreateSessionForUser(t, db, user)
 
 		_, config, _ := callJSON(t, srv, "GET", "/api/v1/auth/auth-config", "", nil, "")
-		if config["password_enabled"] == hosted || config["email_code_enabled"] != hosted {
+		if config["password_enabled"] == hosted {
 			t.Errorf("hosted = %v: unexpected config %v", hosted, config)
 		}
 
@@ -425,9 +425,9 @@ func TestPasswords_OnlyOnSelfHostedServers(t *testing.T) {
 			}
 		}
 
-		status, _, _ := callJSON(t, srv, "POST", "/api/v1/auth/code", `{"email":"dev@example.com"}`, nil, "")
-		if hosted && status != http.StatusOK || !hosted && status == http.StatusOK {
-			t.Errorf("hosted = %v: sending a code answered %d", hosted, status)
+		// An address alone never gets a code.
+		if status, _, _ := callJSON(t, srv, "POST", "/api/v1/auth/code", `{"email":"dev@example.com"}`, nil, ""); status == http.StatusOK {
+			t.Errorf("hosted = %v: sent a code without GitHub or Google", hosted)
 		}
 		cleanup()
 	}

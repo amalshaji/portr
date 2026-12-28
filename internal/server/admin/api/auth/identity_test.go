@@ -160,7 +160,7 @@ func TestAccounts_ExistingEmailNeedsACode(t *testing.T) {
 	if status, body := b.verify("123456"); status != http.StatusBadRequest || body["code"] != "code_expired" {
 		t.Fatalf("no code was sent yet: %d %v", status, body)
 	}
-	if status, body := b.post("/code", `{"connect":true}`); status != http.StatusOK || body["email"] != "dev@example.com" || i.mailer.to != "dev@example.com" {
+	if status, body := b.post("/code", `{}`); status != http.StatusOK || body["email"] != "dev@example.com" || i.mailer.to != "dev@example.com" {
 		t.Fatalf("send: %d %v", status, body)
 	}
 	b.expect(otherCode(i.mailer.code()), http.StatusBadRequest, "code_wrong")
@@ -185,7 +185,7 @@ func TestAccounts_OutdatedEmailCannotOpenTheAccount(t *testing.T) {
 	// own mailbox now.
 	former := i.browser("203.0.113.1")
 	i.signInWithGitHub(former, 13, "shared@example.com")
-	if status, _ := former.post("/code", `{"connect":true,"email":"former@example.com"}`); status != http.StatusOK {
+	if status, _ := former.post("/code", `{"email":"former@example.com"}`); status != http.StatusOK {
 		t.Fatalf("send: %d", status)
 	}
 	former.expect(i.mailer.code(), http.StatusOK, "")
@@ -205,10 +205,10 @@ func TestAccounts_NoVerifiedEmailAsksForOne(t *testing.T) {
 			if page := i.signInWithGitHub(b, 7, ""); page != "/link-account" || b.signedInAs() != "" {
 				t.Fatalf("landed on %s as %q", page, b.signedInAs())
 			}
-			if status, body := b.post("/code", `{"connect":true}`); status != http.StatusBadRequest || body["code"] != "invalid_email" {
+			if status, body := b.post("/code", `{}`); status != http.StatusBadRequest || body["code"] != "invalid_email" {
 				t.Fatalf("no address: %d %v", status, body)
 			}
-			if status, body := b.post("/code", `{"connect":true,"email":"dev@example.com"}`); status != http.StatusOK {
+			if status, body := b.post("/code", `{"email":"dev@example.com"}`); status != http.StatusOK {
 				t.Fatalf("send: %d %v", status, body)
 			}
 			b.expect(i.mailer.code(), http.StatusOK, "")
@@ -217,17 +217,6 @@ func TestAccounts_NoVerifiedEmailAsksForOne(t *testing.T) {
 				t.Fatalf("existing = %v: signed in as %q", existing, b.signedInAs())
 			}
 		})
-	}
-}
-
-func TestAccounts_CodeSignsInToTheAccountGitHubMade(t *testing.T) {
-	i := newIdentityTest(t, true)
-	b := i.browser("192.0.2.1")
-	i.signInWithGitHub(b, 7, "dev@example.com")
-	other := i.browser("192.0.2.2")
-	other.expect(other.mustSend("dev@example.com"), http.StatusOK, "")
-	if other.signedInAs() != "dev@example.com" || i.users() != 1 {
-		t.Fatalf("signed in as %q with %d accounts", other.signedInAs(), i.users())
 	}
 }
 
@@ -241,24 +230,10 @@ func TestAccounts_RefusesASecondGitHubAccount(t *testing.T) {
 
 	// The same through an address typed on the connect page.
 	i.signInWithGitHub(b, 8, "")
-	b.post("/code", `{"connect":true,"email":"dev@example.com"}`)
+	b.post("/code", `{"email":"dev@example.com"}`)
 	b.expect(i.mailer.code(), http.StatusConflict, "other_account_connected")
 	if ids := i.connectedIDs(user); b.signedInAs() != "" || len(ids) != 1 || ids[0] != "7" {
 		t.Fatalf("signed in as %q with %v", b.signedInAs(), ids)
-	}
-}
-
-func TestAccounts_OrdinaryCodeDoesNotConnectAWaitingAccount(t *testing.T) {
-	i := newIdentityTest(t, true)
-	user := i.addUser("dev@example.com")
-	b := i.browser("192.0.2.1")
-	i.signInWithGitHub(b, 7, "dev@example.com")
-	b.expect(b.mustSend("dev@example.com"), http.StatusOK, "")
-	if len(i.connectedIDs(user)) != 0 {
-		t.Fatal("GitHub was connected without asking")
-	}
-	if status, body := i.browser("192.0.2.9").post("/code", `{"connect":true}`); status != http.StatusBadRequest || body["code"] != "code_expired" {
-		t.Fatalf("nothing to connect: %d %v", status, body)
 	}
 }
 
@@ -268,7 +243,7 @@ func TestAccounts_ResendingKeepsTheWaitingAccount(t *testing.T) {
 	b := i.browser("192.0.2.1")
 	i.signInWithGitHub(b, 7, "dev@example.com")
 	for range 2 {
-		if status, body := b.post("/code", `{"connect":true}`); status != http.StatusOK {
+		if status, body := b.post("/code", `{}`); status != http.StatusOK {
 			t.Fatalf("send: %d %v", status, body)
 		}
 	}
@@ -349,14 +324,14 @@ func TestAccounts_GoogleNeedsACodeForOtherMailboxes(t *testing.T) {
 	if page := i.signInWithGoogle(b, "g1", "dev@example.com", false); page != "/link-account" || b.signedInAs() != "" || len(i.connectedIDs(user)) != 0 {
 		t.Fatalf("landed on %s as %q", page, b.signedInAs())
 	}
-	b.post("/code", `{"connect":true}`)
+	b.post("/code", `{}`)
 	b.expect(i.mailer.code(), http.StatusOK, "")
 	if b.signedInAs() != "dev@example.com" || len(i.connectedIDs(user)) != 1 {
 		t.Fatalf("signed in as %q with %v", b.signedInAs(), i.connectedIDs(user))
 	}
 }
 
-func TestAccounts_GitHubGoogleAndACodeReachOneAccount(t *testing.T) {
+func TestAccounts_GitHubAndGoogleReachOneAccount(t *testing.T) {
 	i := newIdentityTest(t, true)
 	b := i.browser("192.0.2.1")
 	i.signInWithGitHub(b, 7, "dev@gmail.com")
@@ -365,8 +340,7 @@ func TestAccounts_GitHubGoogleAndACodeReachOneAccount(t *testing.T) {
 		t.Fatalf("Google signed in as %q", b.signedInAs())
 	}
 	<-i.mailer.sent
-	b.expect(b.mustSend("dev@gmail.com"), http.StatusOK, "")
-	if b.signedInAs() != "dev@gmail.com" || i.users() != 1 {
+	if i.users() != 1 {
 		t.Fatalf("signed in as %q with %d accounts", b.signedInAs(), i.users())
 	}
 }

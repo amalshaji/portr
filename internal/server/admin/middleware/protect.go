@@ -58,7 +58,7 @@ func ClearLoginAttempt(c *fiber.Ctx) {
 }
 
 // NoPasswords refuses the password actions on hosted servers, where people sign
-// in with a connected account or an emailed code.
+// in with a connected account.
 func NoPasswords(c *fiber.Ctx) error {
 	return c.Status(fiber.StatusForbidden).JSON(fiber.Map{
 		"code":     "passwords_disabled",
@@ -67,7 +67,7 @@ func NoPasswords(c *fiber.Ctx) error {
 	})
 }
 
-const noPasswordsMessage = "This server does not use passwords. Sign in with an emailed code or a connected account"
+const noPasswordsMessage = "This server does not use passwords. Sign in with GitHub or Google"
 
 func setCookie(c *fiber.Ctx, name, value string, maxAge int, httpOnly bool) {
 	cookie := &fiber.Cookie{
