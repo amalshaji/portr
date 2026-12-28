@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
@@ -155,7 +156,7 @@ func TestDeleteTeam_EndsAccessAndKeepsTheAddresses(t *testing.T) {
 		t.Fatal("a tunnel can reconnect")
 	}
 	d.call(d.owner.UserID, "GET", teamPath+"users", "", http.StatusForbidden)
-	request, _ := http.NewRequest("GET", "/api/v1/user/me/teams", nil)
+	request := httptest.NewRequest("GET", "/api/v1/user/me/teams", nil)
 	request.Header.Set("Cookie", SessionCookieValue(CreateSessionForUser(t, d.db, &models.User{Model: models.Model{ID: d.owner.UserID}})))
 	if body := readBody(t, DoRequest(t, d.srv, request)); strings.Contains(body, "acme") {
 		t.Fatalf("the owner still sees %s", body)

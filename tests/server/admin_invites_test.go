@@ -180,6 +180,7 @@ func TestInvite_IsAcceptedOnceByTheInvitedAddress(t *testing.T) {
 
 func TestInvite_ParallelAcceptsJoinOnce(t *testing.T) {
 	i := newInviteTest(t)
+	useOneConnection(t, i.db)
 	_, token := i.invite("new@example.com", models.RoleMember)
 	session := i.signIn("new@example.com")
 
