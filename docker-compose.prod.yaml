@@ -32,7 +32,7 @@ services:
       caddy_0: $PORTR_DOMAIN
       caddy_0.reverse_proxy: "{{upstreams http 8000}}"
       caddy_0.encode: gzip
-      caddy_1: "*.$PORTR_DOMAIN"
+      caddy_1: "*.${PORTR_TUNNEL_DOMAIN:-$PORTR_DOMAIN}"
       caddy_1.reverse_proxy: "{{upstreams http 8001}}"
       caddy_1.tls.dns: "cloudflare $CLOUDFLARE_API_TOKEN"
       caddy_1.encode: gzip

@@ -12,6 +12,7 @@ import (
 
 	"golang.org/x/net/websocket"
 
+	"github.com/amalshaji/portr/internal/server/config"
 	serverdb "github.com/amalshaji/portr/internal/server/db"
 	"github.com/amalshaji/portr/internal/server/service"
 	"github.com/amalshaji/portr/internal/tunnel/wsproto"
@@ -118,7 +119,7 @@ func TestManagerShutdownClosesActiveSessions(t *testing.T) {
 		listener:   listener,
 		closed:     make(chan struct{}),
 	}
-	manager := New(nil, tunnelService)
+	manager := New(&config.Config{}, tunnelService)
 	manager.sessions[sess.id] = sess
 
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
@@ -170,7 +171,7 @@ func TestReconnectCannotBeOverwrittenByPreviousSessionClose(t *testing.T) {
 		connection: connection,
 		closed:     make(chan struct{}),
 	}
-	manager := New(nil, service)
+	manager := New(&config.Config{}, service)
 	manager.bySub[subdomain] = []*session{oldSession}
 	manager.sessions[oldSession.id] = oldSession
 
@@ -222,7 +223,7 @@ func TestReconnectCannotBeOverwrittenByPreviousSessionClose(t *testing.T) {
 
 func TestHandlerRejectsClientWithoutProtocolVersion(t *testing.T) {
 	tunnelService, _ := newTestService(t)
-	manager := New(nil, tunnelService)
+	manager := New(&config.Config{}, tunnelService)
 	server := httptest.NewServer(manager.Handler())
 	defer server.Close()
 

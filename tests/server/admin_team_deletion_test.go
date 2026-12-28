@@ -146,10 +146,10 @@ func TestDeleteTeam_EndsAccessAndKeepsTheAddresses(t *testing.T) {
 	tunnels := service.New(&serverdb.Db{Conn: d.db})
 	d.call(d.owner.UserID, "DELETE", teamPath, `{"name":" Acme "}`, http.StatusOK)
 
-	// The tunnel server closes the tunnels of keys that are missing here.
-	keys, err := tunnels.SecretKeys(context.Background(), []uint{d.owner.ID, d.admin.ID, d.member.ID})
-	if err != nil || len(keys) != 0 {
-		t.Fatalf("keys left: %v, error %v", keys, err)
+	// The tunnel server closes the tunnels of members that are missing here.
+	members, err := tunnels.Members(context.Background(), []uint{d.owner.ID, d.admin.ID, d.member.ID})
+	if err != nil || len(members) != 0 {
+		t.Fatalf("members left: %v, error %v", members, err)
 	}
 	if _, err := tunnels.GetReservedConnectionById(context.Background(), d.connection.ID); err == nil {
 		t.Fatal("a tunnel can reconnect")
@@ -175,7 +175,7 @@ func TestDeleteTeam_EndsAccessAndKeepsTheAddresses(t *testing.T) {
 		t.Fatalf("reserving the old name: %v", err)
 	}
 	name := "acme"
-	if _, err := services.NewConnectionService(d.db, true).Create(context.Background(), &other, models.ConnectionTypeHTTP, &name); err != services.ErrSubdomainReserved {
+	if _, err := services.NewConnectionService(d.db, true, "").Create(context.Background(), &other, models.ConnectionTypeHTTP, &name); err != services.ErrSubdomainReserved {
 		t.Fatalf("opening the old name: %v", err)
 	}
 }

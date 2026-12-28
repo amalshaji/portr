@@ -317,7 +317,7 @@ func checkSecretKey(ctx context.Context, cfg config.Config) (string, doctorCheck
 		return "", check
 	}
 
-	connectionID, err := tunneltransport.CreateNewConnectionWithContext(ctx, doctorClientConfig(cfg))
+	created, err := tunneltransport.CreateNewConnectionWithContext(ctx, doctorClientConfig(cfg))
 	if err != nil {
 		check.Status = doctorFail
 		check.Detail = err.Error()
@@ -327,7 +327,7 @@ func checkSecretKey(ctx context.Context, cfg config.Config) (string, doctorCheck
 
 	check.Status = doctorPass
 	check.Detail = fmt.Sprintf("accepted by %s (reserved a short-lived diagnostic connection)", cfg.ServerUrl)
-	return connectionID, check
+	return created.ConnectionID, check
 }
 
 // checkWebSocketEndpoint performs the websocket connect handshake without

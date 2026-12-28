@@ -54,7 +54,33 @@ func reconnectBackoff(attempt int) time.Duration {
 		attempt = 5
 	}
 	base := time.Second * time.Duration(1<<(attempt-1))
-	return base + time.Duration(rand.IntN(500))*time.Millisecond
+	// Spread clients out, so they do not all return at once after an outage.
+	return base + rand.N(base/2)
+}
+
+// maxRefusals is how many times in a row the server may refuse a reconnect
+// before the client gives up. A few retries are needed because the server can
+// hold the subdomain until it notices that the old connection is gone.
+const maxRefusals = 10
+
+// reconnectPolicy decides when to stop reconnecting. By default an outage never
+// ends the tunnel; only repeated refusals do.
+type reconnectPolicy struct {
+	maxRetries int // 0 means no limit
+	refusals   int
+}
+
+func (p *reconnectPolicy) giveUp(attempt int, err error) bool {
+	if p.maxRetries > 0 {
+		return attempt >= p.maxRetries
+	}
+	var refused refusedError
+	if !errors.As(err, &refused) {
+		p.refusals = 0
+		return false
+	}
+	p.refusals++
+	return p.refusals >= maxRefusals
 }
 
 func (s *Client) startError(err error) error {
@@ -102,10 +128,6 @@ func (s *Client) Start(ctx context.Context) error {
 	}
 	s.announceTransportReady(true)
 
-	maxRetries := s.config.HealthCheckMaxRetries
-	if maxRetries < 1 {
-		maxRetries = 1
-	}
 	for {
 		err = s.monitorTransport(lifecycleCtx, transport)
 		s.clearTransport(transport)
@@ -115,6 +137,7 @@ func (s *Client) Start(ctx context.Context) error {
 		}
 		s.announceTransportLost(err)
 
+		policy := reconnectPolicy{maxRetries: s.config.HealthCheckMaxRetries}
 		for attempt := 1; ; attempt++ {
 			transport, err = s.establishWithTimeout(lifecycleCtx)
 			if err == nil && s.installTransport(lifecycleCtx, transport) {
@@ -127,7 +150,7 @@ func (s *Client) Start(ctx context.Context) error {
 			if s.config.Debug {
 				s.logDebug(fmt.Sprintf("Failed to reconnect tunnel transport (attempt %d)", attempt), err)
 			}
-			if attempt >= maxRetries {
+			if policy.giveUp(attempt, err) {
 				return fmt.Errorf("failed to reconnect tunnel '%s' after %d attempts: %w", s.config.Tunnel.DisplayName(), attempt, err)
 			}
 			if !waitForReconnect(lifecycleCtx, reconnectBackoff(attempt)) {
