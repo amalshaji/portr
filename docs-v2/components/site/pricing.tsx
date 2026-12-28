@@ -13,6 +13,7 @@ const included = [
   "Docker Compose support",
   "Tunnel history",
   "Sign in with GitHub or Google",
+  "One custom domain",
 ];
 
 const questions = [

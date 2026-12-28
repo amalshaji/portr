@@ -8,7 +8,6 @@ export const PLANS = {
     http: 3,
     tcp: 1,
     subdomains: 3,
-    customDomains: 1,
     gb: 10,
   },
   team: {
@@ -19,7 +18,6 @@ export const PLANS = {
     http: 20,
     tcp: 5,
     subdomains: 20,
-    customDomains: 5,
     gb: 50,
   },
 } as const;
@@ -38,7 +36,6 @@ export function planFeatures(id: PlanId) {
     `${count(plan.http, "HTTP or WebSocket tunnel")} at once`,
     `${count(plan.tcp, "TCP tunnel")} at once`,
     count(plan.subdomains, "reserved subdomain"),
-    count(plan.customDomains, "custom domain"),
     `${plan.gb} GB of data a month${isTeam ? ", shared" : ""}`,
     ...(isTeam ? ["Roles, invites and a shared client template"] : []),
   ];
