@@ -157,7 +157,7 @@ func TestServerRequiresBearerTokenWhenConfigured(t *testing.T) {
 func newRequest(t *testing.T, method, target string, body io.Reader) *http.Request {
 	t.Helper()
 
-	req, err := http.NewRequest(method, target, body)
+	req, err := http.NewRequest(method, "http://localhost"+target, body)
 	if err != nil {
 		t.Fatalf("failed to build request: %v", err)
 	}
