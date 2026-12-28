@@ -207,7 +207,8 @@ func (s *Server) setupTeamRoutes(v1 fiber.Router) {
 	}
 	teamGroup.Get("/users", s.auth.RequireTeamUser, teamHandler.GetTeamUsers)
 	teamGroup.Post("/add", s.auth.RequireAdmin, teamHandler.AddUser)
-	teamGroup.Delete("/users/:id", s.auth.RequireAdmin, teamHandler.RemoveUser)
+	teamGroup.Patch("/users/:id", s.auth.RequireAdmin, teamHandler.ChangeRole)
+	teamGroup.Delete("/users/:id", s.auth.RequireTeamUser, teamHandler.RemoveUser)
 	if s.config.Hosted {
 		teamGroup.Post("/users/:id/reset-password", s.auth.RequireAdmin, middleware.NoPasswords)
 	} else {

@@ -1,0 +1,69 @@
+package services
+
+import (
+	"context"
+	"errors"
+
+	"github.com/amalshaji/portr/internal/server/admin/models"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+)
+
+var (
+	ErrMemberNotFound = errors.New("member not found")
+	ErrOwnerFixed     = errors.New("the owner's role cannot be changed")
+	ErrOwnRole        = errors.New("you cannot change your own role")
+)
+
+// ChangeRole makes a member an admin or an admin a member. The owner keeps
+// their role, so a team cannot end up without one.
+func (s *TeamUserService) ChangeRole(ctx context.Context, actorID, memberID uint, role string) (*models.TeamUser, error) {
+	if !models.IsValidTeamRole(role) {
+		return nil, ErrInvalidRole
+	}
+
+	var member models.TeamUser
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// Both rows are locked in one order, so that two admins changing each
+		// other wait instead of blocking one another.
+		var rows []models.TeamUser
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Preload("User").
+			Where("id IN ?", []uint{actorID, memberID}).Order("id").Find(&rows).Error; err != nil {
+			return err
+		}
+		var actor, target *models.TeamUser
+		for i := range rows {
+			if rows[i].ID == actorID {
+				actor = &rows[i]
+			}
+			if rows[i].ID == memberID {
+				target = &rows[i]
+			}
+		}
+
+		if actor == nil || !actor.CanManageTeam() {
+			return ErrAdminAccessRequired
+		}
+		if target == nil || target.TeamID != actor.TeamID {
+			return ErrMemberNotFound
+		}
+		if target.IsOwner() {
+			return ErrOwnerFixed
+		}
+		if target.ID == actor.ID {
+			return ErrOwnRole
+		}
+		if target.User.IsSuperuser && !actor.User.IsSuperuser {
+			return ErrSuperuserAccessRequired
+		}
+
+		if err := tx.Model(&models.TeamUser{}).Where("id = ?", target.ID).Update("role", role).Error; err != nil {
+			return err
+		}
+		return tx.Preload("User.Identities").First(&member, target.ID).Error
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &member, nil
+}

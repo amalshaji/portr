@@ -320,6 +320,46 @@ func teamUserListResponseFor(teamUser models.TeamUser) TeamUserListResponse {
 	}
 }
 
+type ChangeRoleInput struct {
+	Role string `json:"role"`
+}
+
+func (h *Handler) ChangeRole(c *fiber.Ctx) error {
+	teamUser := middleware.GetCurrentTeamUser(c)
+	if teamUser == nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Team context required"})
+	}
+	memberID, err := c.ParamsInt("id")
+	if err != nil || memberID <= 0 {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Invalid team user ID"})
+	}
+	var input ChangeRoleInput
+	if err := c.BodyParser(&input); err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request body"})
+	}
+
+	member, err := h.teamUsers.ChangeRole(c.UserContext(), teamUser.ID, uint(memberID), input.Role)
+	switch {
+	case err == nil:
+		return c.JSON(teamUserListResponseFor(*member))
+	case errors.Is(err, services.ErrInvalidRole):
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Role must be either 'admin' or 'member'"})
+	case errors.Is(err, services.ErrAdminAccessRequired):
+		return c.Status(fiber.StatusForbidden).JSON(fiber.Map{"error": "Admin access required"})
+	case errors.Is(err, services.ErrMemberNotFound):
+		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "User not found in team"})
+	case errors.Is(err, services.ErrOwnerFixed):
+		return c.Status(fiber.StatusForbidden).JSON(fiber.Map{"error": "The owner's role cannot be changed"})
+	case errors.Is(err, services.ErrOwnRole):
+		return c.Status(fiber.StatusForbidden).JSON(fiber.Map{"error": "You cannot change your own role"})
+	case errors.Is(err, services.ErrSuperuserAccessRequired):
+		return c.Status(fiber.StatusForbidden).JSON(fiber.Map{"error": "Only superuser can change a superuser's role"})
+	default:
+		log.Error("Failed to change role", "error", err)
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to change the role"})
+	}
+}
+
 func (h *Handler) RemoveUser(c *fiber.Ctx) error {
 	teamUser := middleware.GetCurrentTeamUser(c)
 	if teamUser == nil {
@@ -328,17 +368,19 @@ func (h *Handler) RemoveUser(c *fiber.Ctx) error {
 		})
 	}
 
-	// Check permissions
-	if !teamUser.CanManageTeam() {
-		return c.Status(fiber.StatusForbidden).JSON(fiber.Map{
-			"error": "Admin access required",
-		})
-	}
-
 	teamUserID, paramErr := c.ParamsInt("id")
 	if paramErr != nil || teamUserID == 0 {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
 			"error": "Invalid team user ID",
+		})
+	}
+
+	// On a hosted server anyone may leave. On a self-hosted one that could
+	// delete their account, so it stays with the admins.
+	leaving := h.hosted && uint(teamUserID) == teamUser.ID
+	if !teamUser.CanManageTeam() && !leaving {
+		return c.Status(fiber.StatusForbidden).JSON(fiber.Map{
+			"error": "Admin access required",
 		})
 	}
 
@@ -358,7 +400,7 @@ func (h *Handler) RemoveUser(c *fiber.Ctx) error {
 		})
 	}
 
-	if !teamUser.CanManageMember(&teamUserToDelete) {
+	if !leaving && !teamUser.CanManageMember(&teamUserToDelete) {
 		return c.Status(fiber.StatusForbidden).JSON(fiber.Map{
 			"error": "Only an owner can remove an owner",
 		})
