@@ -17,6 +17,8 @@ const traffic = [
   ["GET", "/assets/app.css", 304],
 ] as const;
 
+const FIRST_REQUEST = 4;
+
 const toSubdomain = (name: string) =>
   name
     .toLowerCase()
@@ -95,7 +97,7 @@ function Portal() {
 export function TunnelDemo() {
   const [port, setPort] = useState("3000");
   const [name, setName] = useState("checkout-api");
-  const [latest, setLatest] = useState<number>(traffic.length);
+  const [latest, setLatest] = useState(FIRST_REQUEST);
 
   useEffect(() => {
     const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
@@ -109,7 +111,7 @@ export function TunnelDemo() {
   const subdomain = toSubdomain(name) || "your-name";
   const rows = [0, 1, 2, 3].map((age) => latest - age);
   const field =
-    "rounded-sm border-b border-dashed border-muted-foreground bg-transparent max-sm:text-base";
+    "rounded-sm border-b border-dashed border-muted-foreground bg-transparent outline-none focus:border-solid focus:border-(--live-ink) max-sm:text-[16px]";
 
   return (
     <div className="grid items-stretch md:grid-cols-[minmax(0,1fr)_200px_minmax(0,1fr)]">
@@ -119,7 +121,7 @@ export function TunnelDemo() {
         </p>
         <div className="flex-1 px-5 py-5 font-mono text-[14px] leading-8">
           <div className="flex items-center gap-2">
-            <div className="flex-1 overflow-x-auto sm:whitespace-nowrap">
+            <div className="flex-1 overflow-x-auto whitespace-nowrap">
               portr http{" "}
               <input
                 aria-label="Local port"
@@ -130,20 +132,18 @@ export function TunnelDemo() {
                 className={field}
                 onChange={(e) => setPort(e.target.value.replace(/\D/g, ""))}
               />{" "}
-              <span className="whitespace-nowrap">
-                -s{" "}
-                <input
-                  aria-label="Subdomain"
-                  autoCapitalize="none"
-                  autoComplete="off"
-                  spellCheck={false}
-                  value={name}
-                  maxLength={22}
-                  style={{ width: `${Math.max(name.length, 4) + 0.5}ch` }}
-                  className={field}
-                  onChange={(e) => setName(e.target.value.toLowerCase())}
-                />
-              </span>
+              -s{" "}
+              <input
+                aria-label="Subdomain"
+                autoCapitalize="none"
+                autoComplete="off"
+                spellCheck={false}
+                value={name}
+                maxLength={22}
+                style={{ width: `${Math.max(name.length, 4) + 0.5}ch` }}
+                className={field}
+                onChange={(e) => setName(e.target.value.toLowerCase())}
+              />
             </div>
             <CopyButton text={`portr http ${localPort} -s ${subdomain}`} />
           </div>
@@ -180,7 +180,7 @@ export function TunnelDemo() {
                 key={n}
                 className={cn(
                   "grid h-8 grid-cols-[3.2rem_minmax(0,1fr)_auto] items-center gap-3 px-5 pointer-coarse:h-10",
-                  i === 0 && latest > traffic.length && "portr-site__new-row",
+                  i === 0 && latest > FIRST_REQUEST && "portr-site__new-row",
                 )}
               >
                 <span className="text-muted-foreground">{method}</span>

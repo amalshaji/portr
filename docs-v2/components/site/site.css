@@ -45,20 +45,23 @@
   --live-ink: #5fdfe4;
 }
 
-.portr-site * {
-  min-width: 0;
-}
+/* In a layer, so that classes such as truncate still win. */
+@layer base {
+  .portr-site * {
+    min-width: 0;
+  }
 
-.portr-site :is(h1, h2) {
-  text-wrap: balance;
-}
+  .portr-site :is(h1, h2) {
+    text-wrap: balance;
+  }
 
-.portr-site p {
-  text-wrap: pretty;
-}
+  .portr-site p {
+    text-wrap: pretty;
+  }
 
-.portr-site button {
-  cursor: pointer;
+  .portr-site button {
+    cursor: pointer;
+  }
 }
 
 .portr-site__wrap {
