@@ -20,6 +20,15 @@ interface NewTeamDialogProps {
   setIsOpen: (open: boolean) => void
 }
 
+/** The address the server is going to make from a team name. */
+const previewSlug = (name: string) =>
+  name
+    .toLowerCase()
+    .replace(/ /g, '-')
+    .replace(/[^a-z0-9-]+/g, '')
+    .replace(/-+/g, '-')
+    .replace(/^-|-$/g, '')
+
 export default function NewTeamDialog({ isOpen, setIsOpen }: NewTeamDialogProps) {
   const [teamName, setTeamName] = useState('')
   const [teamSlug, setTeamSlug] = useState('')
@@ -30,13 +39,7 @@ export default function NewTeamDialog({ isOpen, setIsOpen }: NewTeamDialogProps)
   const handleTeamNameChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const name = e.target.value
     setTeamName(name)
-    // Generate the slug automatically
-    setTeamSlug(
-      name
-        .toLowerCase()
-        .replace(/\s+/g, '-')
-        .replace(/[^a-z0-9-]/g, '')
-    )
+    setTeamSlug(previewSlug(name))
   }
 
   const createTeam = async () => {
@@ -71,8 +74,8 @@ export default function NewTeamDialog({ isOpen, setIsOpen }: NewTeamDialogProps)
       if (response.ok) {
         toast.success('Team created')
         setIsOpen(false)
-        // Navigate to the new team
-        navigate(`/${teamSlug}/overview`)
+        // The server decides the address, and can add to it.
+        navigate(`/${data.slug}/overview`)
       } else {
         setError(data.error || data.message || 'Failed to create team')
       }
