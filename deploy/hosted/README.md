@@ -212,6 +212,16 @@ This drops open tunnels for a few seconds, and clients reconnect by themselves.
 To go back, set the old version again. If the update changed the database,
 restore the backup too.
 
+## Customers' own domains
+
+Caddy gets a certificate for a customer's domain the first time someone opens it.
+Before that, and before it loads a saved one after a restart, it asks the tunnel
+server whether the domain is verified. If the tunnel server is down at that
+moment, the domain doesn't open until it is back.
+
+The certificates are in the `caddy_data` volume. Don't delete it: Caddy would ask
+for all of them again and could reach Let's Encrypt's limits.
+
 ## Limits for each tunnel
 
 `compose.yaml` limits how many connections a TCP tunnel and how many requests an
@@ -250,5 +260,6 @@ them afterwards.
 
 ## Test changes to these files
 
-`./test.sh` needs only Docker. It checks the configs, then backs up a sample
-database and restores it into an empty one.
+`./test.sh` needs only Docker. It checks the configs, opens a customer's domain
+through restarts of Caddy and Portr, then backs up a sample database and restores
+it into an empty one.
