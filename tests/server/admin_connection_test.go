@@ -724,7 +724,9 @@ func TestDashboardDoesNotAnswerOnTunnelDomain(t *testing.T) {
 		"example.net":      http.StatusNotFound,
 		"shop.example.net": http.StatusNotFound,
 	} {
-		resp := DoRequest(t, srv, httptest.NewRequest("GET", "http://"+host+"/api/v1/healthcheck", nil))
+		req := httptest.NewRequest("GET", "/api/v1/healthcheck", nil)
+		req.Host = host
+		resp := DoRequest(t, srv, req)
 		_ = resp.Body.Close()
 		if resp.StatusCode != want {
 			t.Errorf("%s: status %d, want %d", host, resp.StatusCode, want)
