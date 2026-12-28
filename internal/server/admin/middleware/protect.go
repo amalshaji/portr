@@ -108,11 +108,15 @@ func refuseRequest(c *fiber.Ctx) error {
 
 // SecurityHeaders limits what a page can load and stops other sites from
 // showing the dashboard inside theirs. The Vite dev server needs scripts from
-// its own address, so development gets a shorter policy.
-func SecurityHeaders(https, useVite bool) fiber.Handler {
+// its own address, so development gets a shorter policy. With billing, pages may
+// also open Razorpay's payment window.
+func SecurityHeaders(https, useVite, billing bool) fiber.Handler {
 	policy := "frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'"
 	if !useVite {
 		policy += "; default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:"
+		if billing {
+			policy += "; script-src 'self' https://checkout.razorpay.com; frame-src https://api.razorpay.com https://checkout.razorpay.com; connect-src 'self' https://api.razorpay.com https://lumberjack.razorpay.com"
+		}
 	}
 	return func(c *fiber.Ctx) error {
 		c.Set(fiber.HeaderContentSecurityPolicy, policy)

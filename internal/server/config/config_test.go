@@ -14,6 +14,9 @@ func TestValidateHosted(t *testing.T) {
 		{"email signup", TransportWebSocket, AdminConfig{Hosted: true, SMTP: smtp}, true},
 		{"github signup", TransportWebSocket, AdminConfig{Hosted: true, GithubClientID: "id", GithubSecret: "secret"}, true},
 		{"ssh transport", TransportSSH, AdminConfig{Hosted: true, SMTP: smtp}, false},
+		{"test payments", TransportWebSocket, AdminConfig{Hosted: true, SMTP: smtp, Razorpay: RazorpayConfig{KeyID: "rzp_test_x", KeySecret: "s"}}, true},
+		{"live payments", TransportWebSocket, AdminConfig{Hosted: true, SMTP: smtp, Razorpay: RazorpayConfig{KeyID: "rzp_live_x", KeySecret: "s"}}, false},
+		{"payments without a secret", TransportWebSocket, AdminConfig{Hosted: true, SMTP: smtp, Razorpay: RazorpayConfig{KeyID: "rzp_test_x"}}, false},
 		{"no way to sign up", TransportWebSocket, AdminConfig{Hosted: true}, false},
 	}
 	for _, tt := range tests {

@@ -23,7 +23,7 @@ export const mainNav: (NavItem & { icon: LucideIcon })[] = [
 
 export interface NavGroup {
   label: string
-  items: (NavItem & { superuserOnly?: boolean })[]
+  items: (NavItem & { superuserOnly?: boolean; billingOnly?: boolean })[]
 }
 
 /** Everything else lives in Settings, grouped in its own sidebar. */
@@ -33,6 +33,7 @@ const settingsNav: NavGroup[] = [
     items: [
       { label: "Users", path: "users" },
       { label: "Auto signup", path: "auto-signup", superuserOnly: true },
+      { label: "Billing", path: "billing", billingOnly: true },
     ],
   },
   {
@@ -48,10 +49,16 @@ const settingsNav: NavGroup[] = [
 export const settingsHome = settingsNav[0].items[0].path
 
 /** The settings groups this person can open. */
-export const visibleSettings = (isSuperuser: boolean): NavGroup[] =>
+export const visibleSettings = (
+  isSuperuser: boolean,
+  canPay: boolean,
+): NavGroup[] =>
   settingsNav.map((group) => ({
     ...group,
-    items: group.items.filter((item) => isSuperuser || !item.superuserOnly),
+    items: group.items.filter(
+      (item) =>
+        (isSuperuser || !item.superuserOnly) && (canPay || !item.billingOnly),
+    ),
   }))
 
 /** Which page an address points at, whatever the person's role. */

@@ -18,16 +18,20 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup()
-  useUserStore.setState({ currentUser: null })
+  useUserStore.setState({ currentUser: null, billingEnabled: false })
   vi.unstubAllGlobals()
 })
 
-function renderAt(path: string, isSuperuser = false) {
+function renderAt(
+  path: string,
+  isSuperuser = false,
+  role = isSuperuser ? "admin" : "member",
+) {
   useUserStore.setState({
     currentUser: {
       id: 1,
       secret_key: "key",
-      role: isSuperuser ? "admin" : "member",
+      role,
       user: { id: "1", email: "ada@example.com", is_superuser: isSuperuser },
     },
   })
@@ -65,6 +69,21 @@ describe("AppLayout", () => {
       "/acme/client-template",
       "/acme/my-account",
     ])
+  })
+
+  it("shows billing only to owners on servers that take payments", () => {
+    useUserStore.setState({ billingEnabled: true })
+    renderAt("/acme/users")
+    expect(settingsLinks()).not.toContain("/acme/billing")
+
+    cleanup()
+    renderAt("/acme/users", false, "owner")
+    expect(settingsLinks()).toContain("/acme/billing")
+
+    cleanup()
+    useUserStore.setState({ billingEnabled: false })
+    renderAt("/acme/users", false, "owner")
+    expect(settingsLinks()).not.toContain("/acme/billing")
   })
 
   it("marks both the settings page and Settings as current", () => {
