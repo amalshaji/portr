@@ -210,8 +210,9 @@ func runMigrations(dialect string) error {
 	// Set migration directory based on dialect
 	migrationDir := fmt.Sprintf("migrations/%s", dialect)
 
-	// Run migrations
-	if err := goose.Up(db, migrationDir); err != nil {
+	// Changes developed side by side can merge in any order, so a migration may
+	// be older than the newest one already applied.
+	if err := goose.Up(db, migrationDir, goose.WithAllowMissing()); err != nil {
 		return fmt.Errorf("failed to run migrations: %w", err)
 	}
 
@@ -269,7 +270,7 @@ func startTunnel(configFilePath string) {
 	_db.Connect()
 
 	service := service.New(_db)
-	service.TeamReservations = config.Admin.Hosted
+	service.Hosted = config.Admin.Hosted
 	reconcileTunnelConnections(service)
 
 	proxyServer := proxy.New(config)
@@ -348,7 +349,7 @@ func startAll(configFilePath string) error {
 	_db.Connect()
 
 	service := service.New(_db)
-	service.TeamReservations = tunnelConfig.Admin.Hosted
+	service.Hosted = tunnelConfig.Admin.Hosted
 	reconcileTunnelConnections(service)
 	proxyServer := proxy.New(tunnelConfig)
 	transportProcess := configureTunnelTransport(tunnelConfig, service, proxyServer)

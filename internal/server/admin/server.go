@@ -17,6 +17,7 @@ import (
 	"github.com/amalshaji/portr/internal/server/admin/api/connection"
 	"github.com/amalshaji/portr/internal/server/admin/api/customdomain"
 	"github.com/amalshaji/portr/internal/server/admin/api/invite"
+	"github.com/amalshaji/portr/internal/server/admin/api/plan"
 	"github.com/amalshaji/portr/internal/server/admin/api/subdomain"
 	"github.com/amalshaji/portr/internal/server/admin/api/team"
 	"github.com/amalshaji/portr/internal/server/admin/api/teamdomain"
@@ -73,6 +74,13 @@ func NewServer(cfg *serverConfig.AdminConfig, database *gorm.DB) *Server {
 
 	https := strings.HasPrefix(cfg.DomainAddress(), "https://")
 	app.Use(middleware.SecurityHeaders(https, cfg.UseVite, cfg.BillingEnabled()))
+
+	app.Use(func(c *fiber.Ctx) error {
+		if cfg.ServesOnlyTunnels(string(c.Context().Host())) {
+			return c.Status(fiber.StatusNotFound).SendString("Not found")
+		}
+		return c.Next()
+	})
 
 	app.Use(cors.New(cors.Config{
 		AllowOrigins:     cfg.DomainAddress(),
@@ -152,6 +160,9 @@ func (s *Server) setupRoutes() {
 	s.setupConfigRoutes(v1)
 	if !s.config.Hosted {
 		s.setupAutoSignupRoutes(v1)
+	}
+	if s.config.Hosted {
+		s.setupPlanRoutes(v1)
 	}
 	s.setupCLIRoutes(v1)
 	s.setupAdminRoutes(v1)
@@ -334,6 +345,12 @@ func (s *Server) setupAdminRoutes(v1 fiber.Router) {
 	adminGroup := v1.Group("/admin", s.auth.RequireAPIAuth)
 
 	adminGroup.Post("/users", teamHandler.AddUserWithAPIKey)
+}
+
+func (s *Server) setupPlanRoutes(v1 fiber.Router) {
+	handler := plan.NewHandler(s.db.DB)
+	v1.Get("/team/plan", s.auth.RequireTeamUser, handler.Get)
+	v1.Put("/staff/teams/:id/plan", s.auth.RequireSuperuser, handler.Give)
 }
 
 func (s *Server) setupBillingRoutes(v1 fiber.Router) {

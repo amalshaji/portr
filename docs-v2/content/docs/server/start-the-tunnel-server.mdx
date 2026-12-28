@@ -62,6 +62,8 @@ POSTGRES_DB=postgres
 | Variable | Description | Default |
 |----------|-------------|---------|
 | `PORTR_DOMAIN` | Your server domain | `localhost:8001` |
+| `PORTR_TUNNEL_DOMAIN` | Domain for tunnels when they should not share `PORTR_DOMAIN`. See [Separate tunnel domain](#separate-tunnel-domain) | `PORTR_DOMAIN` |
+| `PORTR_REGION` | Short name for where the server runs, such as `in`. Saved with each new tunnel; addresses do not change | Empty |
 | `PORTR_DB_URL` | PostgreSQL connection URL | Required |
 | `PORTR_SERVER_URL` | Public admin/API server URL for clients, without a scheme | `localhost:8000` |
 | `PORTR_TRANSPORT` | Transport to emit in generated client configs: `ssh` or `websocket` | `ssh` |
@@ -78,6 +80,8 @@ POSTGRES_DB=postgres
 | `PORTR_RESERVED_SUBDOMAIN_LIMIT` | Maximum reserved subdomains per team membership; use `0` to disable new reservations | `3` |
 | `PORTR_CLIENT_IP_HEADER` | Header in which your proxy passes the visitor's IP address, used for [rate limits](/docs/server/custom-reverse-proxy#rate-limits) | `X-Forwarded-For`, or `Fly-Client-IP` on Fly.io |
 | `PORTR_DB_MAX_CONNECTIONS` | Most connections Portr opens to PostgreSQL; keep it below what the database allows | `15` |
+| `PORTR_MAX_TCP_CONNECTIONS_PER_TUNNEL` | Most open connections per TCP tunnel; more are closed at once, `0` means no limit | `0` |
+| `PORTR_MAX_HTTP_REQUESTS_PER_TUNNEL` | Most requests at once per HTTP tunnel, counting open WebSockets; more get a 503 answer, `0` means no limit | `0` |
 | `PORTR_AUTO_MIGRATE` | Auto-run database migrations | `false` |
 | `CLOUDFLARE_API_TOKEN` | Cloudflare API token for SSL | Required (bundled Caddy) |
 
@@ -151,6 +155,24 @@ wildcard route, such as `tunnel.example.com`. Generated configs keep
 
 No database migration is required for the WebSocket tunnel transport itself; the
 existing connection tables continue to store HTTP and TCP tunnel metadata.
+
+## Separate tunnel domain
+
+By default the dashboard is on `PORTR_DOMAIN` and tunnels are on its subdomains. Set `PORTR_TUNNEL_DOMAIN` to put tunnels on another domain. Browsers then treat tunnels and the dashboard as different sites, and a blocked tunnel does not affect the dashboard.
+
+```bash title=".env"
+PORTR_DOMAIN=portr.example.com
+PORTR_TUNNEL_DOMAIN=example.net
+PORTR_SERVER_URL=portr.example.com
+PORTR_SSH_URL=example.net:2222
+PORTR_WS_URL=tunnel.example.net
+```
+
+- Point `portr.example.com`, `example.net` and `*.example.net` at the server.
+- The bundled Caddy service requests the wildcard certificate for the tunnel domain. `CLOUDFLARE_API_TOKEN` must be able to edit that domain's DNS.
+- The dashboard does not answer on the tunnel domain, and tunnels do not answer on the dashboard's address.
+- Restart the server after changing the setting. Tunnels then get addresses on the new domain, and clients show them after a restart. Clients released before this setting need `portr auth set` first.
+- Set the same values for the admin server and the tunnel server if you run them separately.
 
 ## Alternative Database Setup
 

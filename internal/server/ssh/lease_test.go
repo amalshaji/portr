@@ -36,7 +36,7 @@ func newLeaseTestServer(t *testing.T) (*SshServer, *gorm.DB, *fakeSSHContext) {
 		t.Fatalf("create connection: %v", err)
 	}
 
-	proxyServer := proxy.New(&serverconfig.Config{Domain: "example.com"})
+	proxyServer := proxy.New(&serverconfig.Config{TunnelDomain: "example.com"})
 	sshServer := New(
 		&serverconfig.SshConfig{},
 		proxyServer,

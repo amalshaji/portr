@@ -184,6 +184,34 @@ func TestBilling_NobodyCanPayTwice(t *testing.T) {
 	}
 }
 
+func TestBilling_CurrentPlan(t *testing.T) {
+	db, cleanup := NewTestDB(t)
+	defer cleanup()
+	srv := newBillingServer(t, db, true, http.NotFound)
+	owner := CreateTestUser(t, db, "owner@example.com", false)
+	team, _ := CreateTeamAndTeamUser(t, db, "Acme", owner, models.RoleOwner)
+	session := CreateSessionForUser(t, db, owner)
+	expect := func(when, current, given string) {
+		t.Helper()
+		if _, body, _ := callJSON(t, srv, "GET", "/api/v1/billing/plans", "", session, team.Slug); body["current_plan"] != current || body["given_plan"] != given {
+			t.Errorf("%s: got current %v and given %v", when, body["current_plan"], body["given_plan"])
+		}
+	}
+
+	expect("a new team", "", "")
+	db.Model(&models.Team{}).Where("id = ?", team.ID).Update("given_plan", "team")
+	expect("with a plan from staff", "", "team")
+	yesterday := time.Now().Add(-24 * time.Hour).UTC()
+	subscription := models.Subscription{TeamID: team.ID, RazorpayID: "sub_1", Plan: "solo", Status: "pending", StatusAt: yesterday, PaidUntil: &yesterday}
+	if err := db.Create(&subscription).Error; err != nil {
+		t.Fatal(err)
+	}
+	db.Model(&models.Team{}).Where("id = ?", team.ID).Update("given_plan", "")
+	expect("while a renewal is late", "solo", "")
+	db.Model(&subscription).Update("status", "cancelled")
+	expect("after it ended", "", "")
+}
+
 func TestBilling_SoloIsForOnePerson(t *testing.T) {
 	db, cleanup := NewTestDB(t)
 	defer cleanup()

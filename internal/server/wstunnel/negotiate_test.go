@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/amalshaji/portr/internal/server/config"
 	serverdb "github.com/amalshaji/portr/internal/server/db"
 	"github.com/amalshaji/portr/internal/tunnel/wsproto"
 	"github.com/hashicorp/yamux"
@@ -35,7 +36,7 @@ func dialTunnel(t *testing.T, version string) (*Manager, string, *websocket.Conn
 		t.Fatalf("create connection: %v", err)
 	}
 
-	manager := New(nil, tunnelService)
+	manager := New(&config.Config{}, tunnelService)
 	server := httptest.NewServer(manager.Handler())
 	t.Cleanup(server.Close)
 

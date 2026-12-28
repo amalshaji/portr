@@ -84,7 +84,7 @@ Modify the Caddy labels in the tunnel service to use Route53 instead of Cloudfla
 
 ```diff title="docker-compose.yaml"
 labels:
-  caddy_1: "*.$PORTR_DOMAIN"
+  caddy_1: "*.${PORTR_TUNNEL_DOMAIN:-$PORTR_DOMAIN}"
   caddy_1.reverse_proxy: "{{upstreams http 8001}}"
 -  caddy_1.tls.dns: "cloudflare $CLOUDFLARE_API_TOKEN"
 +  caddy_1.tls.dns: "route53"

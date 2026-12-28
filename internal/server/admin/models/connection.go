@@ -14,6 +14,7 @@ type Connection struct {
 	Type        string     `json:"type"`
 	Subdomain   *string    `json:"subdomain"`
 	Port        *uint32    `json:"port"`
+	Region      string     `gorm:"not null;default:''" json:"region"`
 	Status      string     `json:"status"`
 	CreatedAt   time.Time  `json:"created_at"`
 	StartedAt   *time.Time `json:"started_at"`

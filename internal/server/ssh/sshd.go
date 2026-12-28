@@ -16,6 +16,7 @@ import (
 	"github.com/amalshaji/portr/internal/server/config"
 	"github.com/amalshaji/portr/internal/server/db"
 	"github.com/amalshaji/portr/internal/server/keylock"
+	"github.com/amalshaji/portr/internal/server/netutil"
 	"github.com/amalshaji/portr/internal/server/proxy"
 	"github.com/amalshaji/portr/internal/server/service"
 	"github.com/gliderlabs/ssh"
@@ -34,6 +35,7 @@ type SshServer struct {
 	sessions    sync.Map                           // ssh.Context -> *db.Connection
 
 	loginTimeout time.Duration
+	tcpLimits    *netutil.Limits
 }
 
 type forwardLease struct {
@@ -58,6 +60,7 @@ func New(config *config.SshConfig, proxy *proxy.Proxy, service *service.Service)
 		forwards:    make(map[string]map[string]forwardLease),
 
 		loginTimeout: defaultLoginTimeout,
+		tcpLimits:    netutil.NewLimits("open TCP connections", config.MaxTCPConnections),
 	}
 }
 
@@ -160,6 +163,19 @@ func (s *SshServer) activateForward(ctx ssh.Context, host string, port uint32) e
 	}
 	s.forwards[connectionID][backend] = lease
 	return nil
+}
+
+// admitVisitor applies the limit on TCP tunnels. Connections of an HTTP tunnel
+// come from the proxy, which limits requests instead.
+func (s *SshServer) admitVisitor(ctx ssh.Context) (release func(), ok bool) {
+	connection, err := s.GetReservedConnectionFromSshContext(ctx)
+	if err != nil {
+		return nil, false
+	}
+	if connection.Type != string(constants.Tcp) {
+		return func() {}, true
+	}
+	return s.tcpLimits.Acquire(connection.ID)
 }
 
 func (s *SshServer) leases(connectionID string) map[string]forwardLease {
@@ -271,6 +287,7 @@ func (s *SshServer) Build() *ssh.Server {
 	forwardHandler := &forwardedTCPHandler{
 		onBound:  s.activateForward,
 		onClosed: s.closeForward,
+		admit:    s.admitVisitor,
 
 		keepAliveInterval: keepAliveInterval,
 		keepAliveTimeout:  keepAliveTimeout,

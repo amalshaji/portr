@@ -16,8 +16,10 @@ interface Plan {
 
 interface Plans {
   plans: Plan[]
-  /** The plan the team has paid for, or empty. */
+  /** The plan the team pays for, or empty. */
   current_plan: string
+  /** The plan the team has without paying, or empty. */
+  given_plan: string
 }
 
 // Razorpay tells the server about a payment by itself, usually in seconds.
@@ -107,6 +109,8 @@ export default function Billing() {
     }
   }
 
+  const given = data?.plans.find((plan) => plan.id === data.given_plan)
+
   if (currentUser && !isOwner) {
     return (
       <p className="rounded-xl border border-dashed px-6 py-12 text-center text-muted-foreground">
@@ -118,9 +122,13 @@ export default function Billing() {
   return (
     <>
       <p className="text-muted-foreground">
-        Payments are in test mode. No money moves, and a plan does not change
-        what your team can use yet.
+        Payments are in test mode, so no money moves.
       </p>
+      {given && (
+        <p className="rounded-xl border p-5 font-medium">
+          Your team has the {given.name} plan for free.
+        </p>
+      )}
       {confirming && (
         <p role="status" className="rounded-xl border p-5 font-medium">
           {confirming === "waiting"
