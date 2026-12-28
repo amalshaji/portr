@@ -39,7 +39,7 @@ export default function Panel({
         <header className="flex flex-wrap items-start justify-between gap-3 border-b px-5 py-4">
           <div className="flex min-w-0 items-start gap-3">
             {icon && (
-              <span className="mt-1 shrink-0 text-muted-foreground">
+              <span className="mt-1 shrink-0 text-muted-foreground [&_svg]:size-4">
                 {icon}
               </span>
             )}
