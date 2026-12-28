@@ -62,7 +62,7 @@ func (s *LoginCodeService) Find(ctx context.Context, attempt string) (*models.Lo
 
 // Create makes a code for the address. The attempt is a secret for the browser
 // that asked. A code that the browser asked for earlier stops working. account
-// is connected when the code is entered, unless it is empty.
+// is connected when the code is entered.
 func (s *LoginCodeService) Create(ctx context.Context, email, previousAttempt string, account models.ProviderAccount) (attempt, code string, err error) {
 	number, err := rand.Int(rand.Reader, big.NewInt(1_000_000))
 	if err != nil {
@@ -86,8 +86,9 @@ func (s *LoginCodeService) Create(ctx context.Context, email, previousAttempt st
 	return attempt, code, err
 }
 
-func (s *LoginCodeService) Cancel(ctx context.Context, attempt string) error {
-	return s.db.WithContext(ctx).Where("attempt_hash = ?", hashAttempt(attempt)).Delete(&models.LoginCode{}).Error
+// Unsend drops a code that could not be emailed. The account keeps waiting.
+func (s *LoginCodeService) Unsend(ctx context.Context, attempt string) error {
+	return s.db.WithContext(ctx).Model(&models.LoginCode{}).Where("attempt_hash = ?", hashAttempt(attempt)).Update("code_hash", "").Error
 }
 
 // SignIn uses up the code and returns the account with its address, which it

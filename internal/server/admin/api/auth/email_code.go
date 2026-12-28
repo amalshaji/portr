@@ -14,7 +14,7 @@ import (
 	"github.com/gofiber/fiber/v2"
 )
 
-const expiredCodeMessage = "This code no longer works. Ask for a new one"
+const expiredCodeMessage = "This code no longer works. Sign in again to get a new one"
 
 // codeLimit limits emailed codes. The limits per address and network are the
 // strict ones, so that strangers cannot easily use up someone else's.
@@ -53,33 +53,27 @@ func (l *codeLimit) allowSend(network, email string) (time.Duration, bool) {
 	return l.sentTotal.Take("all")
 }
 
-// SendCode emails a code to sign in or sign up with. The answer does not depend
-// on whether the address has an account.
+// SendCode emails a code to someone who has just signed in with a GitHub or
+// Google account that is not connected yet. It is not a way to sign in by itself.
+// The answer does not depend on whether the address has an account.
 func (h *Handler) SendCode(c *fiber.Ctx) error {
 	var input struct {
+		// Email replaces the address that the provider gave.
 		Email string `json:"email"`
-		// Connect keeps the GitHub account that is waiting to be connected. It
-		// is explicit, so that signing in with a code never connects one by
-		// surprise.
-		Connect bool `json:"connect"`
 	}
 	if err := c.BodyParser(&input); err != nil {
 		return codeError(c, fiber.StatusBadRequest, "invalid_input", "Invalid input")
 	}
+	waiting, err := h.codes.Find(c.UserContext(), middleware.LoginAttempt(c))
+	if err == nil && waiting.Account.ID == "" {
+		err = services.ErrLoginCodeGone
+	}
+	if err != nil {
+		return h.signInError(c, err)
+	}
 	email := models.NormalizeEmail(input.Email)
-	var account models.ProviderAccount
-	if input.Connect {
-		waiting, err := h.codes.Find(c.UserContext(), middleware.LoginAttempt(c))
-		if err != nil {
-			return h.signInError(c, err)
-		}
-		if waiting.Account.ID == "" {
-			return h.signInError(c, services.ErrLoginCodeGone)
-		}
-		account = waiting.Account
-		if email == "" {
-			email = waiting.Email
-		}
+	if email == "" {
+		email = waiting.Email
 	}
 	if len(email) > maxEmailLength || !models.IsValidEmail(email) {
 		return codeError(c, fiber.StatusBadRequest, "invalid_email", "Enter a valid email address")
@@ -89,16 +83,18 @@ func (h *Handler) SendCode(c *fiber.Ctx) error {
 		return tooManyCodes(c, wait)
 	}
 
-	attempt, code, err := h.codes.Create(c.UserContext(), email, middleware.LoginAttempt(c), account)
+	attempt, code, err := h.codes.Create(c.UserContext(), email, middleware.LoginAttempt(c), waiting.Account)
 	if err != nil {
 		log.Error("Failed to create login code", "error", err)
 		return codeError(c, fiber.StatusServiceUnavailable, "unavailable", "Service unavailable, please try again later")
 	}
 	if err := h.mailer.Send(c.UserContext(), email, "Your Portr sign-in code", loginCodeEmail(code)); err != nil {
 		log.Error("Failed to send login code", "error", err)
-		if err := h.codes.Cancel(c.UserContext(), attempt); err != nil {
+		if err := h.codes.Unsend(c.UserContext(), attempt); err != nil {
 			log.Error("Failed to cancel login code", "error", err)
 		}
+		// Asking again must not need another trip to GitHub or Google.
+		middleware.SetLoginAttempt(c, attempt, services.LoginCodeLifetime)
 		return codeError(c, fiber.StatusBadGateway, "email_not_sent", "The email could not be sent. Try again in a moment")
 	}
 
@@ -143,7 +139,7 @@ func (h *Handler) GetCode(c *fiber.Ctx) error {
 	return c.JSON(response)
 }
 
-// VerifyCode signs in with an emailed code.
+// VerifyCode connects the waiting account and signs the person in.
 func (h *Handler) VerifyCode(c *fiber.Ctx) error {
 	var input struct {
 		Code string `json:"code"`
@@ -200,7 +196,7 @@ func (h *Handler) signInError(c *fiber.Ctx, err error) error {
 	case errors.Is(err, services.ErrLoginCodeGone):
 		return codeError(c, fiber.StatusBadRequest, "code_expired", expiredCodeMessage)
 	case errors.Is(err, services.ErrOtherAccountConnected):
-		return codeError(c, fiber.StatusConflict, "other_account_connected", "Your Portr account is already connected to a different GitHub account. Sign in with that one, or with a code")
+		return codeError(c, fiber.StatusConflict, "other_account_connected", "Your Portr account is already connected to a different GitHub account. Sign in with that one")
 	case errors.Is(err, services.ErrAccountTaken):
 		return codeError(c, fiber.StatusConflict, "account_taken", "This GitHub account is already connected to another Portr account")
 	default:

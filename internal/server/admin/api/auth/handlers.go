@@ -92,7 +92,6 @@ func (h *Handler) GetAuthConfig(c *fiber.Ctx) error {
 		"is_first_signup":     userCount == 0 && !h.config.Hosted,
 		"github_auth_enabled": githubEnabled,
 		"password_enabled":    !h.config.Hosted,
-		"email_code_enabled":  h.config.Hosted && h.config.EmailEnabled(),
 		"hosted":              h.config.Hosted,
 	})
 }
