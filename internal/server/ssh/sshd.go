@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"net"
 	"strings"
 	"sync"
 	"time"
@@ -13,6 +15,7 @@ import (
 
 	"github.com/amalshaji/portr/internal/server/config"
 	"github.com/amalshaji/portr/internal/server/db"
+	"github.com/amalshaji/portr/internal/server/keylock"
 	"github.com/amalshaji/portr/internal/server/proxy"
 	"github.com/amalshaji/portr/internal/server/service"
 	"github.com/gliderlabs/ssh"
@@ -20,12 +23,16 @@ import (
 )
 
 type SshServer struct {
-	config   *config.SshConfig
-	proxy    *proxy.Proxy
-	service  *service.Service
-	server   *ssh.Server
-	leaseMu  sync.Mutex
-	forwards map[string]*connectionLeases
+	config      *config.SshConfig
+	proxy       *proxy.Proxy
+	service     *service.Service
+	serverMu    sync.Mutex
+	server      *ssh.Server
+	transitions *keylock.Locks // orders a connection's status writes
+	leaseMu     sync.Mutex
+	forwards    map[string]map[string]forwardLease // connection ID -> backend -> lease
+
+	loginTimeout time.Duration
 }
 
 type forwardLease struct {
@@ -33,19 +40,23 @@ type forwardLease struct {
 	subdomain      string
 }
 
-type connectionLeases struct {
-	mu       sync.Mutex
-	forwards map[string]forwardLease
-}
-
 type reservedConnectionContextKey struct{}
+
+type loginTimerContextKey struct{}
+
+// defaultLoginTimeout bounds how long a client may take to log in, so half-open
+// connections cannot pile up.
+const defaultLoginTimeout = 30 * time.Second
 
 func New(config *config.SshConfig, proxy *proxy.Proxy, service *service.Service) *SshServer {
 	return &SshServer{
-		config:   config,
-		proxy:    proxy,
-		service:  service,
-		forwards: make(map[string]*connectionLeases),
+		config:      config,
+		proxy:       proxy,
+		service:     service,
+		transitions: keylock.New(),
+		forwards:    make(map[string]map[string]forwardLease),
+
+		loginTimeout: defaultLoginTimeout,
 	}
 }
 
@@ -112,46 +123,48 @@ func (s *SshServer) activateForward(ctx ssh.Context, host string, port uint32) e
 		return fmt.Errorf("unsupported connection type %q", reservedConnection.Type)
 	}
 
-	connectionLeases := s.leasesForConnection(reservedConnection.ID)
-	connectionLeases.mu.Lock()
-	defer connectionLeases.mu.Unlock()
-	if _, exists := connectionLeases.forwards[backend]; exists {
+	connectionID := reservedConnection.ID
+	defer s.transitions.Lock(connectionID)()
+
+	active := s.leases(connectionID)
+	if _, exists := active[backend]; exists {
 		return nil
 	}
-
-	firstForward := len(connectionLeases.forwards) == 0
 	if reservedConnection.Type == string(constants.Tcp) {
-		if !firstForward {
+		if len(active) > 0 {
 			return fmt.Errorf("tcp connection already has an active forward")
 		}
-		if err := s.service.MarkTCPConnectionAsActive(ctx, reservedConnection.ID, port); err != nil {
+		if err := s.service.MarkTCPConnectionAsActive(ctx, connectionID, port); err != nil {
 			return err
 		}
 	} else {
-		if err := s.proxy.AddBackend(lease.subdomain, backend); err != nil {
-			return err
-		}
-		if firstForward {
-			if err := s.service.MarkConnectionAsActive(ctx, reservedConnection.ID); err != nil {
-				_ = s.proxy.RemoveBackend(lease.subdomain, backend)
+		// Claim the subdomain in the database before routing visitors to it.
+		if len(active) == 0 {
+			if err := s.service.MarkConnectionAsActive(ctx, connectionID); err != nil {
 				return err
 			}
 		}
+		if err := s.proxy.AddBackend(lease.subdomain, backend); err != nil {
+			if len(active) == 0 {
+				s.markClosed(connectionID)
+			}
+			return err
+		}
 	}
 
-	connectionLeases.forwards[backend] = lease
+	s.leaseMu.Lock()
+	defer s.leaseMu.Unlock()
+	if s.forwards[connectionID] == nil {
+		s.forwards[connectionID] = make(map[string]forwardLease)
+	}
+	s.forwards[connectionID][backend] = lease
 	return nil
 }
 
-func (s *SshServer) leasesForConnection(connectionID string) *connectionLeases {
+func (s *SshServer) leases(connectionID string) map[string]forwardLease {
 	s.leaseMu.Lock()
 	defer s.leaseMu.Unlock()
-	leases := s.forwards[connectionID]
-	if leases == nil {
-		leases = &connectionLeases{forwards: make(map[string]forwardLease)}
-		s.forwards[connectionID] = leases
-	}
-	return leases
+	return maps.Clone(s.forwards[connectionID])
 }
 
 func (s *SshServer) closeForward(ctx ssh.Context, host string, port uint32) {
@@ -160,16 +173,16 @@ func (s *SshServer) closeForward(ctx ssh.Context, host string, port uint32) {
 		return
 	}
 	backend := forwardKey(host, port)
+	defer s.transitions.Lock(connectionID)()
 
 	s.leaseMu.Lock()
-	connectionLeases := s.forwards[connectionID]
-	s.leaseMu.Unlock()
-	if connectionLeases == nil {
-		return
+	lease, exists := s.forwards[connectionID][backend]
+	delete(s.forwards[connectionID], backend)
+	remaining := len(s.forwards[connectionID])
+	if remaining == 0 {
+		delete(s.forwards, connectionID)
 	}
-	connectionLeases.mu.Lock()
-	defer connectionLeases.mu.Unlock()
-	lease, exists := connectionLeases.forwards[backend]
+	s.leaseMu.Unlock()
 	if !exists {
 		return
 	}
@@ -179,14 +192,28 @@ func (s *SshServer) closeForward(ctx ssh.Context, host string, port uint32) {
 			log.Error("Failed to remove tunnel backend", "connection_id", connectionID, "backend", backend, "error", err)
 		}
 	}
-	delete(connectionLeases.forwards, backend)
-	if len(connectionLeases.forwards) != 0 {
+	if remaining == 0 {
+		s.markClosed(connectionID)
+	}
+}
+
+// ReconcileConnection marks the connection closed unless a forward still
+// serves it.
+func (s *SshServer) ReconcileConnection(connectionID string) {
+	if len(s.leases(connectionID)) > 0 {
 		return
 	}
+	defer s.transitions.Lock(connectionID)()
+	// A reconnect may have activated it while this call waited for the lock.
+	if len(s.leases(connectionID)) == 0 {
+		s.markClosed(connectionID)
+	}
+}
 
-	closeCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+func (s *SshServer) markClosed(connectionID string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if err := s.service.MarkConnectionAsClosed(closeCtx, connectionID); err != nil {
+	if err := s.service.MarkConnectionAsClosed(ctx, connectionID); err != nil {
 		log.Error("Failed to mark connection as closed", "connection_id", connectionID, "error", err)
 	}
 }
@@ -204,7 +231,9 @@ func (s *SshServer) Start() {
 		log.Warn("PORTR_SSH_HOST_KEY is not set; using an ephemeral SSH host key that changes on every restart. Clients that verify host keys will reject this server after a restart.")
 	}
 
+	s.serverMu.Lock()
 	s.server = srv
+	s.serverMu.Unlock()
 
 	log.Info("Starting SSH server", "port", s.GetServerAddr())
 
@@ -213,12 +242,21 @@ func (s *SshServer) Start() {
 	}
 }
 
-func (s *SshServer) Shutdown(_ context.Context) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+// Shutdown closes the listener and every tunnel. Tunnels stay open until one
+// side hangs up, so waiting for them to finish would only use up the time
+// before the process is killed. Clients reconnect by themselves.
+func (s *SshServer) Shutdown(ctx context.Context) error {
+	s.serverMu.Lock()
+	server := s.server
+	s.serverMu.Unlock()
+	if server == nil {
+		return nil
+	}
 
-	defer func() { cancel() }()
-
-	if err := s.server.Shutdown(ctx); err != nil {
+	if err := server.Close(); err != nil {
+		log.Warn("Error closing SSH connections", "error", err)
+	}
+	if err := server.Shutdown(ctx); err != nil && !errors.Is(err, net.ErrClosed) {
 		log.Error("Failed to stop SSH server", "error", err)
 		return err
 	}
@@ -232,6 +270,9 @@ func (s *SshServer) Build() *ssh.Server {
 	forwardHandler := &forwardedTCPHandler{
 		onBound:  s.activateForward,
 		onClosed: s.closeForward,
+
+		keepAliveInterval: keepAliveInterval,
+		keepAliveTimeout:  keepAliveTimeout,
 	}
 
 	requestHandlers := map[string]ssh.RequestHandler{
@@ -250,10 +291,20 @@ func (s *SshServer) Build() *ssh.Server {
 			<-sh.Context().Done()
 		}),
 		RequestHandlers: requestHandlers,
+		ConnCallback: func(ctx ssh.Context, conn net.Conn) net.Conn {
+			// A deadline on conn would not hold: the ssh library clears it on
+			// every read and write.
+			timer := time.AfterFunc(s.loginTimeout, func() { _ = conn.Close() })
+			ctx.SetValue(loginTimerContextKey{}, timer)
+			return conn
+		},
 		PasswordHandler: func(ctx ssh.Context, _ string) bool {
 			reservedConnection, err := s.authenticateConnection(ctx)
 			if err == nil {
 				ctx.SetValue(reservedConnectionContextKey{}, reservedConnection)
+				if timer, ok := ctx.Value(loginTimerContextKey{}).(*time.Timer); ok {
+					timer.Stop()
+				}
 			}
 			return err == nil
 		},

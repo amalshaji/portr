@@ -59,3 +59,29 @@ func TestVersion(t *testing.T) {
 		t.Fatalf("expected version '1.0.0', got %q", body["version"])
 	}
 }
+
+func TestReadinessFollowsDatabase(t *testing.T) {
+	db, cleanup := NewTestDB(t)
+	defer cleanup()
+	srv := NewTestServer(t, db)
+
+	check := func(path string, want int) {
+		t.Helper()
+		resp := DoRequest(t, srv, httptest.NewRequest("GET", path, nil))
+		defer resp.Body.Close()
+		if resp.StatusCode != want {
+			t.Fatalf("%s: expected status %d, got %d", path, want, resp.StatusCode)
+		}
+	}
+
+	check("/api/v1/readiness", http.StatusOK)
+	conn, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := conn.Close(); err != nil {
+		t.Fatal(err)
+	}
+	check("/api/v1/readiness", http.StatusServiceUnavailable)
+	check("/api/v1/healthcheck", http.StatusOK)
+}

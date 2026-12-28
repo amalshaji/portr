@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"context"
 	"embed"
 	"fmt"
 	"html/template"
@@ -100,6 +101,18 @@ func (s *Server) setupRoutes() {
 	v1 := api.Group("/v1")
 
 	v1.Get("/healthcheck", func(c *fiber.Ctx) error {
+		return c.JSON(fiber.Map{"status": "ok"})
+	})
+	// Unlike healthcheck, readiness fails while the database is unreachable. Use
+	// it for monitoring, not to restart the server: open tunnels keep working
+	// without the database, and a restart would drop them.
+	v1.Get("/readiness", func(c *fiber.Ctx) error {
+		ctx, cancel := context.WithTimeout(c.UserContext(), 2*time.Second)
+		defer cancel()
+		if err := s.db.WithContext(ctx).Exec("SELECT 1").Error; err != nil {
+			log.Error("Readiness check failed", "error", err)
+			return c.Status(fiber.StatusServiceUnavailable).JSON(fiber.Map{"status": "database unavailable"})
+		}
 		return c.JSON(fiber.Map{"status": "ok"})
 	})
 	v1.Get("/version", func(c *fiber.Ctx) error {
@@ -258,7 +271,7 @@ func (s *Server) Shutdown() error {
 	s.scheduler.Stop()
 	s.statsCollector.Stop()
 
-	return s.app.Shutdown()
+	return s.app.ShutdownWithTimeout(3 * time.Second)
 }
 
 func errorHandler(c *fiber.Ctx, err error) error {

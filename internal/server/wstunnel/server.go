@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -18,6 +19,8 @@ import (
 	"github.com/amalshaji/portr/internal/constants"
 	"github.com/amalshaji/portr/internal/server/config"
 	"github.com/amalshaji/portr/internal/server/db"
+	"github.com/amalshaji/portr/internal/server/keylock"
+	"github.com/amalshaji/portr/internal/server/netutil"
 	"github.com/amalshaji/portr/internal/tunnel/wsproto"
 	"github.com/amalshaji/portr/internal/utils"
 	"github.com/charmbracelet/log"
@@ -26,6 +29,9 @@ import (
 	"golang.org/x/net/websocket"
 )
 
+// maxConcurrentCloses bounds the database writes a shutdown makes at once.
+const maxConcurrentCloses = 16
+
 type Manager struct {
 	config       *config.Config
 	service      connectionService
@@ -33,6 +39,8 @@ type Manager struct {
 	bySub        map[string][]*session
 	sessions     map[string]*session
 	rrIdx        map[string]int
+	liveByID     map[string]int // connection ID -> registered sessions
+	transitions  *keylock.Locks // orders a connection's status writes
 	workers      sync.WaitGroup
 	shutdownOnce sync.Once
 	shutdownDone chan struct{}
@@ -51,7 +59,8 @@ type session struct {
 	connection *db.Connection
 	conn       io.Closer
 	// mux carries v2 sessions; v1 sessions use writer and streams instead.
-	mux *yamux.Session
+	mux     *yamux.Session
+	traffic *trafficConn
 	// proxy forwards HTTP requests over mux. Its transport keeps idle streams
 	// open, so both visitor connections and tunnel streams are reused.
 	proxy     *httputil.ReverseProxy
@@ -113,6 +122,8 @@ func New(config *config.Config, service connectionService) *Manager {
 		bySub:        make(map[string][]*session),
 		sessions:     make(map[string]*session),
 		rrIdx:        make(map[string]int),
+		liveByID:     make(map[string]int),
+		transitions:  keylock.New(),
 		shutdownDone: make(chan struct{}),
 	}
 }
@@ -172,11 +183,18 @@ func (m *Manager) Shutdown(ctx context.Context) error {
 		}
 		m.mu.Unlock()
 
-		for _, sess := range sessions {
-			sess.setEndReason("server shutting down")
-			m.unregisterSession(sess)
-		}
 		go func() {
+			var closing sync.WaitGroup
+			slots := make(chan struct{}, maxConcurrentCloses)
+			for _, sess := range sessions {
+				slots <- struct{}{}
+				closing.Go(func() {
+					defer func() { <-slots }()
+					sess.setEndReason("server shutting down")
+					m.unregisterSession(sess)
+				})
+			}
+			closing.Wait()
 			for _, sess := range sessions {
 				sess.workers.Wait()
 			}
@@ -240,7 +258,8 @@ func (m *Manager) handle(conn *websocket.Conn) {
 		closed:     make(chan struct{}),
 	}
 	if version == wsproto.ProtocolVersion {
-		mux, err := yamux.Server(wsproto.MuxConn(conn), wsproto.MuxConfig(muxLogger{sess: sess}))
+		sess.traffic = newTrafficConn(wsproto.MuxConn(conn))
+		mux, err := yamux.Server(sess.traffic, wsproto.MuxConfig(muxLogger{sess: sess}))
 		if err != nil {
 			_ = writer.Send(wsproto.Frame{Type: wsproto.TypeError, Message: err.Error()})
 			_ = conn.Close()
@@ -282,6 +301,7 @@ func (m *Manager) handle(conn *websocket.Conn) {
 		sess.serveLegacyFrames(conn)
 		return
 	}
+	go sess.watchPeer(peerPingInterval, peerDeadAfter, func() { m.unregisterSession(sess) })
 	select {
 	case <-sess.mux.CloseChan():
 		sess.setEndReason("tunnel connection closed")
@@ -289,52 +309,98 @@ func (m *Manager) handle(conn *websocket.Conn) {
 	}
 }
 
+// registerSession marks the connection active and then routes traffic to it.
+// The database is written under the connection's transition lock, never under
+// m.mu: every visitor request takes m.mu, so a slow database would stall all
+// tunnels.
 func (m *Manager) registerSession(ctx context.Context, sess *session) error {
 	conn := sess.connection
+	var listener net.Listener
 	switch conn.Type {
 	case string(constants.Http):
 		if conn.Subdomain == nil || *conn.Subdomain == "" {
 			return fmt.Errorf("http connection is missing a subdomain")
 		}
-		m.mu.Lock()
-		if m.shuttingDown {
-			m.mu.Unlock()
-			return fmt.Errorf("websocket tunnel manager is shutting down")
-		}
-		m.bySub[*conn.Subdomain] = append(m.bySub[*conn.Subdomain], sess)
-		m.sessions[sess.id] = sess
-		if err := m.service.MarkConnectionAsActive(ctx, conn.ID); err != nil {
-			m.mu.Unlock()
-			m.unregisterSession(sess)
-			return err
-		}
-		m.mu.Unlock()
 	case string(constants.Tcp):
-		port, listener, err := m.listenTCP()
+		port, tcpListener, err := m.listenTCP()
 		if err != nil {
 			return err
 		}
 		port32 := uint32(port)
-		m.mu.Lock()
-		if m.shuttingDown {
-			m.mu.Unlock()
-			_ = listener.Close()
-			return fmt.Errorf("websocket tunnel manager is shutting down")
-		}
-		if err := m.service.MarkTCPConnectionAsActive(ctx, conn.ID, port32); err != nil {
-			m.mu.Unlock()
-			_ = listener.Close()
-			return err
-		}
 		conn.Port = &port32
-		sess.listener = listener
-		m.sessions[sess.id] = sess
-		m.mu.Unlock()
-		sess.goWorker(func() { m.acceptTCP(sess, listener) })
+		listener = tcpListener
+		sess.listener = tcpListener
 	default:
 		return fmt.Errorf("unsupported connection type: %s", conn.Type)
 	}
 
+	if err := m.activateSession(ctx, sess); err != nil {
+		if listener != nil {
+			_ = listener.Close()
+		}
+		return err
+	}
+	if listener != nil {
+		sess.goWorker(func() { m.acceptTCP(sess, listener) })
+	}
+	return nil
+}
+
+func (m *Manager) activateSession(ctx context.Context, sess *session) error {
+	conn := sess.connection
+	defer m.transitions.Lock(conn.ID)()
+
+	if err := m.checkRoutable(sess); err != nil {
+		return err
+	}
+	var err error
+	if conn.Type == string(constants.Tcp) {
+		err = m.service.MarkTCPConnectionAsActive(ctx, conn.ID, *conn.Port)
+	} else {
+		err = m.service.MarkConnectionAsActive(ctx, conn.ID)
+	}
+	if err != nil {
+		return err
+	}
+
+	m.mu.Lock()
+	if err := m.checkRoutableLocked(sess); err != nil {
+		live := m.liveByID[conn.ID] > 0
+		m.mu.Unlock()
+		if !live {
+			m.markClosed(conn.ID)
+		}
+		return err
+	}
+	if conn.Type == string(constants.Http) {
+		m.bySub[*conn.Subdomain] = append(m.bySub[*conn.Subdomain], sess)
+	}
+	m.sessions[sess.id] = sess
+	m.liveByID[conn.ID]++
+	m.mu.Unlock()
+	return nil
+}
+
+func (m *Manager) checkRoutable(sess *session) error {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.checkRoutableLocked(sess)
+}
+
+func (m *Manager) checkRoutableLocked(sess *session) error {
+	if m.shuttingDown {
+		return fmt.Errorf("websocket tunnel manager is shutting down")
+	}
+	if sess.connection.Type != string(constants.Http) {
+		return nil
+	}
+	// Pooled sessions share one connection. A different connection on the same
+	// subdomain would split one user's visitors with another user's tunnel.
+	for _, other := range m.bySub[*sess.connection.Subdomain] {
+		if other.connection.ID != sess.connection.ID {
+			return fmt.Errorf("subdomain already in use")
+		}
+	}
 	return nil
 }
 
@@ -344,6 +410,7 @@ func (m *Manager) unregisterSession(sess *session) {
 		sess.closing = true
 		sess.workerMu.Unlock()
 		close(sess.closed)
+		m.unrouteSession(sess)
 		if sess.conn != nil {
 			if conn, ok := sess.conn.(interface{ SetDeadline(time.Time) error }); ok {
 				_ = conn.SetDeadline(time.Now())
@@ -359,37 +426,62 @@ func (m *Manager) unregisterSession(sess *session) {
 		if sess.listener != nil {
 			_ = sess.listener.Close()
 		}
-
-		m.mu.Lock()
-		shouldMarkClosed := sess.connection.Type != string(constants.Http)
-		delete(m.sessions, sess.id)
-		if sess.connection.Type == string(constants.Http) && sess.connection.Subdomain != nil {
-			subdomain := *sess.connection.Subdomain
-			list := m.bySub[subdomain]
-			for idx, candidate := range list {
-				if candidate == sess {
-					list = append(list[:idx], list[idx+1:]...)
-					break
-				}
-			}
-			if len(list) == 0 {
-				delete(m.bySub, subdomain)
-				delete(m.rrIdx, subdomain)
-				shouldMarkClosed = true
-			} else {
-				m.bySub[subdomain] = list
-				if m.rrIdx[subdomain] >= len(list) {
-					m.rrIdx[subdomain] = 0
-				}
-			}
-		}
-		if shouldMarkClosed {
-			closeCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			_ = m.service.MarkConnectionAsClosed(closeCtx, sess.connection.ID)
-			cancel()
-		}
-		m.mu.Unlock()
+		m.ReconcileConnection(sess.connection.ID)
 	})
+}
+
+func (m *Manager) unrouteSession(sess *session) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, registered := m.sessions[sess.id]; !registered {
+		return
+	}
+	delete(m.sessions, sess.id)
+	if m.liveByID[sess.connection.ID]--; m.liveByID[sess.connection.ID] <= 0 {
+		delete(m.liveByID, sess.connection.ID)
+	}
+	if sess.connection.Type != string(constants.Http) || sess.connection.Subdomain == nil {
+		return
+	}
+	subdomain := *sess.connection.Subdomain
+	list := slices.DeleteFunc(m.bySub[subdomain], func(candidate *session) bool { return candidate == sess })
+	if len(list) == 0 {
+		delete(m.bySub, subdomain)
+		delete(m.rrIdx, subdomain)
+		return
+	}
+	m.bySub[subdomain] = list
+	if m.rrIdx[subdomain] >= len(list) {
+		m.rrIdx[subdomain] = 0
+	}
+}
+
+func (m *Manager) hasLiveSession(connectionID string) bool {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.liveByID[connectionID] > 0
+}
+
+// ReconcileConnection marks the connection closed unless a session still
+// serves it.
+func (m *Manager) ReconcileConnection(connectionID string) {
+	if m.hasLiveSession(connectionID) {
+		return
+	}
+	defer m.transitions.Lock(connectionID)()
+	// A reconnect may have activated it while this call waited for the lock.
+	if m.hasLiveSession(connectionID) {
+		return
+	}
+	m.markClosed(connectionID)
+}
+
+func (m *Manager) markClosed(connectionID string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := m.service.MarkConnectionAsClosed(ctx, connectionID); err != nil {
+		log.Error("Failed to mark connection as closed", "connection_id", connectionID, "error", err)
+	}
 }
 
 func (m *Manager) nextHTTPSession(subdomain string) (*session, error) {
@@ -397,17 +489,15 @@ func (m *Manager) nextHTTPSession(subdomain string) (*session, error) {
 	defer m.mu.Unlock()
 
 	list := m.bySub[subdomain]
-	if len(list) == 0 {
-		return nil, fmt.Errorf("route not found")
+	start := m.rrIdx[subdomain]
+	for offset := range list {
+		idx := (start + offset) % len(list)
+		if list[idx].acquireWorker() {
+			m.rrIdx[subdomain] = (idx + 1) % len(list)
+			return list[idx], nil
+		}
 	}
-
-	idx := m.rrIdx[subdomain]
-	sess := list[idx]
-	if !sess.acquireWorker() {
-		return nil, fmt.Errorf("route not found")
-	}
-	m.rrIdx[subdomain] = (idx + 1) % len(list)
-	return sess, nil
+	return nil, fmt.Errorf("route not found")
 }
 
 func (m *Manager) listenTCP() (int, net.Listener, error) {
@@ -423,17 +513,22 @@ func (m *Manager) listenTCP() (int, net.Listener, error) {
 }
 
 func (m *Manager) acceptTCP(sess *session, listener net.Listener) {
+	var backoff netutil.AcceptBackoff
 	for {
 		conn, err := listener.Accept()
 		if err != nil {
-			select {
-			case <-sess.closed:
-				return
-			default:
-				log.Error("Failed to accept tcp tunnel connection", "connection_id", sess.connection.ID, "error", err)
+			if errors.Is(err, net.ErrClosed) {
 				return
 			}
+			// Running out of file descriptors is temporary; giving up here would
+			// leave the tunnel connected but unreachable.
+			log.Error("Failed to accept tcp tunnel connection", "connection_id", sess.connection.ID, "error", err)
+			if !backoff.Wait(sess.closed) {
+				return
+			}
+			continue
 		}
+		backoff.Reset()
 		if !sess.goWorker(func() { m.pipeStream(sess, conn, nil) }) {
 			_ = conn.Close()
 		}

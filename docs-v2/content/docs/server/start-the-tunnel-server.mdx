@@ -126,7 +126,10 @@ Once the servers are running, navigate to your domain (e.g., `https://example.co
 
 The server process starts one tunnel transport based on `PORTR_TRANSPORT`:
 
-- `PORTR_ADMIN_PORT` serves the admin dashboard and API, including `/api/v1/healthcheck`.
+- `PORTR_ADMIN_PORT` serves the admin dashboard and API, including `/api/v1/healthcheck`
+  and `/api/v1/readiness`. Readiness also fails while the database is unreachable,
+  so use it for alerts. Restart checks should use healthcheck, because open
+  tunnels keep working without the database and a restart drops them.
 - With `PORTR_TRANSPORT=ssh`, `PORTR_SSH_PORT` serves SSH tunnel clients.
 - With `PORTR_TRANSPORT=websocket`, `PORTR_PROXY_PORT` serves the WebSocket
   tunnel endpoint at `/_portr/tunnel/connect` and routes wildcard tunnel traffic

@@ -1,11 +1,15 @@
 package sshd
 
 import (
+	"context"
+	"errors"
 	"io"
 	"net"
 	"strconv"
 	"sync"
+	"time"
 
+	"github.com/amalshaji/portr/internal/server/netutil"
 	"github.com/charmbracelet/log"
 	sshserver "github.com/gliderlabs/ssh"
 	gossh "golang.org/x/crypto/ssh"
@@ -44,7 +48,18 @@ type forwardedTCPHandler struct {
 	forwards map[string]*boundForward
 	onBound  func(sshserver.Context, string, uint32) error
 	onClosed func(sshserver.Context, string, uint32)
+
+	keepAliveInterval time.Duration
+	keepAliveTimeout  time.Duration
 }
+
+// A client whose network disappeared keeps its subdomain claimed until the
+// server notices, and it cannot reconnect in the meantime. TCP keepalive alone
+// takes over two minutes, longer than clients retry by default.
+const (
+	keepAliveInterval = 15 * time.Second
+	keepAliveTimeout  = 45 * time.Second
+)
 
 func (h *forwardedTCPHandler) HandleSSHRequest(ctx sshserver.Context, _ *sshserver.Server, req *gossh.Request) (bool, []byte) {
 	switch req.Type {
@@ -119,6 +134,9 @@ func (h *forwardedTCPHandler) open(ctx sshserver.Context, req *gossh.Request) (b
 		<-ctx.Done()
 		closeForward()
 	}()
+	if connection, ok := ctx.Value(sshserver.ContextKeyConn).(*gossh.ServerConn); ok && h.keepAliveInterval > 0 {
+		go keepAlive(ctx, connection, h.keepAliveInterval, h.keepAliveTimeout)
+	}
 	go h.accept(ctx, listener, payload.BindAddr, boundPort, closeForward)
 
 	return true, gossh.Marshal(&remoteForwardSuccess{BindPort: boundPort})
@@ -154,11 +172,22 @@ func (h *forwardedTCPHandler) accept(
 		return
 	}
 
+	var backoff netutil.AcceptBackoff
 	for {
 		localConn, err := listener.Accept()
 		if err != nil {
-			return
+			if errors.Is(err, net.ErrClosed) {
+				return
+			}
+			// Running out of file descriptors is temporary; giving up here would
+			// leave the tunnel connected but unreachable.
+			log.Error("Failed to accept forwarded connection", "port", destPort, "error", err)
+			if !backoff.Wait(ctx.Done()) {
+				return
+			}
+			continue
 		}
+		backoff.Reset()
 
 		originHost, originPortString, err := net.SplitHostPort(localConn.RemoteAddr().String())
 		if err != nil {
@@ -178,6 +207,46 @@ func (h *forwardedTCPHandler) accept(
 			OriginPort: uint32(originPort),
 		})
 		go proxyForwardedConnection(connection, localConn, payload)
+	}
+}
+
+type keepAliveConn interface {
+	SendRequest(name string, wantReply bool, payload []byte) (bool, []byte, error)
+	Close() error
+}
+
+// keepAlive closes the connection when the client leaves a request unanswered
+// for timeout. A rejected request still proves the client is there.
+func keepAlive(ctx context.Context, connection keepAliveConn, interval, timeout time.Duration) {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ticker.C:
+		case <-ctx.Done():
+			return
+		}
+
+		answered := make(chan error, 1)
+		go func() {
+			_, _, err := connection.SendRequest("keepalive@openssh.com", true, nil)
+			answered <- err
+		}()
+		deadline := time.NewTimer(timeout)
+		select {
+		case err := <-answered:
+			deadline.Stop()
+			if err != nil {
+				return
+			}
+		case <-deadline.C:
+			log.Warn("SSH client stopped responding, closing its tunnel")
+			_ = connection.Close()
+			return
+		case <-ctx.Done():
+			deadline.Stop()
+			return
+		}
 	}
 }
 
