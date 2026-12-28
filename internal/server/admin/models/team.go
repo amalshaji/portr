@@ -41,7 +41,14 @@ type Team struct {
 	// was last emailed about, at 80% of the plan's data and when it was used up.
 	DataWarnedFor string `gorm:"not null;default:''" json:"-"`
 	DataPausedFor string `gorm:"not null;default:''" json:"-"`
+	// TCPAccess is who can open TCP tunnels.
+	TCPAccess string `gorm:"not null;default:'everyone'" json:"-"`
 }
+
+const (
+	TCPAccessEveryone = "everyone"
+	TCPAccessAdmins   = "admins"
+)
 
 func (Team) TableName() string {
 	return "team"

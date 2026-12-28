@@ -31,6 +31,9 @@ func (s *ConnectionService) Create(ctx context.Context, teamUser *models.TeamUse
 		return s.createHTTP(ctx, teamUser, *subdomain)
 	}
 
+	if err := teamrules.CheckTCP(ctx, s.db, teamUser.ID); err != nil {
+		return nil, err
+	}
 	connection := models.NewConnection(connectionType, subdomain, teamUser)
 	connection.Region = s.region
 	if err := s.db.WithContext(ctx).Create(connection).Error; err != nil {

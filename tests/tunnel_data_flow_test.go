@@ -21,6 +21,7 @@ import (
 	"github.com/amalshaji/portr/internal/client/tunneltransport"
 	clientconfig "github.com/amalshaji/portr/internal/clientconfig"
 	"github.com/amalshaji/portr/internal/constants"
+	"github.com/amalshaji/portr/internal/server/admin/models"
 	serverconfig "github.com/amalshaji/portr/internal/server/config"
 	serverdb "github.com/amalshaji/portr/internal/server/db"
 	"github.com/amalshaji/portr/internal/server/proxy"
@@ -63,7 +64,7 @@ type tunnelHarness struct {
 	sshErr    chan error
 }
 
-func openTestDatabase(t *testing.T, name string, models ...any) *gorm.DB {
+func openTestDatabase(t *testing.T, name string, tables ...any) *gorm.DB {
 	t.Helper()
 	database, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), name+".sqlite")), &gorm.Config{
 		Logger: logger.Default.LogMode(logger.Silent),
@@ -71,7 +72,7 @@ func openTestDatabase(t *testing.T, name string, models ...any) *gorm.DB {
 	if err != nil {
 		t.Fatalf("open %s database: %v", name, err)
 	}
-	if err := database.AutoMigrate(models...); err != nil {
+	if err := database.AutoMigrate(tables...); err != nil {
 		t.Fatalf("migrate %s database: %v", name, err)
 	}
 	sqlDB, err := database.DB()
@@ -104,6 +105,9 @@ func backendAddress(t *testing.T, rawURL string) (string, int) {
 func startDataFlowServerDatabase(t *testing.T, tunnelType constants.ConnectionType) *gorm.DB {
 	t.Helper()
 	serverDatabase := openTestDatabase(t, "server", &serverdb.TeamUser{}, &serverdb.Connection{})
+	if err := serverDatabase.AutoMigrate(&models.Team{}, &models.User{}); err != nil {
+		t.Fatalf("create teams: %v", err)
+	}
 	teamUser := serverdb.TeamUser{SecretKey: testSecretKey, Role: "member"}
 	if err := serverDatabase.Create(&teamUser).Error; err != nil {
 		t.Fatalf("create tunnel user: %v", err)

@@ -11,6 +11,7 @@ import (
 
 	"github.com/amalshaji/portr/internal/client/tui"
 	"github.com/amalshaji/portr/internal/client/tunnel"
+	"github.com/amalshaji/portr/internal/constants"
 	"github.com/charmbracelet/log"
 )
 
@@ -240,6 +241,9 @@ func (s *Client) announceTransportReady(initial bool) {
 			s.tui.Send(tui.AddTunnelMsg{Config: &cfg.Tunnel, ClientConfig: &cfg, Healthy: true})
 		} else if !cfg.DisableTerminalLogs {
 			fmt.Printf("✅ Tunnel started: %s → %s\n", cfg.Tunnel.GetLocalAddr(), cfg.GetTunnelAddr())
+			if cfg.Tunnel.Type == constants.Tcp {
+				fmt.Printf("⚠️  %s\n", tui.TCPWarning)
+			}
 		}
 		s.emitEvent(EventStarted, nil)
 	} else {
