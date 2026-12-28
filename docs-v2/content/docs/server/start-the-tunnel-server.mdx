@@ -74,6 +74,8 @@ POSTGRES_DB=postgres
 | `PORTR_ADMIN_GITHUB_CLIENT_ID` | GitHub OAuth client ID | Optional |
 | `PORTR_ADMIN_GITHUB_CLIENT_SECRET` | GitHub OAuth client secret | Optional |
 | `PORTR_RESERVED_SUBDOMAIN_LIMIT` | Maximum reserved subdomains per team membership; use `0` to disable new reservations | `3` |
+| `PORTR_MAX_TCP_CONNECTIONS_PER_TUNNEL` | Most open connections per TCP tunnel; more are closed at once, `0` means no limit | `0` |
+| `PORTR_MAX_HTTP_REQUESTS_PER_TUNNEL` | Most requests at once per HTTP tunnel, counting open WebSockets; more get a 503 answer, `0` means no limit | `0` |
 | `PORTR_AUTO_MIGRATE` | Auto-run database migrations | `false` |
 | `CLOUDFLARE_API_TOKEN` | Cloudflare API token for SSL | Required (bundled Caddy) |
 

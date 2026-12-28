@@ -48,6 +48,8 @@ type forwardedTCPHandler struct {
 	forwards map[string]*boundForward
 	onBound  func(sshserver.Context, string, uint32) error
 	onClosed func(sshserver.Context, string, uint32)
+	// admit decides whether another visitor may connect. Nil lets everyone in.
+	admit func(sshserver.Context) (release func(), ok bool)
 
 	keepAliveInterval time.Duration
 	keepAliveTimeout  time.Duration
@@ -206,7 +208,18 @@ func (h *forwardedTCPHandler) accept(
 			OriginAddr: originHost,
 			OriginPort: uint32(originPort),
 		})
-		go proxyForwardedConnection(connection, localConn, payload)
+		release := func() {}
+		if h.admit != nil {
+			var ok bool
+			if release, ok = h.admit(ctx); !ok {
+				_ = localConn.Close()
+				continue
+			}
+		}
+		go func() {
+			defer release()
+			proxyForwardedConnection(connection, localConn, payload)
+		}()
 	}
 }
 

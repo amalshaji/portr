@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/amalshaji/portr/internal/server/config"
+	"github.com/amalshaji/portr/internal/server/netutil"
 	"github.com/amalshaji/portr/internal/utils"
 	"github.com/charmbracelet/log"
 )
@@ -27,6 +28,7 @@ type Proxy struct {
 	server    *http.Server
 	transport *http.Transport
 	tunnel    TunnelBackend
+	requests  *netutil.Limits
 }
 
 type TunnelBackend interface {
@@ -58,6 +60,7 @@ func New(config *config.Config) *Proxy {
 		routes:    make(map[string][]string),
 		rrIdx:     make(map[string]int),
 		transport: transport,
+		requests:  netutil.NewLimits("requests at once", config.MaxHTTPRequests),
 	}
 	p.server = &http.Server{
 		Addr:              p.GetServerAddr(),
@@ -147,6 +150,13 @@ func connectionLostError(w http.ResponseWriter) {
 	w.Write([]byte(utils.ConnectionLost()))
 }
 
+func tooManyRequestsError(w http.ResponseWriter) {
+	w.Header().Set("X-Portr-Error", "true")
+	w.Header().Set("X-Portr-Error-Reason", "tunnel-busy")
+	w.Header().Set("Retry-After", "1")
+	http.Error(w, "This tunnel is handling too many requests. Try again in a moment.", http.StatusServiceUnavailable)
+}
+
 func (p *Proxy) handleRequest(w http.ResponseWriter, r *http.Request) {
 	subdomain := p.config.ExtractSubdomain(r.Host)
 
@@ -158,6 +168,18 @@ func (p *Proxy) handleRequest(w http.ResponseWriter, r *http.Request) {
 		unregisteredSubdomainError(w, subdomain)
 		return
 	}
+
+	// Only names with a tunnel are counted, so made-up names use no memory.
+	if !p.hasHTTPBackend(subdomain) {
+		unregisteredSubdomainError(w, subdomain)
+		return
+	}
+	release, ok := p.requests.Acquire(subdomain)
+	if !ok {
+		tooManyRequestsError(w)
+		return
+	}
+	defer release()
 
 	if p.tunnel != nil && p.tunnel.HasHTTPBackend(subdomain) {
 		enableFullDuplex(w)
