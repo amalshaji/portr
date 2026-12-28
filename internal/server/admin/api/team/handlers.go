@@ -137,8 +137,33 @@ func (h *Handler) CreateTeam(c *fiber.Ctx) error {
 	}
 
 	team, err := h.teams.Create(c.UserContext(), user.ID, input.Name)
+	if err != nil {
+		return teamNameError(c, err, "Failed to create team")
+	}
+
+	log.Info("CreateTeam: Created team", "team_id", team.ID, "team_slug", team.Slug, "user_id", user.ID)
+	return c.JSON(TeamResponse{
+		ID:   team.ID,
+		Name: team.Name,
+		Slug: team.Slug,
+	})
+}
+
+// RenameTeam changes the name of the current team. Its address stays.
+func (h *Handler) RenameTeam(c *fiber.Ctx) error {
+	var input NewTeamInput
+	if err := c.BodyParser(&input); err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Invalid input"})
+	}
+	team := middleware.GetCurrentTeamUser(c).Team
+	if err := h.teams.Rename(c.UserContext(), &team, input.Name); err != nil {
+		return teamNameError(c, err, "Failed to rename team")
+	}
+	return c.JSON(TeamResponse{ID: team.ID, Name: team.Name, Slug: team.Slug})
+}
+
+func teamNameError(c *fiber.Ctx, err error, failure string) error {
 	switch {
-	case err == nil:
 	case errors.Is(err, services.ErrTeamNameRequired):
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Team name is required"})
 	case errors.Is(err, services.ErrTeamNameTooLong):
@@ -148,18 +173,9 @@ func (h *Handler) CreateTeam(c *fiber.Ctx) error {
 			"error": "A team with this name already exists, please choose a different name",
 		})
 	default:
-		log.Error("CreateTeam: Failed to create team", "user_id", user.ID, "error", err)
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
-			"error": "Failed to create team",
-		})
+		log.Error(failure, "error", err)
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": failure})
 	}
-
-	log.Info("CreateTeam: Created team", "team_id", team.ID, "team_slug", team.Slug, "user_id", user.ID)
-	return c.JSON(TeamResponse{
-		ID:   team.ID,
-		Name: team.Name,
-		Slug: team.Slug,
-	})
 }
 
 func (h *Handler) GetTeamUsers(c *fiber.Ctx) error {

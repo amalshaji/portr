@@ -225,6 +225,7 @@ func (s *Server) setupTeamRoutes(v1 fiber.Router) {
 	} else {
 		teamGroup.Post("/", s.auth.RequireSuperuser, teamHandler.CreateTeam)
 	}
+	teamGroup.Patch("/", s.auth.RequireAdmin, teamHandler.RenameTeam)
 	teamGroup.Get("/users", s.auth.RequireTeamUser, teamHandler.GetTeamUsers)
 	teamGroup.Post("/add", s.auth.RequireAdmin, teamHandler.AddUser)
 	teamGroup.Patch("/users/:id", s.auth.RequireAdmin, teamHandler.ChangeRole)

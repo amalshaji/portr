@@ -51,12 +51,9 @@ func (s *TeamService) Create(ctx context.Context, userID uint, name string) (*mo
 		return s.createWithUniqueName(ctx, userID, name)
 	}
 
-	name = strings.TrimSpace(name)
-	if name == "" {
-		return nil, ErrTeamNameRequired
-	}
-	if utf8.RuneCountInString(name) > maxTeamNameLength {
-		return nil, ErrTeamNameTooLong
+	name, err := cleanTeamName(name)
+	if err != nil {
+		return nil, err
 	}
 
 	base := models.MakeSlug(name)
@@ -71,7 +68,6 @@ func (s *TeamService) Create(ctx context.Context, userID uint, name string) (*mo
 		slug = slugWithSuffix(base)
 	}
 
-	var err error
 	for range teamSlugAttempts {
 		var team *models.Team
 		team, err = s.create(ctx, &models.Team{Name: name, Slug: slug}, userID, models.RoleOwner)
@@ -87,6 +83,44 @@ func (s *TeamService) Create(ctx context.Context, userID uint, name string) (*mo
 		return nil, ErrTeamNameTaken
 	}
 	return nil, err
+}
+
+func cleanTeamName(name string) (string, error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return "", ErrTeamNameRequired
+	}
+	if utf8.RuneCountInString(name) > maxTeamNameLength {
+		return "", ErrTeamNameTooLong
+	}
+	return name, nil
+}
+
+// Rename changes the name only. The slug stays, so links and client configs
+// keep working. Names stay unique on self-hosted servers.
+func (s *TeamService) Rename(ctx context.Context, team *models.Team, name string) error {
+	name, err := cleanTeamName(name)
+	if err != nil {
+		return err
+	}
+	db := s.db.WithContext(ctx)
+	if !s.hosted {
+		var existing int64
+		if err := db.Model(&models.Team{}).Where("name = ? AND id <> ?", name, team.ID).Count(&existing).Error; err != nil {
+			return err
+		}
+		if existing > 0 {
+			return ErrTeamNameTaken
+		}
+	}
+	if err := db.Model(&models.Team{}).Where("id = ?", team.ID).Update("name", name).Error; err != nil {
+		if isTeamConflict(err, "name") {
+			return ErrTeamNameTaken
+		}
+		return err
+	}
+	team.Name = name
+	return nil
 }
 
 func (s *TeamService) createWithUniqueName(ctx context.Context, userID uint, name string) (*models.Team, error) {
