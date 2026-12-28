@@ -233,10 +233,7 @@ func (s *InviteService) Accept(ctx context.Context, token string, user *models.U
 			return ErrInviteNotFound
 		}
 		// Someone who joined another way meanwhile keeps the role they have.
-		return tx.Clauses(clause.OnConflict{
-			Columns:   []clause.Column{{Name: "team_id"}, {Name: "user_id"}},
-			DoNothing: true,
-		}).Create(&models.TeamUser{TeamID: invite.TeamID, UserID: user.ID, Role: invite.Role}).Error
+		return addMember(tx, invite.TeamID, user.ID, invite.Role)
 	})
 	if err != nil {
 		return nil, err

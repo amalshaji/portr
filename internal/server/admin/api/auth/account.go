@@ -137,6 +137,12 @@ func (h *Handler) reviewPage(userID uint, next string) string {
 	return middleware.ConnectPath + "?" + query.Encode()
 }
 
+// SendEmailConfirm emails a code to the user's own address, for what needs the
+// address to be theirs today.
+func (h *Handler) SendEmailConfirm(c *fiber.Ctx) error {
+	return h.sendAddressCode(c, models.NormalizeEmail(middleware.GetCurrentUser(c).Email), "Confirm your email address")
+}
+
 // SendEmailChange emails a code to the address that the user wants to have.
 func (h *Handler) SendEmailChange(c *fiber.Ctx) error {
 	user := middleware.GetCurrentUser(c)
@@ -153,6 +159,11 @@ func (h *Handler) SendEmailChange(c *fiber.Ctx) error {
 	if email == models.NormalizeEmail(user.Email) {
 		return codeError(c, fiber.StatusBadRequest, "same_email", "This is already your email address")
 	}
+	return h.sendAddressCode(c, email, "Confirm your new email address")
+}
+
+func (h *Handler) sendAddressCode(c *fiber.Ctx, email, subject string) error {
+	user := middleware.GetCurrentUser(c)
 	if wait, ok := h.codeLimit.allowSend(middleware.ClientNetwork(c, h.config.ClientIPHeader), email); !ok {
 		return tooManyCodes(c, wait)
 	}
@@ -163,10 +174,10 @@ func (h *Handler) SendEmailChange(c *fiber.Ctx) error {
 	if err != nil {
 		return accountUnavailable(c, err)
 	}
-	if err := h.mailer.Send(c.UserContext(), email, "Confirm your new email address", emailChangeEmail(code)); err != nil {
-		log.Error("Failed to send email change code", "error", err)
+	if err := h.mailer.Send(c.UserContext(), email, subject, addressEmail(code)); err != nil {
+		log.Error("Failed to send address code", "error", err)
 		if err := h.codes.Unsend(c.UserContext(), attempt); err != nil {
-			log.Error("Failed to cancel email change code", "error", err)
+			log.Error("Failed to cancel address code", "error", err)
 		}
 		return codeError(c, fiber.StatusBadGateway, "email_not_sent", "The email could not be sent. Try again in a moment")
 	}
@@ -174,7 +185,7 @@ func (h *Handler) SendEmailChange(c *fiber.Ctx) error {
 	return c.JSON(fiber.Map{"email": email, "expires_in": int(services.LoginCodeLifetime.Seconds())})
 }
 
-func emailChangeEmail(code string) string {
+func addressEmail(code string) string {
 	return fmt.Sprintf(`Your code to use this address for your Portr account is:
 
 %s
@@ -186,7 +197,8 @@ anyone. Portr will never ask you for it.
 `, code, int(services.LoginCodeLifetime.Minutes()))
 }
 
-func (h *Handler) VerifyEmailChange(c *fiber.Ctx) error {
+// VerifyEmail uses the code from SendEmailChange or SendEmailConfirm.
+func (h *Handler) VerifyEmail(c *fiber.Ctx) error {
 	user := middleware.GetCurrentUser(c)
 	var input struct {
 		Code string `json:"code"`
@@ -220,6 +232,15 @@ func (h *Handler) VerifyEmailChange(c *fiber.Ctx) error {
 	}
 	h.codeLimit.triedNetwork.Return(network)
 	middleware.ClearLoginAttempt(c)
+	session := middleware.GetCurrentSession(c)
+	session.Prove(email)
+	if err := h.db.WithContext(c.UserContext()).Model(&models.Session{}).Where("id = ?", session.ID).
+		Updates(map[string]any{"proved_email": session.ProvedEmail, "proved_at": session.ProvedAt}).Error; err != nil {
+		return accountUnavailable(c, err)
+	}
+	if email == models.NormalizeEmail(user.Email) {
+		return c.JSON(fiber.Map{"email": email})
+	}
 	h.sendNotice(user.Email, "Your Portr email address was changed", fmt.Sprintf(`The email address of your Portr account was just changed to %s.
 
 If this was you, there is nothing to do. If it was not, contact Portr support.

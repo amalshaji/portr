@@ -20,6 +20,8 @@ type loginResult struct {
 	Connect *models.ProviderAccount
 	// Connected is the provider that this sign-in added to an existing account.
 	Connected string
+	// ProvedEmail is set when the provider runs the mailbox of this address.
+	ProvedEmail string
 }
 
 type loginDeniedReason string
@@ -95,9 +97,17 @@ func (r *loginResolver) resolveGoogle(ctx context.Context, account models.Provid
 	return r.resolve(ctx, account, func() (string, error) { return account.Email, nil })
 }
 
-// resolve finds out who signed in. An account that is connected signs in
-// without looking at its email.
 func (r *loginResolver) resolve(ctx context.Context, account models.ProviderAccount, verifiedEmail func() (string, error)) (*loginResult, error) {
+	result, err := r.findOrSignUp(ctx, account, verifiedEmail)
+	if err == nil && account.RunsMailbox {
+		result.ProvedEmail = account.Email
+	}
+	return result, err
+}
+
+// findOrSignUp finds out who signed in. An account that is connected signs in
+// without looking at its email.
+func (r *loginResolver) findOrSignUp(ctx context.Context, account models.ProviderAccount, verifiedEmail func() (string, error)) (*loginResult, error) {
 	db := r.db.WithContext(ctx)
 	user, err := services.FindUserByAccount(db, account)
 	if err == nil {

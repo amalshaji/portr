@@ -67,3 +67,21 @@ func (s *TeamUserService) ChangeRole(ctx context.Context, actorID, memberID uint
 	}
 	return &member, nil
 }
+
+// addMember puts a user in a team. Everyone who joins an existing team on a
+// hosted server comes through here. Members keep the role they have.
+func addMember(tx *gorm.DB, teamID, userID uint, role string) error {
+	if err := tx.Where("team_id = ? AND user_id = ?", teamID, userID).Delete(&models.TeamRemoval{}).Error; err != nil {
+		return err
+	}
+	return tx.Clauses(clause.OnConflict{
+		Columns:   []clause.Column{{Name: "team_id"}, {Name: "user_id"}},
+		DoNothing: true,
+	}).Create(&models.TeamUser{TeamID: teamID, UserID: userID, Role: role}).Error
+}
+
+// RememberRemoval keeps a removed member from joining again without an invite.
+func RememberRemoval(tx *gorm.DB, teamID, userID uint) error {
+	return tx.Clauses(clause.OnConflict{DoNothing: true}).
+		Create(&models.TeamRemoval{TeamID: teamID, UserID: userID}).Error
+}

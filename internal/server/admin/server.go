@@ -17,6 +17,7 @@ import (
 	"github.com/amalshaji/portr/internal/server/admin/api/invite"
 	"github.com/amalshaji/portr/internal/server/admin/api/subdomain"
 	"github.com/amalshaji/portr/internal/server/admin/api/team"
+	"github.com/amalshaji/portr/internal/server/admin/api/teamdomain"
 	"github.com/amalshaji/portr/internal/server/admin/api/user"
 	"github.com/amalshaji/portr/internal/server/admin/db"
 	"github.com/amalshaji/portr/internal/server/admin/middleware"
@@ -139,11 +140,14 @@ func (s *Server) setupRoutes() {
 	s.setupTeamRoutes(v1)
 	if s.config.Hosted && s.config.EmailEnabled() {
 		s.setupInviteRoutes(v1)
+		s.setupTeamDomainRoutes(v1)
 	}
 	s.setupConnectionRoutes(v1)
 	s.setupSubdomainRoutes(v1)
 	s.setupConfigRoutes(v1)
-	s.setupAutoSignupRoutes(v1)
+	if !s.config.Hosted {
+		s.setupAutoSignupRoutes(v1)
+	}
 	s.setupCLIRoutes(v1)
 	s.setupAdminRoutes(v1)
 
@@ -190,7 +194,8 @@ func (s *Server) setupAuthRoutes(v1 fiber.Router) {
 	account.Delete("/identities/:provider", authHandler.DisconnectIdentity)
 	if s.config.Hosted && s.config.EmailEnabled() {
 		account.Post("/email", authHandler.SendEmailChange)
-		account.Post("/email/verify", authHandler.VerifyEmailChange)
+		account.Post("/email/confirm", authHandler.SendEmailConfirm)
+		account.Post("/email/verify", authHandler.VerifyEmail)
 	}
 }
 
@@ -278,6 +283,22 @@ func (s *Server) setupAutoSignupRoutes(v1 fiber.Router) {
 
 	autoSignupGroup.Get("/", s.auth.RequireSuperuser, autoSignupHandler.Get)
 	autoSignupGroup.Patch("/", s.auth.RequireSuperuser, autoSignupHandler.Update)
+}
+
+// setupTeamDomainRoutes serves the hosted form of auto signup, which each team
+// sets for itself.
+func (s *Server) setupTeamDomainRoutes(v1 fiber.Router) {
+	handler := teamdomain.NewHandler(s.db.DB)
+	group := v1.Group("/team/auto-signup", s.auth.RequireAdmin)
+
+	group.Get("/", handler.Get)
+	group.Patch("/", handler.Update)
+	group.Post("/domains", handler.Add)
+	group.Post("/domains/:id/verify", handler.Verify)
+	group.Delete("/domains/:id", handler.Remove)
+
+	v1.Get("/user/me/open-teams", s.auth.RequireAuth, handler.ListOpen)
+	v1.Post("/user/me/open-teams/:id/join", s.auth.RequireAuth, handler.Join)
 }
 
 func (s *Server) setupCLIRoutes(v1 fiber.Router) {

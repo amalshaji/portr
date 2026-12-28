@@ -215,7 +215,7 @@ func (h *Handler) finishOAuth(c *fiber.Ctx, attempt oauthAttempt, result *loginR
 		return c.Redirect(page, fiber.StatusFound)
 	}
 
-	if err := h.startSession(c, result.User.ID); err != nil {
+	if err := h.startSession(c, result.User.ID, result.ProvedEmail); err != nil {
 		return refuseLogin(c, "session-creation-failed")
 	}
 	if result.Connected != "" {

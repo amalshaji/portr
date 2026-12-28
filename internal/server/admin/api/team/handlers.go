@@ -456,6 +456,15 @@ func (h *Handler) RemoveUser(c *fiber.Ctx) error {
 		})
 	}
 
+	if h.hosted && !leaving {
+		if err := services.RememberRemoval(tx, teamUserToDelete.TeamID, teamUserToDelete.UserID); err != nil {
+			tx.Rollback()
+			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
+				"error": "Failed to remove user from team",
+			})
+		}
+	}
+
 	// Check if user has any other team memberships
 	var otherTeamCount int64
 	tx.Model(&models.TeamUser{}).Where("user_id = ?", teamUserToDelete.UserID).Count(&otherTeamCount)

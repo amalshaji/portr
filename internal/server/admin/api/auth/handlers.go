@@ -199,7 +199,7 @@ func (h *Handler) Login(c *fiber.Ctx) error {
 	}
 	h.loginLimit.succeeded(network, input.Email)
 
-	if err := h.startSession(c, user.ID); err != nil {
+	if err := h.startSession(c, user.ID, ""); err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
 			"error": "Failed to create session",
 		})
@@ -210,8 +210,13 @@ func (h *Handler) Login(c *fiber.Ctx) error {
 	})
 }
 
-func (h *Handler) startSession(c *fiber.Ctx, userID uint) error {
+// startSession signs the user in. provedEmail is the address that signing in
+// showed to be theirs today, if any.
+func (h *Handler) startSession(c *fiber.Ctx, userID uint, provedEmail string) error {
 	session := models.NewSession(userID)
+	if provedEmail != "" {
+		session.Prove(provedEmail)
+	}
 	if err := h.db.Create(session).Error; err != nil {
 		return err
 	}

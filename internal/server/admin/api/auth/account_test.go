@@ -244,3 +244,46 @@ func TestEmailChange_ALoginCodeCannotChangeAnAddress(t *testing.T) {
 		t.Fatalf("got %d %v", status, body)
 	}
 }
+
+func TestSessionProvesAnAddress(t *testing.T) {
+	i := newIdentityTest(t, true)
+	proved := func(b *browser) string {
+		var session models.Session
+		i.db.Where("token = ?", b.cookies[middleware.SessionCookie]).First(&session)
+		if session.ProvedEmail != "" && !session.Proves(session.ProvedEmail) {
+			t.Error("the proof is not fresh")
+		}
+		return session.ProvedEmail
+	}
+
+	b := i.browser("192.0.2.1")
+	for _, step := range []struct {
+		name, id, email, want string
+		runsMailbox           bool
+	}{
+		{"new account", "g1", "dev@example.com", "dev@example.com", true},
+		{"known account", "g1", "dev@example.com", "dev@example.com", true},
+		{"address that Google does not run", "g2", "other@example.com", "", false},
+	} {
+		i.signInWithGoogle(b, step.id, step.email, step.runsMailbox)
+		if got := proved(b); got != step.want {
+			t.Errorf("%s proved %q, want %q", step.name, got, step.want)
+		}
+	}
+
+	// GitHub only says that the address was verified once.
+	i.signInWithGitHub(b, 7, "hub@example.com")
+	if got := proved(b); b.signedInAs() != "hub@example.com" || got != "" {
+		t.Fatalf("GitHub proved %q", got)
+	}
+	if status, body := b.post("/me/email/confirm", ""); status != http.StatusOK || i.mailer.to != "hub@example.com" {
+		t.Fatalf("confirm: %d %v", status, body)
+	}
+	code := i.mailer.code()
+	if status, _ := b.post("/me/email/verify", fmt.Sprintf(`{"code":%q}`, otherCode(code))); status != http.StatusBadRequest || proved(b) != "" {
+		t.Fatalf("wrong code: %d, proved %q", status, proved(b))
+	}
+	if status, body := b.post("/me/email/verify", fmt.Sprintf(`{"code":%q}`, code)); status != http.StatusOK || proved(b) != "hub@example.com" {
+		t.Fatalf("right code: %d %v", status, body)
+	}
+}

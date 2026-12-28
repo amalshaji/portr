@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/amalshaji/portr/internal/server/admin/models"
+	"github.com/amalshaji/portr/internal/server/admin/services"
 	"github.com/charmbracelet/log"
 	"gorm.io/gorm"
 )
@@ -55,6 +56,12 @@ func New(db *gorm.DB, hosted bool) *Scheduler {
 			Name:     "Clear old connections",
 			Interval: 6 * time.Hour,
 			Function: (*Scheduler).clearOldConnections,
+		}, Job{
+			Name:     "Check auto signup domains",
+			Interval: 1 * time.Hour,
+			Function: func(s *Scheduler) error {
+				return services.NewTeamDomainService(s.db).Recheck(context.Background())
+			},
 		})
 	}
 	return s

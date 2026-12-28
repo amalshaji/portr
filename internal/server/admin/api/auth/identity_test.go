@@ -63,7 +63,8 @@ func newIdentityTest(t *testing.T, hosted bool) *identityTest {
 	account.Post("/identities/:provider/connect", handler.ConnectIdentity)
 	account.Delete("/identities/:provider", handler.DisconnectIdentity)
 	account.Post("/email", handler.SendEmailChange)
-	account.Post("/email/verify", handler.VerifyEmailChange)
+	account.Post("/email/confirm", handler.SendEmailConfirm)
+	account.Post("/email/verify", handler.VerifyEmail)
 	return &identityTest{codeTest: &codeTest{t: t, db: db, app: app, mailer: mailer}, github: github, google: google}
 }
 

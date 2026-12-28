@@ -201,7 +201,7 @@ func (h *Handler) VerifyCode(c *fiber.Ctx) error {
 	h.codeLimit.triedNetwork.Return(network)
 
 	middleware.ClearLoginAttempt(c)
-	if err := h.startSession(c, user.ID); err != nil {
+	if err := h.startSession(c, user.ID, email); err != nil {
 		log.Error("Failed to create session", "error", err)
 		return codeError(c, fiber.StatusServiceUnavailable, "unavailable", "Service unavailable, please try again later")
 	}
