@@ -325,6 +325,7 @@ func reservedSubdomainRequest(t *testing.T, srv interface{ App() *fiber.App }, s
 	if payload != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
+	asDashboardPage(req)
 	response, err := srv.App().Test(req, -1)
 	if err != nil {
 		t.Fatalf("request failed: %v", err)

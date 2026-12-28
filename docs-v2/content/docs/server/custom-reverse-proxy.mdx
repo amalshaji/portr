@@ -167,4 +167,5 @@ Firewall rules:
 
 1. **404 with an `X-Portr-Error` header on tunnel URLs**: the `Host` header is being rewritten or forwarded with a port. Forward it verbatim.
 2. **Login loop on the admin dashboard**: the dashboard is being served over plain HTTP. The session cookie is `Secure`-only; serve it over HTTPS.
-3. **Websockets disconnect after ~60 seconds**: your proxy's read timeout is closing idle connections. Increase it (e.g. `proxy_read_timeout` in nginx).
+3. **"This request could not be verified" on the admin dashboard**: the address in the browser matches neither `PORTR_DOMAIN` nor the `Host` header that Portr receives. Set `PORTR_DOMAIN` to the address you open, and forward `Host` verbatim.
+4. **Websockets disconnect after ~60 seconds**: your proxy's read timeout is closing idle connections. Increase it (e.g. `proxy_read_timeout` in nginx).

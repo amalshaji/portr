@@ -75,7 +75,7 @@ func (m *AuthMiddleware) RequireAuthRedirect(c *fiber.Ctx) error {
 }
 
 func (m *AuthMiddleware) checkAuth(c *fiber.Ctx) error {
-	token := c.Cookies("portr_session")
+	token := c.Cookies(SessionCookie)
 	if token == "" {
 		return fmt.Errorf("no session token provided")
 	}
