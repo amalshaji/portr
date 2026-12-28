@@ -1,7 +1,7 @@
 import { Check } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
 import { REPO_URL } from "@/lib/hosted";
-import { PLANS } from "@/lib/plans";
+import { MAX_RESERVED_SUBDOMAINS, PLANS } from "@/lib/plans";
 import { cn } from "@/lib/utils";
 import { PlanPicker } from "./plan-picker";
 import { Site } from "./site";
@@ -13,6 +13,7 @@ const included = [
   "Docker Compose support",
   "Tunnel history",
   "Sign in with GitHub or Google",
+  "One custom domain",
 ];
 
 const questions = [
@@ -82,7 +83,8 @@ export function Pricing() {
           </div>
         </PlanPicker>
         <p className="mt-4 text-sm text-muted-foreground">
-          Prices exclude GST. Cancel any time.
+          Prices exclude GST. Cancel any time. Fair use for reserved subdomains
+          is up to {MAX_RESERVED_SUBDOMAINS} per team.
         </p>
         <h2 className="mt-14 text-lg font-semibold tracking-tight">
           Both plans include
