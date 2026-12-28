@@ -22,7 +22,7 @@ fi
 echo "== compose.yaml"
 cp "$here/compose.yaml" "$work/"
 for name in server caddy backup; do cp "$here/$name.env.example" "$work/$name.env"; done
-PORTR_VERSION=1.0.0 docker compose -f "$work/compose.yaml" --profile backup config --quiet
+DASHBOARD_VERSION=1.0.0 TUNNEL_VERSION=1.0.0 docker compose -f "$work/compose.yaml" --profile backup config --quiet
 
 echo "== Caddyfile"
 docker run --rm -e CLOUDFLARE_API_TOKEN="$(printf 'x%.0s' {1..40})" \

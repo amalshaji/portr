@@ -8,7 +8,7 @@ It needs a Portr version that has `PORTR_HOSTED` and `PORTR_TUNNEL_DOMAIN`.
 
 | Part | Where |
 |---|---|
-| Portr and Caddy | One Ubuntu 24.04 server, 4 GB, DigitalOcean Bangalore |
+| Dashboard, tunnel server and Caddy | One Ubuntu 24.04 server, 4 GB, DigitalOcean Bangalore |
 | Database | Managed PostgreSQL, 1 GB, same region and private network |
 | Backup copies | A bucket at a different company |
 | DNS | Cloudflare, records only |
@@ -120,16 +120,26 @@ Run the port check again after every change to the firewall or `compose.yaml`.
 
 ## Update
 
-Set the new version in `.env`, then:
+The dashboard and the tunnel server are the same program, started as two
+services. Updating the dashboard doesn't touch open tunnels. Set
+`DASHBOARD_VERSION` in `.env`, then:
 
 ```bash
 systemctl start portr-backup.service
-docker compose pull server && docker compose up -d
+docker compose pull dashboard && docker compose up -d dashboard
 ```
 
-Open tunnels drop for a few seconds, and clients reconnect by themselves. To go
-back, set the old version again. If the update changed the database, restore the
-backup too.
+If the release also changes the tunnel server, set `TUNNEL_VERSION` to the same
+version afterwards. Never make it newer than the dashboard, because the dashboard
+updates the database for both:
+
+```bash
+docker compose pull tunnel && docker compose up -d
+```
+
+This drops open tunnels for a few seconds, and clients reconnect by themselves.
+To go back, set the old version again. If the update changed the database,
+restore the backup too.
 
 After changing the Caddyfile, run `docker compose restart caddy`.
 
