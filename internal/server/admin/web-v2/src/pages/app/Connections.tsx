@@ -110,7 +110,7 @@ export default function Connections() {
         />
 
         <div className="flex items-center gap-2">
-          <Label htmlFor="page-size" className="text-xs text-muted-foreground">
+          <Label htmlFor="page-size" className="text-sm text-muted-foreground">
             Rows
           </Label>
           <Select
@@ -120,7 +120,7 @@ export default function Connections() {
               setPageNo(1);
             }}
           >
-            <SelectTrigger className="h-8 w-[4.5rem]" id="page-size" size="sm">
+            <SelectTrigger className="w-[4.5rem]" id="page-size" size="sm">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -162,7 +162,7 @@ export default function Connections() {
                 ? "No tunnels are running"
                 : "No connections yet"}
             </p>
-            <p className="mx-auto mt-1 max-w-sm text-xs text-muted-foreground">
+            <p className="mx-auto mt-1 max-w-sm text-sm text-muted-foreground">
               {connectionType === "active"
                 ? "Connections appear here while a tunnel is open."
                 : "Start a tunnel from the Portr client and it shows up here."}
@@ -210,7 +210,7 @@ export default function Connections() {
                     <TableCell>
                       <DateField date={connection.created_at} />
                     </TableCell>
-                    <TableCell className="data text-xs">{duration}</TableCell>
+                    <TableCell className="text-sm text-muted-foreground tabular-nums">{duration}</TableCell>
                     <TableCell className="text-sm">
                       {connection.created_by.user.first_name
                         ? `${connection.created_by.user.first_name} ${
@@ -228,7 +228,7 @@ export default function Connections() {
 
       {totalItems > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="text-xs text-muted-foreground">
+          <p className="text-sm text-muted-foreground">
             <span className="tabular">
               {(pageNo - 1) * pageSize + 1}–
               {Math.min(pageNo * pageSize, totalItems)}

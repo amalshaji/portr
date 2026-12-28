@@ -1,472 +1,128 @@
 @import "tailwindcss";
 @import "tw-animate-css";
-@import "./tokens.css";
 
-@import "@fontsource-variable/sora";
-@import "@fontsource-variable/geist";
+@import "@fontsource-variable/dm-sans";
 @import "@fontsource-variable/geist-mono";
 
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
-  --radius-sm: var(--portr-radius-sm);
-  --radius-md: var(--portr-radius-md);
-  --radius-lg: var(--portr-radius-md);
-  --radius-xl: var(--portr-radius-frame);
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 12px;
+  /* Surfaces are separated by borders. Only floating layers keep a shadow. */
+  --shadow-xs: 0 0 #0000;
+  --shadow-sm: 0 0 #0000;
+  --font-sans: "DM Sans Variable", system-ui, sans-serif;
+  --font-mono: "Geist Mono Variable", ui-monospace, Menlo, monospace;
   --color-background: var(--background);
   --color-foreground: var(--foreground);
+  --color-subtle: var(--subtle);
   --color-card: var(--card);
-  --color-card-foreground: var(--card-foreground);
+  --color-card-foreground: var(--foreground);
   --color-popover: var(--popover);
-  --color-popover-foreground: var(--popover-foreground);
+  --color-popover-foreground: var(--foreground);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
-  --color-secondary: var(--secondary);
-  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--muted);
+  --color-secondary-foreground: var(--foreground);
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
-  --color-accent: var(--accent);
-  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--muted);
+  --color-accent-foreground: var(--foreground);
   --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
-  --color-chart-1: var(--chart-1);
-  --color-chart-2: var(--chart-2);
-  --color-chart-3: var(--chart-3);
-  --color-chart-4: var(--chart-4);
-  --color-chart-5: var(--chart-5);
-  --color-sidebar: var(--sidebar);
-  --color-sidebar-foreground: var(--sidebar-foreground);
-  --color-sidebar-primary: var(--sidebar-primary);
-  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-chart-1: var(--foreground);
+  --color-live: var(--live);
+  --color-sidebar: var(--subtle);
+  --color-sidebar-foreground: var(--foreground);
+  --color-sidebar-primary: var(--primary);
+  --color-sidebar-primary-foreground: var(--primary-foreground);
   --color-sidebar-accent: var(--sidebar-accent);
-  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
-  --color-sidebar-border: var(--sidebar-border);
-  --color-sidebar-ring: var(--sidebar-ring);
-  --color-signal-live: var(--signal-live);
-  --color-signal-idle: var(--signal-idle);
-  --color-signal-closed: var(--signal-closed);
-  --color-signal-unbound: var(--signal-unbound);
-  --font-sans: var(--portr-font-body);
-  --font-display: var(--portr-font-display);
-  --font-mono: var(--portr-font-code);
-  --ease-portr: var(--portr-ease-out);
+  --color-sidebar-accent-foreground: var(--foreground);
+  --color-sidebar-border: var(--border);
+  --color-sidebar-ring: var(--ring);
 }
 
+/* Black, white and grey. --live is the logo's cyan and only ever means
+ * "traffic can flow through this right now". */
 :root {
-  --radius: var(--portr-radius-md);
-  --background: var(--portr-paper);
-  --foreground: var(--portr-ink);
-  --card: var(--portr-paper-raised);
-  --card-foreground: var(--portr-ink);
-  --popover: var(--portr-paper-raised);
-  --popover-foreground: var(--portr-ink);
-  --primary: var(--portr-ink);
-  --primary-foreground: var(--portr-paper-raised);
-  --secondary: var(--portr-paper-muted);
-  --secondary-foreground: var(--portr-ink);
-  --muted: var(--portr-paper-muted);
-  --muted-foreground: var(--portr-ink-muted);
-  --accent: var(--portr-paper-muted);
-  --accent-foreground: var(--portr-ink);
-  --destructive: var(--portr-coral);
-  --border: var(--portr-paper-rule);
-  --input: var(--portr-paper-rule);
-  --ring: var(--portr-focus);
-  --chart-1: var(--portr-cyan);
-  --chart-2: var(--portr-coral);
-  --chart-3: var(--portr-success);
-  --chart-4: var(--portr-cyan-muted);
-  --chart-5: var(--portr-lime);
-  --sidebar: var(--portr-paper-raised);
-  --sidebar-foreground: var(--portr-ink);
-  --sidebar-primary: var(--portr-ink);
-  --sidebar-primary-foreground: var(--portr-paper-raised);
-  --sidebar-accent: var(--portr-paper-muted);
-  --sidebar-accent-foreground: var(--portr-ink);
-  --sidebar-border: var(--portr-paper-rule);
-  --sidebar-ring: var(--portr-focus);
-
-  /* The translucent header sits directly on the page ground, so it needs the
-   * ground colour as a literal to mix against. */
-  --chrome-base: var(--portr-paper);
+  --background: #fff;
+  --subtle: #fafafa;
+  --foreground: #000;
+  --card: #fff;
+  --popover: #fff;
+  --primary: #000;
+  --primary-foreground: #fff;
+  --muted: #f2f2f2;
+  --muted-foreground: #5f5f5f;
+  --border: #e6e6e6;
+  --input: #d4d4d4;
+  --ring: #0b7d83;
+  --destructive: #c8102e;
+  --destructive-foreground: #fff;
+  --live: #39cbd1;
+  --sidebar-accent: #ededed;
 }
 
 .dark {
-  --background: var(--portr-night);
-  --foreground: var(--portr-light-ink);
-  --card: var(--portr-night-raised);
-  --card-foreground: var(--portr-light-ink);
-  --popover: var(--portr-night-raised);
-  --popover-foreground: var(--portr-light-ink);
-  --primary: var(--portr-light-ink);
-  --primary-foreground: var(--portr-night);
-  --secondary: var(--portr-night-raised);
-  --secondary-foreground: var(--portr-light-ink);
-  --muted: var(--portr-night-raised);
-  --muted-foreground: var(--portr-light-muted);
-  --accent: var(--portr-night-raised);
-  --accent-foreground: var(--portr-light-ink);
-  --destructive: var(--portr-coral-hover);
-  --border: var(--portr-night-rule);
-  --input: var(--portr-night-rule);
-  --ring: var(--portr-coral-hover);
-  --chart-1: var(--portr-cyan);
-  --chart-2: var(--portr-coral-hover);
-  --chart-3: var(--portr-success);
-  --chart-4: var(--portr-cyan-muted);
-  --chart-5: var(--portr-lime);
-  --sidebar: var(--portr-night-raised);
-  --sidebar-foreground: var(--portr-light-ink);
-  --sidebar-primary: var(--portr-light-ink);
-  --sidebar-primary-foreground: var(--portr-night);
-  --sidebar-accent: var(--portr-night-deep);
-  --sidebar-accent-foreground: var(--portr-light-ink);
-  --sidebar-border: var(--portr-night-rule);
-  --sidebar-ring: var(--portr-coral-hover);
-
-  --chrome-base: var(--portr-night);
+  --background: #000;
+  --subtle: #0a0a0a;
+  --foreground: #ededed;
+  --card: #000;
+  --popover: #0a0a0a;
+  --primary: #ededed;
+  --primary-foreground: #000;
+  --muted: #1a1a1a;
+  --muted-foreground: #a1a1a1;
+  --border: #242424;
+  --input: #3a3a3a;
+  --ring: #39cbd1;
+  --destructive: #ff6166;
+  --destructive-foreground: #000;
+  --sidebar-accent: #1f1f1f;
 }
 
 @layer base {
   * {
     @apply border-border outline-ring/50;
   }
-  html {
-    font-family: var(--portr-font-body);
-    font-optical-sizing: auto;
-    text-rendering: optimizeLegibility;
-  }
   body {
-    @apply min-w-80 bg-background text-foreground antialiased;
-    min-height: 100vh;
-    line-height: 1.6;
+    @apply min-h-screen min-w-80 bg-background font-sans text-foreground antialiased;
   }
   button,
   a {
     -webkit-tap-highlight-color: transparent;
   }
+  button:not(:disabled),
+  [role="menuitem"] {
+    cursor: pointer;
+  }
   h1,
   h2,
   h3 {
-    font-family: var(--portr-font-display);
     text-wrap: balance;
   }
-  /* Tracking is size-specific: display sizes read too loose without it, body
-   * sizes read too tight with it. */
-  h1 {
-    letter-spacing: -0.022em;
-  }
-  h2 {
-    letter-spacing: -0.016em;
-  }
-  h3 {
-    letter-spacing: -0.008em;
+  p {
+    text-wrap: pretty;
   }
   code,
   pre,
   kbd,
   samp {
-    font-family: var(--portr-font-code);
+    font-family: var(--font-mono);
     font-variant-ligatures: none;
   }
-  /* Machine values line up column to column only with tabular figures. */
-  table,
-  .tabular {
-    font-variant-numeric: tabular-nums;
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
   }
   ::selection {
-    background: color-mix(in oklch, var(--portr-cyan) 30%, transparent);
-  }
-}
-
-@layer components {
-  .app-chrome {
-    background: color-mix(in oklch, var(--chrome-base) 78%, transparent);
-    backdrop-filter: blur(20px) saturate(150%);
-    -webkit-backdrop-filter: blur(20px) saturate(150%);
-  }
-
-  /* Every machine-generated value in the console — port, subdomain, hostname,
-   * key, uptime, byte count — carries this. Prose never does. */
-  .data {
-    font-family: var(--portr-font-code);
-    font-variant-numeric: tabular-nums;
-    letter-spacing: -0.01em;
-  }
-
-  .eyebrow {
-    font-size: 0.6875rem;
-    font-weight: 600;
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
-    color: var(--muted-foreground);
-  }
-
-  /* Tunnel diagram, ported from the landing page. Cut-paper nodes sit light on
-   * the login panel's night ground; the packet runs the route continuously. */
-  .tunnel-map {
-    position: relative;
-    aspect-ratio: 440 / 510;
-    width: 100%;
-    max-width: 22rem;
-    margin: 0;
-  }
-
-  .tunnel-map__route {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    overflow: visible;
-  }
-
-  .tunnel-map__path {
-    fill: none;
-    stroke: var(--portr-light-ink);
-    stroke-dasharray: var(--portr-space-sm) var(--portr-space-xs);
-    stroke-linecap: round;
-    stroke-width: 3;
-  }
-
-  .tunnel-map__path--under {
-    opacity: 0.12;
-    stroke-dasharray: none;
-    stroke-width: 9;
-  }
-
-  .tunnel-map__packet {
-    fill: var(--portr-coral);
-    stroke: var(--portr-night);
-    stroke-width: 3;
-    offset-path: path(
-      "M 214 86 C 214 150 332 132 332 222 C 332 302 218 286 218 412"
-    );
-    offset-rotate: 0deg;
-    animation: tunnel-packet 4.4s linear infinite;
-  }
-
-  .tunnel-map__node {
-    position: absolute;
-    inset-inline-start: 48%;
-    isolation: isolate;
-    display: grid;
-    width: 7rem;
-    min-height: 6.5rem;
-    place-items: center;
-    color: var(--portr-ink);
-  }
-
-  .tunnel-map__node::before {
-    position: absolute;
-    inset: 0;
-    z-index: -1;
-    background: var(--portr-paper-raised);
-    /* Torn-paper edge — the landing page's signature cut. */
-    clip-path: polygon(
-      2% 3%,
-      20% 1%,
-      35% 4%,
-      51% 1%,
-      70% 3%,
-      86% 0,
-      98% 4%,
-      97% 94%,
-      83% 98%,
-      66% 95%,
-      49% 99%,
-      31% 96%,
-      15% 99%,
-      2% 96%
-    );
-    content: "";
-    filter: drop-shadow(0 var(--portr-space-2xs) var(--portr-space-xs) var(--portr-shadow));
-  }
-
-  .tunnel-map__node svg {
-    width: 3rem;
-  }
-
-  .tunnel-map__node--public {
-    inset-block-start: 0;
-    transform: translateX(-50%) rotate(-1.5deg);
-  }
-
-  .tunnel-map__node--local {
-    inset-block-end: 0;
-    transform: translateX(-50%) rotate(1deg);
-  }
-
-  .tunnel-map__label {
-    position: absolute;
-    inset-inline-start: 50%;
-    display: inline-flex;
-    min-height: 1.75rem;
-    align-items: center;
-    padding: var(--portr-space-2xs) var(--portr-space-md);
-    clip-path: polygon(
-      1% 7%,
-      13% 2%,
-      28% 5%,
-      43% 1%,
-      58% 5%,
-      73% 2%,
-      88% 6%,
-      99% 2%,
-      98% 92%,
-      84% 98%,
-      69% 94%,
-      52% 99%,
-      36% 95%,
-      19% 98%,
-      2% 93%
-    );
-    color: var(--portr-accent-ink);
-    font-size: 0.75rem;
-    font-weight: 750;
-    letter-spacing: 0.12em;
-    line-height: 1;
-    text-transform: uppercase;
-    transform: translateX(-50%);
-    white-space: nowrap;
-  }
-
-  .tunnel-map__node--public .tunnel-map__label {
-    inset-block-start: calc(var(--portr-space-md) * -1);
-  }
-
-  .tunnel-map__node--local .tunnel-map__label {
-    inset-block-end: calc(var(--portr-space-md) * -1);
-  }
-
-  .tunnel-map__label--cyan {
-    background: var(--portr-cyan);
-  }
-
-  .tunnel-map__label--lime {
-    background: var(--portr-lime);
-  }
-
-  .tunnel-map__request {
-    position: absolute;
-    /* Centred between the two nodes rather than pinned to a percentage, so the
-       clearance above and below stays equal at any map height. */
-    inset-block-start: 50%;
-    inset-inline-end: 0;
-    width: min(13.5rem, 68%);
-    padding: var(--portr-space-md);
-    background: var(--portr-paper-raised);
-    box-shadow: var(--portr-space-xs) var(--portr-space-xs) 0 var(--portr-cyan-muted);
-    clip-path: polygon(
-      1% 4%,
-      11% 1%,
-      24% 3%,
-      39% 1%,
-      52% 4%,
-      66% 1%,
-      82% 4%,
-      98% 1%,
-      99% 95%,
-      86% 98%,
-      72% 95%,
-      56% 99%,
-      40% 96%,
-      24% 99%,
-      9% 96%,
-      1% 98%
-    );
-    color: var(--portr-ink);
-    font-family: var(--portr-font-code);
-    font-size: 0.6rem;
-    line-height: 1.65;
-    transform: translateY(-50%) rotate(-1deg);
-  }
-
-  .tunnel-map__request p {
-    margin: 0;
-    white-space: nowrap;
-  }
-
-  .tunnel-map__request-rule {
-    display: block;
-    width: 62%;
-    height: var(--portr-rule);
-    margin-block-start: var(--portr-space-xs);
-    background: var(--portr-cyan-muted);
-  }
-
-  .tunnel-map__request-rule:last-child {
-    width: 42%;
-    margin-block-start: var(--portr-space-2xs);
-  }
-
-  /* Route line: the rule draws left to right, then the local-port node lands.
-   * One-shot, used on the login hero only. The live node keeps a slow opacity
-   * pulse — opacity, not motion, so it stays comfortable to sit next to. */
-  .animate-route-draw {
-    animation: route-draw var(--portr-duration-long) var(--portr-ease-out) both;
-  }
-
-  .animate-route-node {
-    animation: route-node var(--portr-duration-short) var(--portr-ease-out)
-      var(--portr-duration-long) both;
-  }
-
-  .animate-route-pulse {
-    animation: route-pulse 2s var(--portr-ease-out) infinite;
-  }
-
-  [data-slot="button"],
-  [data-sidebar="menu-button"],
-  [data-slot="select-trigger"] {
-    transition-duration: var(--portr-duration-micro);
-    transition-timing-function: var(--portr-ease-out);
-  }
-
-  [data-slot="button"]:active,
-  [data-sidebar="menu-button"]:active,
-  [data-slot="select-trigger"]:active {
-    transform: scale(0.98);
-  }
-}
-
-@keyframes route-draw {
-  from {
-    transform: scaleX(0);
-  }
-  to {
-    transform: scaleX(1);
-  }
-}
-
-@keyframes route-node {
-  from {
-    opacity: 0;
-    transform: translateX(-0.375rem);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-
-@keyframes tunnel-packet {
-  from {
-    offset-distance: 0%;
-  }
-  to {
-    offset-distance: 100%;
-  }
-}
-
-@keyframes route-pulse {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.45;
+    background: color-mix(in oklab, var(--live) 30%, transparent);
   }
 }
 
@@ -479,52 +135,18 @@
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
-
-  /* The line still has to end up drawn, and the live dot still has to be
-   * visible — the global rule above collapses the animation, these pin the
-   * final frame. */
-  .animate-route-draw,
-  .animate-route-node,
-  .animate-route-pulse {
-    animation: none !important;
-    opacity: 1;
-    transform: none;
-  }
-
-  /* Park the packet at the public end rather than leaving it mid-route. */
-  .tunnel-map__packet {
-    offset-distance: 0%;
-  }
-
-  [data-slot="button"]:active,
-  [data-sidebar="menu-button"]:active,
-  [data-slot="select-trigger"]:active {
-    transform: none;
-  }
-}
-
-@media (prefers-reduced-transparency: reduce) {
-  .app-chrome {
-    background: var(--background);
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
-  }
 }
 
 @media (prefers-contrast: more) {
   :root {
-    --border: var(--portr-ink-muted);
-    --muted-foreground: var(--portr-ink);
+    --border: #5f5f5f;
+    --input: #5f5f5f;
+    --muted-foreground: #000;
   }
 
   .dark {
-    --border: var(--portr-light-muted);
-    --muted-foreground: var(--portr-light-ink);
-  }
-
-  .app-chrome {
-    background: var(--background);
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
+    --border: #a1a1a1;
+    --input: #a1a1a1;
+    --muted-foreground: #ededed;
   }
 }
