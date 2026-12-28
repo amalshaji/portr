@@ -1,0 +1,23 @@
+package wstunnel
+
+import "github.com/amalshaji/portr/internal/server/access"
+
+// LiveSessions lists the open tunnels with the credentials they started with.
+func (m *Manager) LiveSessions() []access.Session {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	sessions := make([]access.Session, 0, len(m.sessions))
+	for _, sess := range m.sessions {
+		sessions = append(sessions, access.Session{
+			ConnectionID: sess.connection.ID,
+			TeamUserID:   sess.connection.CreatedBy.ID,
+			SecretKey:    sess.connection.CreatedBy.SecretKey,
+			Close: func() {
+				sess.setEndReason("access revoked")
+				m.unregisterSession(sess)
+			},
+		})
+	}
+	return sessions
+}

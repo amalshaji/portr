@@ -31,6 +31,7 @@ type SshServer struct {
 	transitions *keylock.Locks // orders a connection's status writes
 	leaseMu     sync.Mutex
 	forwards    map[string]map[string]forwardLease // connection ID -> backend -> lease
+	sessions    sync.Map                           // ssh.Context -> *db.Connection
 
 	loginTimeout time.Duration
 }
@@ -305,6 +306,7 @@ func (s *SshServer) Build() *ssh.Server {
 				if timer, ok := ctx.Value(loginTimerContextKey{}).(*time.Timer); ok {
 					timer.Stop()
 				}
+				s.trackSession(ctx, reservedConnection)
 			}
 			return err == nil
 		},

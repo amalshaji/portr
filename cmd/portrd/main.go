@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/amalshaji/portr/internal/server/access"
 	"github.com/amalshaji/portr/internal/server/admin"
 	"github.com/amalshaji/portr/internal/server/admin/models"
 	"github.com/amalshaji/portr/internal/server/admin/services"
@@ -241,6 +242,7 @@ func runAutoMigrations(cfg *configpkg.Config) error {
 }
 
 type tunnelTransportProcess interface {
+	access.Tunnels
 	Start()
 	Shutdown(context.Context) error
 	cron.Reconciler
@@ -276,6 +278,10 @@ func startTunnel(configFilePath string) {
 
 	go proxyServer.Start()
 	go cron.Start()
+
+	accessCtx, stopAccessChecks := context.WithCancel(context.Background())
+	defer stopAccessChecks()
+	go access.Watch(accessCtx, transportProcess, service, access.CheckInterval)
 
 	done := make(chan os.Signal, 1)
 	signal.Notify(done, os.Interrupt, syscall.SIGINT, syscall.SIGTERM)
@@ -363,6 +369,7 @@ func startAll(configFilePath string) error {
 		defer wg.Done()
 		transportProcess.Start()
 	}()
+	go access.Watch(ctx, transportProcess, service, access.CheckInterval)
 
 	go func() {
 		defer wg.Done()
