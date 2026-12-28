@@ -2,6 +2,7 @@ import { Check } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
 import { REPO_URL } from "@/lib/hosted";
 import { PLANS } from "@/lib/plans";
+import { cn } from "@/lib/utils";
 import { PlanPicker } from "./plan-picker";
 import { Site } from "./site";
 
@@ -44,6 +45,24 @@ const questions = [
     "Traffic passes through Portr’s servers to reach you, but requests are only saved on the developer’s own machine.",
   ],
 ];
+
+/** Lucide's GitHub icon, which newer versions of lucide-react leave out. */
+function GithubIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.403 5.403 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4" />
+      <path d="M9 18c-4.51 2-5-2-7-2" />
+    </svg>
+  );
+}
 
 export function Pricing() {
   return (
@@ -93,10 +112,13 @@ export function Pricing() {
             </p>
           </div>
           <a
-            className={buttonVariants({ size: "lg", variant: "outline" })}
+            className={cn(
+              buttonVariants({ variant: "outline" }),
+              "h-9 pointer-coarse:h-11",
+            )}
             href={REPO_URL}
           >
-            View on GitHub
+            <GithubIcon /> View on GitHub
           </a>
         </div>
       </section>

@@ -56,7 +56,7 @@ export function Home() {
       <section className="border-y">
         <div className="portr-site__wrap grid md:grid-cols-2 md:divide-x">
           <div className="py-12 md:py-16 md:pr-12">
-            <h2 className="text-3xl leading-tight font-semibold tracking-[-0.025em]">
+            <h2 className="text-3xl font-semibold tracking-[-0.025em]">
               See the exact request, then run it again
             </h2>
             <p className="mt-3 max-w-[48ch] text-muted-foreground">
@@ -83,7 +83,7 @@ export function Home() {
             </div>
           </div>
           <div className="border-t py-12 md:border-t-0 md:py-16 md:pl-12">
-            <h2 className="text-3xl leading-tight font-semibold tracking-[-0.025em]">
+            <h2 className="text-3xl font-semibold tracking-[-0.025em]">
               Names your team can rely on
             </h2>
             <p className="mt-3 max-w-[48ch] text-muted-foreground">

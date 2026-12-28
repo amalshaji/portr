@@ -1,4 +1,4 @@
-import "@fontsource-variable/dm-sans";
+import "@fontsource-variable/dm-sans/opsz.css";
 import "./site.css";
 import Link from "next/link";
 import type { ReactNode } from "react";
@@ -84,14 +84,6 @@ export function Site({ children }: { children: ReactNode }) {
                 {label}
               </Link>
             ))}
-            {hostedSite && (
-              <a
-                href={LOGIN_URL}
-                className="flex h-11 items-center hover:text-foreground sm:hidden"
-              >
-                Log in
-              </a>
-            )}
           </nav>
         </div>
       </footer>
