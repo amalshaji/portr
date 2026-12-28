@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -413,7 +414,9 @@ func TestWebSocketTunnelProxiesTCPToLocalService(t *testing.T) {
 func newClientTestDB(t *testing.T) *clientdb.Db {
 	t.Helper()
 
-	db, err := gorm.Open(sqlite.Open("file::memory:?cache=shared"), &gorm.Config{
+	// A file database, as in production: with a shared in-memory cache, reads
+	// from the test lock tables and make the client drop writes.
+	db, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "client.sqlite")), &gorm.Config{
 		Logger: logger.Default.LogMode(logger.Silent),
 	})
 	if err != nil {
@@ -424,6 +427,7 @@ func newClientTestDB(t *testing.T) *clientdb.Db {
 	if err != nil {
 		t.Fatalf("get client db connection: %v", err)
 	}
+	t.Cleanup(func() { _ = sqlDB.Close() })
 	for _, pragma := range clientdb.SQLITE_PRAGMAS {
 		if _, err := sqlDB.Exec(pragma); err != nil {
 			t.Fatalf("set client db pragma %q: %v", pragma, err)
