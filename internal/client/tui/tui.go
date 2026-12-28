@@ -484,9 +484,13 @@ func (m model) View() string {
 				statusText,
 			)
 		} else {
+			localAddr := tunnel.config.GetLocalAddr()
+			if routes := len(tunnel.config.Routes); routes > 0 {
+				localAddr += fmt.Sprintf(" +%d by path", routes)
+			}
 			tunnelInfo = fmt.Sprintf("%s (%s → %s) [%s] %s",
 				tunnelName,
-				tunnel.config.GetLocalAddr(),
+				localAddr,
 				tunnelAddr,
 				tunnel.config.Subdomain,
 				statusText,

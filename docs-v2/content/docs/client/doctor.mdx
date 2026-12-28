@@ -46,7 +46,7 @@ status.
 | secret key | The server accepts your `secret_key`. |
 | ssh endpoint | The SSH port is reachable over TCP. Separate from the handshake so a firewall looks different from an auth problem. |
 | ssh handshake | SSH authentication succeeds, and which host key the server presented. |
-| local service | Something is listening on each configured tunnel's local port. A warning, not a failure — starting Portr before your app is fine. |
+| local service | Something is listening on each configured tunnel's local port, and on each of its `routes`. A warning, not a failure — starting Portr before your app is fine. |
 | dashboard port | The inspector port is free, already owned by another Portr, or taken by an unrelated program. |
 
 Checks that depend on an earlier failure are reported as skipped rather than

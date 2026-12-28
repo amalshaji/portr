@@ -54,8 +54,7 @@ type Client struct {
 	lifecycleCancel context.CancelFunc
 	lifecycleDone   chan struct{}
 	localMu         sync.Mutex
-	localTransport  *http.Transport
-	localEndpoint   string
+	localTransports map[localTarget]*http.Transport
 	// localRootCAs overrides the system roots for https targets; tests only.
 	localRootCAs *x509.CertPool
 }
@@ -281,38 +280,50 @@ func isLocalTLSError(err error) bool {
 		(errors.As(err, &opErr) && opErr.Op == "remote error")
 }
 
+type localTarget struct {
+	scheme   string
+	endpoint string
+}
+
+func (s *Client) localTargetFor(path, defaultEndpoint string) localTarget {
+	if route := s.config.Tunnel.RouteFor(path); route != nil {
+		return localTarget{scheme: route.LocalScheme(), endpoint: route.GetLocalAddr()}
+	}
+	return localTarget{scheme: s.config.Tunnel.LocalScheme(), endpoint: defaultEndpoint}
+}
+
 // localHTTPTransport returns the transport shared by every tunnel stream, so
 // connections to the local server are reused across streams and requests.
-func (s *Client) localHTTPTransport(localEndpoint string) *http.Transport {
+func (s *Client) localHTTPTransport(target localTarget) *http.Transport {
 	s.localMu.Lock()
 	defer s.localMu.Unlock()
-	if s.localTransport != nil && s.localEndpoint == localEndpoint {
-		return s.localTransport
+	if transport, ok := s.localTransports[target]; ok {
+		return transport
 	}
-	if s.localTransport != nil {
-		s.localTransport.CloseIdleConnections()
-	}
-	s.localEndpoint = localEndpoint
 	// The dial is pinned to the local endpoint, so a proxy CONNECT cannot work
 	// for https targets.
 	proxy := http.ProxyFromEnvironment
-	if s.config.Tunnel.LocalScheme() == "https" {
+	if target.scheme == "https" {
 		proxy = nil
 	}
-	s.localTransport = &http.Transport{
+	transport := &http.Transport{
 		Proxy:               proxy,
 		ForceAttemptHTTP2:   false,
-		TLSClientConfig:     s.localTLSConfig(localEndpoint),
+		TLSClientConfig:     s.localTLSConfig(target.endpoint),
 		TLSHandshakeTimeout: 10 * time.Second,
 		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
 			d := net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second}
-			return d.DialContext(ctx, network, localEndpoint)
+			return d.DialContext(ctx, network, target.endpoint)
 		},
 		MaxIdleConns:        64,
 		MaxIdleConnsPerHost: 64,
 		IdleConnTimeout:     90 * time.Second,
 	}
-	return s.localTransport
+	if s.localTransports == nil {
+		s.localTransports = make(map[localTarget]*http.Transport)
+	}
+	s.localTransports[target] = transport
+	return transport
 }
 
 // localTLSConfig verifies an https target against the system roots, using the
@@ -328,24 +339,16 @@ func (s *Client) localTLSConfig(localEndpoint string) *tls.Config {
 func (s *Client) closeLocalTransport() {
 	s.localMu.Lock()
 	defer s.localMu.Unlock()
-	if s.localTransport != nil {
-		s.localTransport.CloseIdleConnections()
+	for _, transport := range s.localTransports {
+		transport.CloseIdleConnections()
 	}
 }
 
-func (s *Client) httpTunnelReverseProxy(src net.Conn, localEndpoint string) {
-	defer src.Close()
+func (s *Client) localReverseProxy(target localTarget) *httputil.ReverseProxy {
+	proxy := httputil.NewSingleHostReverseProxy(&url.URL{Scheme: target.scheme, Host: target.endpoint})
+	proxy.Transport = s.localHTTPTransport(target)
 
-	target := &url.URL{
-		Scheme: s.config.Tunnel.LocalScheme(),
-		Host:   localEndpoint,
-	}
-
-	proxy := httputil.NewSingleHostReverseProxy(target)
-	proxy.Transport = s.localHTTPTransport(localEndpoint)
-
-	hostHeader := s.config.Tunnel.ResolvedHostHeader(localEndpoint)
-	authGate := newBasicAuthGate(s.config.Tunnel.ResolvedBasicAuth())
+	hostHeader := s.config.Tunnel.ResolvedHostHeader(target.endpoint)
 
 	defaultDirector := proxy.Director
 	proxy.Director = func(request *http.Request) {
@@ -393,7 +396,7 @@ func (s *Client) httpTunnelReverseProxy(src net.Conn, localEndpoint string) {
 			s.logDebug("HTTP reverse proxy failed", err)
 		}
 
-		reason, htmlContent := "local-server-not-online", utils.LocalServerNotOnline(localEndpoint)
+		reason, htmlContent := "local-server-not-online", utils.LocalServerNotOnline(target.endpoint)
 		if isLocalTLSError(err) {
 			reason, htmlContent = "local-tls-error", utils.LocalTLSError()
 		}
@@ -403,6 +406,14 @@ func (s *Client) httpTunnelReverseProxy(src net.Conn, localEndpoint string) {
 		writer.WriteHeader(http.StatusServiceUnavailable)
 		_, _ = writer.Write([]byte(htmlContent))
 	}
+
+	return proxy
+}
+
+func (s *Client) httpTunnelReverseProxy(src net.Conn, localEndpoint string) {
+	defer src.Close()
+
+	authGate := newBasicAuthGate(s.config.Tunnel.ResolvedBasicAuth())
 
 	handler := http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		if request.Header.Get("X-Portr-Ping-Request") == "true" {
@@ -422,6 +433,8 @@ func (s *Client) httpTunnelReverseProxy(src net.Conn, localEndpoint string) {
 			return
 		}
 
+		target := s.localTargetFor(request.URL.Path, localEndpoint)
+
 		if isWebSocketUpgrade(request) {
 			hijacker, ok := writer.(http.Hijacker)
 			if !ok {
@@ -438,7 +451,7 @@ func (s *Client) httpTunnelReverseProxy(src net.Conn, localEndpoint string) {
 			}
 			defer conn.Close()
 
-			if err := s.handleWebSocketRequest(conn, rw.Reader, rw.Writer, request, localEndpoint); err != nil && s.config.Debug {
+			if err := s.handleWebSocketRequest(conn, rw.Reader, rw.Writer, request, target); err != nil && s.config.Debug {
 				s.logDebug("Failed to proxy websocket request", err)
 			}
 			return
@@ -462,7 +475,7 @@ func (s *Client) httpTunnelReverseProxy(src net.Conn, localEndpoint string) {
 			startTime: time.Now(),
 		})
 
-		proxy.ServeHTTP(writer, request.WithContext(logCtx))
+		s.localReverseProxy(target).ServeHTTP(writer, request.WithContext(logCtx))
 	})
 
 	server := &http.Server{

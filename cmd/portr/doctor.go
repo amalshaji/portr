@@ -191,6 +191,10 @@ func runDoctorChecks(ctx context.Context, cfg config.Config, configPath string) 
 		if check, ok := checkLocalService(tunnel); ok {
 			checks = append(checks, check)
 		}
+		for _, route := range tunnel.Routes {
+			name := fmt.Sprintf("local service (%s %s)", tunnel.DisplayName(), route.Path)
+			checks = append(checks, probeLocalService(name, route.GetLocalAddr()))
+		}
 	}
 
 	checks = append(checks, checkDashboardPort(cfg))
@@ -471,28 +475,33 @@ func checkLocalService(tunnel config.Tunnel) (doctorCheck, bool) {
 		return doctorCheck{}, false
 	}
 
-	check := doctorCheck{Name: fmt.Sprintf("local service (%s)", tunnel.DisplayName())}
-	addr := tunnel.GetLocalAddr()
-
+	name := fmt.Sprintf("local service (%s)", tunnel.DisplayName())
 	if tunnel.Port <= 0 {
-		check.Status = doctorWarn
-		check.Detail = "no local port configured"
-		check.Hint = fmt.Sprintf("set 'port:' for tunnel %s", tunnel.DisplayName())
-		return check, true
+		return doctorCheck{
+			Name:   name,
+			Status: doctorWarn,
+			Detail: "no local port configured",
+			Hint:   fmt.Sprintf("set 'port:' for tunnel %s", tunnel.DisplayName()),
+		}, true
 	}
 
+	return probeLocalService(name, tunnel.GetLocalAddr()), true
+}
+
+func probeLocalService(name, addr string) doctorCheck {
+	check := doctorCheck{Name: name}
 	conn, err := net.DialTimeout("tcp", addr, 2*time.Second)
 	if err != nil {
 		check.Status = doctorWarn
 		check.Detail = fmt.Sprintf("nothing is listening on %s", addr)
 		check.Hint = "requests will return 503 until it starts"
-		return check, true
+		return check
 	}
 	_ = conn.Close()
 
 	check.Status = doctorPass
 	check.Detail = "listening on " + addr
-	return check, true
+	return check
 }
 
 func checkDashboardPort(cfg config.Config) doctorCheck {

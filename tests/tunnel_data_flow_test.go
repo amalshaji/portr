@@ -156,7 +156,7 @@ func startDataFlowClient(t *testing.T, client *tunneltransport.Client, onFail fu
 // startTunnelHarness runs the full stack for one transport: server database,
 // public proxy front, transport listener (WebSocket endpoint or SSH server),
 // and a real tunneltransport client connected through it.
-func startTunnelHarness(t *testing.T, transport clientconfig.Transport, tunnelType constants.ConnectionType, backendHost string, backendPort int) *tunnelHarness {
+func startTunnelHarness(t *testing.T, transport clientconfig.Transport, tunnelType constants.ConnectionType, backendHost string, backendPort int, routes ...clientconfig.Route) *tunnelHarness {
 	t.Helper()
 
 	serverDatabase := startDataFlowServerDatabase(t, tunnelType)
@@ -185,6 +185,7 @@ func startTunnelHarness(t *testing.T, transport clientconfig.Transport, tunnelTy
 			Host:      backendHost,
 			Port:      backendPort,
 			Type:      tunnelType,
+			Routes:    routes,
 		},
 	}
 
@@ -605,6 +606,81 @@ func runTunnelDataFlowWebSocket(t *testing.T, transport clientconfig.Transport) 
 		}
 	case <-time.After(testTimeout):
 		t.Fatal("local websocket backend did not send its response")
+	}
+}
+
+func TestTunnelDataFlowRoutesByPath(t *testing.T) {
+	for _, transport := range dataFlowTransports {
+		t.Run(string(transport), func(t *testing.T) {
+			runTunnelDataFlowRoutesByPath(t, transport)
+		})
+	}
+}
+
+func runTunnelDataFlowRoutesByPath(t *testing.T, transport clientconfig.Transport) {
+	startService := func(name string) (string, int) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Header.Get("Upgrade") == "websocket" {
+				websocket.Handler(func(conn *websocket.Conn) {
+					_ = websocket.Message.Send(conn, name+" "+r.URL.Path)
+				}).ServeHTTP(w, r)
+				return
+			}
+			_, _ = io.WriteString(w, name+" "+r.URL.Path)
+		}))
+		t.Cleanup(server.Close)
+		return backendAddress(t, server.URL)
+	}
+	webHost, webPort := startService("web")
+	apiHost, apiPort := startService("api")
+	authHost, authPort := startService("auth")
+
+	harness := startTunnelHarness(t, transport, constants.Http, webHost, webPort,
+		clientconfig.Route{Path: "/api", Host: apiHost, Port: apiPort},
+		clientconfig.Route{Path: "/auth", Host: authHost, Port: authPort},
+	)
+
+	for path, want := range map[string]string{
+		"/":           "web /",
+		"/apiary":     "web /apiary",
+		"/api/users":  "api /api/users",
+		"/auth/login": "auth /auth/login",
+	} {
+		request, err := http.NewRequest(http.MethodGet, harness.publicServer.URL+path, nil)
+		if err != nil {
+			t.Fatalf("create request: %v", err)
+		}
+		request.Host = harness.tunnelHost
+		response, err := http.DefaultClient.Do(request)
+		if err != nil {
+			t.Fatalf("GET %s: %v", path, err)
+		}
+		body, err := io.ReadAll(response.Body)
+		_ = response.Body.Close()
+		if err != nil || string(body) != want {
+			t.Errorf("GET %s: expected %q, got %q (%v)", path, want, body, err)
+		}
+
+		config, err := websocket.NewConfig("ws://"+harness.tunnelHost+path, "http://example.test/")
+		if err != nil {
+			t.Fatalf("create websocket config: %v", err)
+		}
+		raw, err := net.Dial("tcp", strings.TrimPrefix(harness.publicServer.URL, "http://"))
+		if err != nil {
+			t.Fatalf("dial public server: %v", err)
+		}
+		_ = raw.SetDeadline(time.Now().Add(testTimeout))
+		conn, err := websocket.NewClient(config, raw)
+		if err != nil {
+			_ = raw.Close()
+			t.Fatalf("websocket %s: %v", path, err)
+		}
+		var message string
+		err = websocket.Message.Receive(conn, &message)
+		_ = conn.Close()
+		if err != nil || message != want {
+			t.Errorf("websocket %s: expected %q, got %q (%v)", path, want, message, err)
+		}
 	}
 }
 

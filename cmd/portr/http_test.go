@@ -2,8 +2,10 @@ package main
 
 import (
 	"flag"
+	"slices"
 	"testing"
 
+	config "github.com/amalshaji/portr/internal/clientconfig"
 	"github.com/amalshaji/portr/internal/constants"
 	"github.com/urfave/cli/v2"
 )
@@ -138,6 +140,34 @@ func TestHttpTunnelFromContextPortFormKeepsPublicHost(t *testing.T) {
 	for _, target := range []string{"5999", "localhost:5999"} {
 		if got := httpTunnelForArgs(t, target); got != "" {
 			t.Fatalf("%s: expected no host header, got %q", target, got)
+		}
+	}
+}
+
+func TestHttpCommandParsesRoutes(t *testing.T) {
+	run := func(args ...string) (tunnel *config.Tunnel, err error) {
+		cmd := httpCmd()
+		cmd.Action = func(c *cli.Context) error {
+			tunnel, err = httpTunnelFromContext(c)
+			return err
+		}
+		app := &cli.App{Commands: []*cli.Command{cmd}}
+		err = app.Run(reorderArgs(app, append([]string{"portr", "http"}, args...)))
+		return tunnel, err
+	}
+
+	tunnel, err := run("3000", "--route", "/api=8000", "--route", "/auth=192.168.1.50:9000")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []config.Route{{Path: "/api", Port: 8000}, {Path: "/auth", Host: "192.168.1.50", Port: 9000}}
+	if tunnel.Port != 3000 || !slices.Equal(tunnel.Routes, want) {
+		t.Fatalf("unexpected tunnel: %+v", tunnel)
+	}
+
+	for _, bad := range []string{"/api", "/api=", "/api=nope", "/api=70000"} {
+		if _, err := run("3000", "--route", bad); err == nil {
+			t.Errorf("expected --route %q to be rejected", bad)
 		}
 	}
 }

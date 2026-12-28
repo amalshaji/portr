@@ -260,7 +260,7 @@ func TestWebSocketUpgradeOverTLS(t *testing.T) {
 func TestLocalTransportBoundsTLSHandshake(t *testing.T) {
 	client := httpsTunnelClient(nil)
 	defer client.closeLocalTransport()
-	if timeout := client.localHTTPTransport("localhost:443").TLSHandshakeTimeout; timeout != 10*time.Second {
+	if timeout := client.localHTTPTransport(localTarget{"https", "localhost:443"}).TLSHandshakeTimeout; timeout != 10*time.Second {
 		t.Fatalf("expected a 10s TLS handshake timeout, got %v", timeout)
 	}
 }

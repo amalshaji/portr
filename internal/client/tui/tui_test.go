@@ -260,3 +260,17 @@ func TestTunnelKeyDistinguishesStaticTunnelsSharingLocalPort(t *testing.T) {
 		t.Fatalf("expected distinct keys, both were %q", tunnelKey(&first))
 	}
 }
+
+func TestViewCountsRoutes(t *testing.T) {
+	tunnel := testTunnel()
+	plain := qrModel(t, false, tunnel).View()
+	if strings.Contains(plain, "by path") {
+		t.Fatalf("expected no route count without routes, got %q", plain)
+	}
+
+	tunnel.Routes = []config.Route{{Path: "/api", Port: 8000}, {Path: "/auth", Port: 9000}}
+	view := qrModel(t, false, tunnel).View()
+	if want := tunnel.GetLocalAddr() + " +2 by path → "; !strings.Contains(view, want) {
+		t.Fatalf("expected %q in view, got %q", want, view)
+	}
+}

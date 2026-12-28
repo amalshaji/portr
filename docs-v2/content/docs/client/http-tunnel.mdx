@@ -104,6 +104,55 @@ example because the certificate is not trusted or the server does not speak
 HTTPS, the tunnel answers with a 503 page that says so. `scheme` is only valid on
 `type: http` tunnels.
 
+## Routing paths to different ports
+
+One tunnel can serve several local services from the same subdomain, for
+example a frontend and its API. Browsers then see a single origin, so there is
+no CORS setup and cookies work as they do behind a production proxy.
+
+```yaml
+tunnels:
+  - name: app
+    subdomain: app
+    port: 3000
+    routes:
+      - path: /api
+        port: 8000
+      - path: /auth
+        port: 9000
+```
+
+Here `/api/users` goes to port 8000, `/auth/login` to port 9000, and everything
+else to port 3000. The same thing from the command line:
+
+```bash
+portr http 3000 --route /api=8000 --route /auth=9000
+```
+
+`--route` takes a port or `host:port`. In the config file a route also accepts
+`host` (default: `localhost`) and `scheme` (default: `http`); it does not
+inherit either from the tunnel.
+
+- **Whole segments match.** `/api` matches `/api` and `/api/users`, but not
+  `/apiary`. Matching is case-sensitive, and `..` is resolved first, so
+  `/api/../admin` counts as `/admin`.
+- **The longest match wins**, whatever order the routes are listed in.
+- **The path is forwarded unchanged.** The service on port 8000 receives
+  `/api/users`, not `/users`.
+- **WebSocket upgrades** follow the same routes, and `basic_auth` covers all of
+  them.
+- **`host_header`** applies to every route. `rewrite` uses the address of the
+  service that receives the request. A URL target such as
+  `portr http https://myapp.test` sets it to that host, for routes too, unless
+  you pass `--host-header`.
+
+The inspector shows all of these requests under the one tunnel. `routes` is only
+valid on `type: http` tunnels.
+
+<Callout type="warn">
+  Client versions without this feature ignore `routes` and send every request to `port`. Before adding routes to a [team template](/docs/client/templates#team-templates), make sure your team has updated.
+</Callout>
+
 ## Password-protecting a tunnel
 
 A tunnel URL is public as soon as it starts. `basic_auth` puts HTTP basic auth in front of it, so visitors get their browser's credential prompt and only authenticated requests reach your local server.
