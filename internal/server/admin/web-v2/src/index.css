@@ -1,7 +1,8 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 
-@import "@fontsource-variable/dm-sans";
+/* With the optical size axis, which draws large headings tighter. */
+@import "@fontsource-variable/dm-sans/opsz.css";
 @import "@fontsource-variable/geist-mono";
 
 @custom-variant dark (&:is(.dark *));

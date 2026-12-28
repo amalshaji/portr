@@ -26,7 +26,7 @@ function Step({
   children,
 }: {
   title: string
-  description: ReactNode
+  description: string
   action?: ReactNode
   children: ReactNode
 }) {
@@ -83,7 +83,7 @@ export default function GuidedSetup({
             href="https://github.com/amalshaji/portr/releases"
             target="_blank"
             rel="noopener noreferrer"
-            className="mt-3 inline-flex items-center gap-1.5 text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+            className="mt-2 inline-flex h-9 items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground hover:underline"
           >
             Prefer a binary? Open GitHub releases
             <ExternalLink className="size-3.5" />
@@ -127,12 +127,7 @@ export default function GuidedSetup({
 
         <Step
           title="3. Start a tunnel"
-          description={
-            <>
-              Use the port your app runs on. Run <code>portr -h</code> to see
-              every tunnel command.
-            </>
-          }
+          description="Run portr -h to see every tunnel command."
         >
           <Command command="portr http 3000" copyLabel="Copy tunnel command" />
         </Step>

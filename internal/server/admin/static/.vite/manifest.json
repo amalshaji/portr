@@ -1,16 +1,16 @@
 {
   "index.html": {
-    "file": "assets/index-_9SSdC8l.js",
+    "file": "assets/index-DeVTTCJY.js",
     "name": "index",
     "src": "index.html",
     "isEntry": true,
     "css": [
-      "assets/index-DJBMPE4L.css"
+      "assets/index-DWd92IB-.css"
     ],
     "assets": [
-      "assets/dm-sans-latin-ext-wght-normal-CHYKTauU.woff2",
-      "assets/dm-sans-latin-wght-normal-B-1ZcOuy.woff2",
-      "assets/dm-sans-extra-wght-normal-DajbPUxc.woff2",
+      "assets/dm-sans-latin-ext-opsz-normal-IwYHqlA3.woff2",
+      "assets/dm-sans-latin-opsz-normal-C7xC6eAL.woff2",
+      "assets/dm-sans-extra-opsz-normal-D26HDvUB.woff2",
       "assets/geist-mono-cyrillic-ext-wght-normal-X_5orZeX.woff2",
       "assets/geist-mono-cyrillic-wght-normal-DiZS0aHC.woff2",
       "assets/geist-mono-symbols2-wght-normal-CO5SzqOn.woff2",
@@ -19,17 +19,17 @@
       "assets/geist-mono-latin-wght-normal-XN7g48iV.woff2"
     ]
   },
-  "node_modules/@fontsource-variable/dm-sans/files/dm-sans-extra-wght-normal.woff2": {
-    "file": "assets/dm-sans-extra-wght-normal-DajbPUxc.woff2",
-    "src": "node_modules/@fontsource-variable/dm-sans/files/dm-sans-extra-wght-normal.woff2"
+  "node_modules/@fontsource-variable/dm-sans/files/dm-sans-extra-opsz-normal.woff2": {
+    "file": "assets/dm-sans-extra-opsz-normal-D26HDvUB.woff2",
+    "src": "node_modules/@fontsource-variable/dm-sans/files/dm-sans-extra-opsz-normal.woff2"
   },
-  "node_modules/@fontsource-variable/dm-sans/files/dm-sans-latin-ext-wght-normal.woff2": {
-    "file": "assets/dm-sans-latin-ext-wght-normal-CHYKTauU.woff2",
-    "src": "node_modules/@fontsource-variable/dm-sans/files/dm-sans-latin-ext-wght-normal.woff2"
+  "node_modules/@fontsource-variable/dm-sans/files/dm-sans-latin-ext-opsz-normal.woff2": {
+    "file": "assets/dm-sans-latin-ext-opsz-normal-IwYHqlA3.woff2",
+    "src": "node_modules/@fontsource-variable/dm-sans/files/dm-sans-latin-ext-opsz-normal.woff2"
   },
-  "node_modules/@fontsource-variable/dm-sans/files/dm-sans-latin-wght-normal.woff2": {
-    "file": "assets/dm-sans-latin-wght-normal-B-1ZcOuy.woff2",
-    "src": "node_modules/@fontsource-variable/dm-sans/files/dm-sans-latin-wght-normal.woff2"
+  "node_modules/@fontsource-variable/dm-sans/files/dm-sans-latin-opsz-normal.woff2": {
+    "file": "assets/dm-sans-latin-opsz-normal-C7xC6eAL.woff2",
+    "src": "node_modules/@fontsource-variable/dm-sans/files/dm-sans-latin-opsz-normal.woff2"
   },
   "node_modules/@fontsource-variable/geist-mono/files/geist-mono-cyrillic-ext-wght-normal.woff2": {
     "file": "assets/geist-mono-cyrillic-ext-wght-normal-X_5orZeX.woff2",

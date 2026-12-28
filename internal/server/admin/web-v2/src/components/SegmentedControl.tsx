@@ -20,8 +20,6 @@ interface SegmentedControlProps<T extends string> {
   options: SegmentedOption<T>[]
   value: T
   onChange: (value: T) => void
-  /** `icon` renders square buttons for glyph-only options. */
-  variant?: "text" | "icon"
   className?: string
 }
 
@@ -30,7 +28,6 @@ export default function SegmentedControl<T extends string>({
   options,
   value,
   onChange,
-  variant = "text",
   className,
 }: SegmentedControlProps<T>) {
   return (
@@ -54,8 +51,7 @@ export default function SegmentedControl<T extends string>({
             title={option.label}
             onClick={() => onChange(option.value)}
             className={cn(
-              "flex h-7 items-center justify-center rounded-sm text-sm whitespace-nowrap transition-colors pointer-coarse:h-9",
-              variant === "icon" ? "w-7 pointer-coarse:w-9" : "px-2.5",
+              "flex h-8 min-w-8 items-center justify-center rounded-sm px-2.5 text-sm whitespace-nowrap transition-colors pointer-coarse:h-9 [&_svg]:size-4",
               selected
                 ? "bg-muted font-medium text-foreground"
                 : "text-muted-foreground hover:text-foreground",

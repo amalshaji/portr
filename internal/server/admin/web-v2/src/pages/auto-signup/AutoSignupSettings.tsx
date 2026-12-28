@@ -192,6 +192,8 @@ export default function AutoSignupSettings() {
             <Button
               type="button"
               variant="outline"
+              size="sm"
+              className="h-9"
               disabled={!settings.auto_signup_enabled}
               onClick={addDomainMapping}
             >
@@ -200,7 +202,7 @@ export default function AutoSignupSettings() {
             </Button>
           }
         >
-            <div className="flex items-center gap-3">
+            <div className="flex h-9 items-center gap-3">
               <Switch
                 id="auto-signup-enabled"
                 checked={settings.auto_signup_enabled}
@@ -228,7 +230,7 @@ export default function AutoSignupSettings() {
                       key={mapping.id ?? `new-${index}`}
                       className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-3 max-sm:py-4 max-sm:first:pt-0 max-sm:last:pb-0 sm:grid-cols-[minmax(0,1fr)_minmax(180px,240px)_auto]"
                     >
-                      <div className="space-y-2 max-sm:col-span-2">
+                      <div className="space-y-3 max-sm:col-span-2">
                         <Label htmlFor={`auto-signup-domain-${index}`}>Domain</Label>
                         <Input
                           id={`auto-signup-domain-${index}`}
@@ -239,7 +241,7 @@ export default function AutoSignupSettings() {
                         />
                       </div>
 
-                      <div className="space-y-2">
+                      <div className="space-y-3">
                         <Label htmlFor={`auto-signup-team-${index}`}>Team</Label>
                         <Select
                           value={mapping.team_id ? String(mapping.team_id) : ''}

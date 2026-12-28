@@ -1,18 +1,24 @@
 import { Link, useParams } from "react-router-dom"
-import { ArrowRight, ExternalLink } from "lucide-react"
+import { ArrowRight, Copy, LoaderCircle } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import GuidedSetup from "@/components/GuidedSetup"
 import Panel from "@/components/Panel"
-import RouteLine, {
-  connectionRouteName,
-  connectionRouteState,
-} from "@/components/RouteLine"
+import ConnectionAddress from "@/components/ConnectionAddress"
 import Stats from "@/components/Stats"
 import { useSetupScript, useTeamOverview } from "@/hooks/use-team-overview"
+import StatusDot from "@/components/StatusDot"
+import { publicAddress } from "@/lib/connections"
 import { relativeTime } from "@/lib/humanize"
+import { personName } from "@/lib/people"
+import { useUserStore } from "@/lib/store"
+import { copyCodeToClipboard } from "@/lib/utils"
+import type { Connection } from "@/types"
 
-/** The page's headline in both states, with its actions beside it. */
+const headline =
+  "text-[clamp(1.9rem,4vw,2.75rem)] leading-[1.05] font-semibold tracking-[-0.03em]"
+
+/** The page's headline, with its actions beside it. */
 function PageHead({
   title,
   description,
@@ -20,14 +26,12 @@ function PageHead({
 }: {
   title: string
   description: string
-  children?: React.ReactNode
+  children: React.ReactNode
 }) {
   return (
     <div className="flex flex-wrap items-end justify-between gap-5 pt-3 pb-1">
       <div>
-        <h2 className="text-[clamp(1.9rem,4vw,2.75rem)] leading-[1.05] font-semibold tracking-[-0.03em]">
-          {title}
-        </h2>
+        <h2 className={headline}>{title}</h2>
         <p className="mt-3 max-w-[58ch] text-muted-foreground">{description}</p>
       </div>
       {children}
@@ -44,9 +48,46 @@ function DocsLink() {
         rel="noopener noreferrer"
       >
         Client docs
-        <ExternalLink className="size-3.5" />
       </a>
     </Button>
+  )
+}
+
+/** A running tunnel: its address, who opened it and a button to copy it. */
+function LiveTunnel({
+  connection,
+  baseDomain,
+}: {
+  connection: Connection
+  baseDomain: string
+}) {
+  const address = publicAddress(connection, baseDomain)
+
+  return (
+    <li className="flex items-center gap-3 py-2 pr-3 pl-5">
+      <StatusDot live />
+      <div className="min-w-0 flex-1">
+        <p className="truncate font-medium [&_span]:font-normal">
+          <ConnectionAddress connection={connection} baseDomain={baseDomain} />
+        </p>
+        <p className="truncate text-sm text-muted-foreground">
+          {personName(connection.created_by.user)},{" "}
+          {relativeTime(connection.started_at ?? connection.created_at)}
+        </p>
+      </div>
+      {address && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          aria-label={`Copy ${address}`}
+          className="text-muted-foreground"
+          onClick={() => copyCodeToClipboard(address, "Address copied")}
+        >
+          <Copy />
+        </Button>
+      )}
+    </li>
   )
 }
 
@@ -67,13 +108,17 @@ function FirstRunSetup({ team }: { team?: string }) {
 
 export default function Overview() {
   const { team } = useParams<{ team: string }>()
+  const currentUser = useUserStore((state) => state.currentUser)
   const {
-    connections,
+    liveConnections,
+    baseDomain,
     totalConnections,
     activeConnections,
     teamMembers,
     loading,
   } = useTeamOverview(team)
+
+  const teamName = currentUser?.team?.name || team
 
   // Which page this is depends on whether the team has ever connected, so hold
   // a neutral frame rather than flashing the wrong one.
@@ -94,14 +139,20 @@ export default function Overview() {
   if (totalConnections === 0) {
     return (
       <div className="space-y-6">
-        <PageHead
-          title="Bring your first tunnel online"
-          description="Install the Portr client, connect it to this workspace, then turn any local service into a shareable endpoint."
-        >
-          <DocsLink />
-        </PageHead>
+        <div className="py-4">
+          <h2 className={headline}>Bring your first tunnel online</h2>
+          <p className="mt-3 max-w-[52ch] text-muted-foreground">
+            Install the Portr client, connect it to {teamName}, then
+            turn any local service into a public address.
+          </p>
+        </div>
 
         <FirstRunSetup team={team} />
+
+        <div className="flex items-center gap-3 rounded-xl border p-5">
+          <LoaderCircle className="size-4 animate-spin text-muted-foreground motion-reduce:animate-none" />
+          <p>Waiting for your first tunnel</p>
+        </div>
       </div>
     )
   }
@@ -125,7 +176,7 @@ export default function Overview() {
         description={
           activeConnections === 0
             ? "Start a tunnel from the Portr client and it appears here within seconds."
-            : "Live routes are serving traffic through this workspace right now."
+            : "Everything your team is sharing right now."
         }
       >
         <div className="flex flex-wrap gap-2">
@@ -139,7 +190,7 @@ export default function Overview() {
       <Stats items={readouts} />
 
       <Panel
-        title="Recent routes"
+        title="Live now"
         flush
         action={
           <Button
@@ -150,31 +201,23 @@ export default function Overview() {
           >
             <Link to={`/${team}/connections`}>
               All connections
-              <ArrowRight className="size-3.5" />
+              <ArrowRight />
             </Link>
           </Button>
         }
       >
-        {connections.length === 0 ? (
-          <p className="px-4 py-8 text-center text-sm text-muted-foreground">
-            No connections yet. Start a tunnel to see it here.
+        {liveConnections.length === 0 ? (
+          <p className="px-6 py-12 text-center text-muted-foreground">
+            Nothing is running. Tunnels appear here within seconds.
           </p>
         ) : (
-          <ul className="divide-y divide-border">
-            {connections.map((connection) => (
-              <li
+          <ul className="divide-y">
+            {liveConnections.map((connection) => (
+              <LiveTunnel
                 key={connection.id}
-                className="flex items-center gap-4 px-5 py-3.5"
-              >
-                <RouteLine
-                  name={connectionRouteName(connection)}
-                  state={connectionRouteState(connection)}
-                  className="flex-1"
-                />
-                <span className="w-20 shrink-0 text-right text-sm text-muted-foreground">
-                  {relativeTime(connection.started_at ?? connection.created_at)}
-                </span>
-              </li>
+                connection={connection}
+                baseDomain={baseDomain}
+              />
             ))}
           </ul>
         )}
@@ -190,7 +233,7 @@ export default function Overview() {
               Connect another machine
             </span>
             <span className="block text-sm text-muted-foreground">
-              Install the client and authenticate it against this team.
+              Install the client and sign it in to this team.
             </span>
           </span>
           <ArrowRight className="size-4 shrink-0 text-muted-foreground" />

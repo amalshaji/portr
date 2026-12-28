@@ -20,6 +20,7 @@ export interface CurrentTeamUser {
   secret_key: string
   role: string
   user: User
+  team?: Team
 }
 
 export interface TeamUser {
