@@ -179,7 +179,8 @@ Open this link to accept:
 
 %s/invite#token=%s
 
-The link works for 7 days. Sign in with this email address to accept.
+The link works for 7 days. To accept, sign in with a GitHub or Google account that
+uses this email address.
 
 If you do not know this person, ignore this email.
 `, actor.User.Email, strings.Join(strings.Fields(actor.Team.Name), " "), withArticle(invite.Role), s.baseURL, token)

@@ -162,7 +162,7 @@ func inviteError(c *fiber.Ctx, err error) error {
 	case errors.Is(err, services.ErrInviteNotFound):
 		return codeError(c, fiber.StatusNotFound, "invite_gone", "This invite no longer works. It was accepted, cancelled or replaced, or it expired")
 	case errors.Is(err, services.ErrInviteWrongAccount):
-		return codeError(c, fiber.StatusForbidden, "wrong_account", "This invite is for another email address. Sign in with that address to accept it")
+		return codeError(c, fiber.StatusForbidden, "wrong_account", "This invite is for another email address. Sign in with a GitHub or Google account that uses that address")
 	case errors.Is(err, services.ErrEmailNotSent):
 		return codeError(c, fiber.StatusBadGateway, "email_not_sent", "The email could not be sent. Try again in a moment")
 	default:
