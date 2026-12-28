@@ -230,6 +230,11 @@ func testTeamOnlyTunnel(t *testing.T, hosted bool) {
 	if response, _ := visit("/orders", "*/*", pass+"x"); response.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("changed cookie: %d", response.StatusCode)
 	}
+	// Browsers send the cookie for pages of other tunnels too.
+	if conn, err := openSocketFrom(t, "https://evil.example.test", front.URL, host, pass); err == nil {
+		conn.Close()
+		t.Fatal("another tunnel's page opened a WebSocket")
+	}
 	conn, err := openSocket(t, front.URL, host, "a=1; "+pass)
 	if err != nil {
 		t.Fatalf("a member's WebSocket: %v", err)
@@ -278,7 +283,12 @@ func testTeamOnlyTunnel(t *testing.T, hosted bool) {
 // openSocket connects to the proxy as if host pointed at it.
 func openSocket(t *testing.T, front, host, cookies string) (*netwebsocket.Conn, error) {
 	t.Helper()
-	config, err := netwebsocket.NewConfig("ws://"+host+"/socket", "http://"+host)
+	return openSocketFrom(t, "https://"+host, front, host, cookies)
+}
+
+func openSocketFrom(t *testing.T, origin, front, host, cookies string) (*netwebsocket.Conn, error) {
+	t.Helper()
+	config, err := netwebsocket.NewConfig("ws://"+host+"/socket", origin)
 	if err != nil {
 		t.Fatal(err)
 	}
