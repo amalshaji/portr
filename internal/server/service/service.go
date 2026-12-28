@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/amalshaji/portr/internal/constants"
 	"github.com/amalshaji/portr/internal/server/db"
 	"github.com/charmbracelet/log"
 	"gorm.io/gorm"
@@ -35,19 +36,37 @@ func (s *Service) GetReservedConnectionById(ctx context.Context, connectionId st
 	if connection.CreatedBy.ID == 0 {
 		return nil, fmt.Errorf("connection owner no longer exists")
 	}
-	if connection.Status == "closed" {
-		if err := s.checkReopen(ctx, &connection); err != nil {
-			return nil, err
-		}
+	if err := s.checkUsable(ctx, &connection); err != nil {
+		return nil, err
 	}
 
 	return &connection, nil
 }
 
-// checkReopen decides whether a closed connection may be used again. Clients
-// reconnect with the same ID after a network drop, so it is not refused
-// outright, but the subdomain may have been reserved by someone else since.
-func (s *Service) checkReopen(ctx context.Context, connection *db.Connection) error {
+// reopenWindow is how long after closing an http connection its client may
+// still come back, for example on a laptop that slept over a weekend.
+const reopenWindow = 7 * 24 * time.Hour
+
+var errConnectionFinished = errors.New("connection was already used")
+
+// checkUsable decides whether a client may open a tunnel with the connection.
+// Clients request a new tcp connection each time they connect, so each one is
+// good for a single use. The clients of an http pool share a connection and
+// come back with it after a network drop, so it stays usable for a while,
+// unless someone else has reserved the subdomain since.
+func (s *Service) checkUsable(ctx context.Context, connection *db.Connection) error {
+	if connection.Type == string(constants.Tcp) {
+		if connection.Status != "reserved" {
+			return errConnectionFinished
+		}
+		return nil
+	}
+	if connection.Status != "closed" {
+		return nil
+	}
+	if connection.ClosedAt == nil || time.Since(*connection.ClosedAt) > reopenWindow {
+		return errConnectionFinished
+	}
 	if connection.Subdomain == nil {
 		return nil
 	}
@@ -81,21 +100,24 @@ func (s *Service) SecretKeys(ctx context.Context, teamUserIDs []uint) (map[uint]
 }
 
 func (s *Service) MarkConnectionAsActive(ctx context.Context, connectionId string) error {
-	return s.activateConnection(ctx, connectionId, nil)
-}
-
-func (s *Service) MarkTCPConnectionAsActive(ctx context.Context, connectionId string, port uint32) error {
-	return s.activateConnection(ctx, connectionId, &port)
-}
-
-func (s *Service) activateConnection(ctx context.Context, connectionId string, port *uint32) error {
-	updates := map[string]any{"status": "active", "started_at": time.Now().UTC(), "closed_at": nil}
-	if port != nil {
-		updates["port"] = *port
-	}
 	return s.db.Conn.WithContext(ctx).Model(&db.Connection{}).
 		Where("id = ?", connectionId).
-		Updates(updates).Error
+		Updates(map[string]any{"status": "active", "started_at": time.Now().UTC(), "closed_at": nil}).Error
+}
+
+// MarkTCPConnectionAsActive claims the connection for one public port. The
+// status condition makes sure that only the first of several sessions gets it.
+func (s *Service) MarkTCPConnectionAsActive(ctx context.Context, connectionId string, port uint32) error {
+	result := s.db.Conn.WithContext(ctx).Model(&db.Connection{}).
+		Where("id = ? AND status = ?", connectionId, "reserved").
+		Updates(map[string]any{"status": "active", "started_at": time.Now().UTC(), "port": port})
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		return errConnectionFinished
+	}
+	return nil
 }
 
 func (s *Service) MarkConnectionAsClosed(ctx context.Context, connectionId string) error {
