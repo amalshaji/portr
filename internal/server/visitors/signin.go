@@ -10,15 +10,16 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/amalshaji/portr/internal/server/admin/models"
+	"github.com/amalshaji/portr/internal/server/admin/ratelimit"
 	"github.com/amalshaji/portr/internal/utils"
 	"github.com/charmbracelet/log"
-	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
 
@@ -111,6 +112,11 @@ func (g *Gate) signingKey(ctx context.Context) ([]byte, error) {
 func (g *Gate) finishSignIn(w http.ResponseWriter, r *http.Request, subdomain string, teamID uint, state string) {
 	query := r.URL.Query()
 	next := localPath(query.Get("next"))
+	if wait, ok := g.codes.Take(g.network(r, subdomain)); !ok {
+		w.Header().Set("Retry-After", strconv.Itoa(int(wait/time.Second)+1))
+		refuseWithLink(w, http.StatusTooManyRequests, "rate-limited", "Too many attempts", "Wait a moment before you sign in again.", next, "Try again")
+		return
+	}
 	userID, err := g.useCode(r.Context(), query.Get("code"), state, r.Host, teamID)
 	if errors.Is(err, errCodeInvalid) {
 		refuseWithLink(w, http.StatusBadRequest, "sign-in-failed", "Sign-in did not finish",
@@ -144,22 +150,35 @@ func (g *Gate) finishSignIn(w http.ResponseWriter, r *http.Request, subdomain st
 	redirect(w, next)
 }
 
+// network returns the public network of a visitor. Visitors of a tunnel whose
+// network is unknown share one name.
+func (g *Gate) network(r *http.Request, subdomain string) string {
+	if peer, err := netip.ParseAddrPort(r.RemoteAddr); err == nil {
+		if network := ratelimit.Network(peer.Addr(), strings.Join(r.Header.Values(g.config.Admin.ClientIPHeader), ",")); network != "" {
+			return network
+		}
+	}
+	return "unknown visitors of " + subdomain
+}
+
 // useCode returns the person that the dashboard made the code for. The code
 // works once, in the browser that asked for it, and for one host and team.
 func (g *Gate) useCode(ctx context.Context, code, state, host string, teamID uint) (uint, error) {
-	if code == "" || !isState(state) {
+	// The dashboard makes codes the same way.
+	if !isState(code) || !isState(state) {
 		return 0, errCodeInvalid
 	}
 	ctx, cancel := context.WithTimeout(ctx, loadTimeout)
 	defer cancel()
 	db := g.db.WithContext(ctx)
 	var login models.TunnelLoginCode
-	err := db.Where("code_hash = ? AND expires_at > ?", hashSecret(code), time.Now().UTC()).First(&login).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return 0, errCodeInvalid
+	// Find, unlike First, does not log an error for every made-up code.
+	found := db.Where("code_hash = ? AND expires_at > ?", hashSecret(code), time.Now().UTC()).Limit(1).Find(&login)
+	if found.Error != nil {
+		return 0, found.Error
 	}
-	if err != nil {
-		return 0, err
+	if found.RowsAffected == 0 {
+		return 0, errCodeInvalid
 	}
 	// Only one of several requests with the code deletes the row.
 	used := db.Delete(&models.TunnelLoginCode{}, login.ID)
