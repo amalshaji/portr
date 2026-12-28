@@ -277,7 +277,9 @@ func TestHostedReservations_BelongToTheTeam(t *testing.T) {
 	leaver, leaverSession := addMember("leaver@example.com")
 	teammate, teammateSession := addMember("teammate@example.com")
 	outsider := CreateTestUser(t, db, "outsider@example.com", false)
-	_, outsiderMembership := CreateTeamAndTeamUser(t, db, "Other", outsider, models.RoleOwner)
+	otherTeam, outsiderMembership := CreateTeamAndTeamUser(t, db, "Other", outsider, models.RoleOwner)
+	givePlan(t, db, team, models.PlanTeam)
+	givePlan(t, db, otherTeam, models.PlanTeam)
 
 	if status, body, _ := callJSON(t, srv, "POST", path, `{"subdomain":"shop"}`, leaverSession, team.Slug); status != http.StatusCreated {
 		t.Fatalf("reserve: status %d, body %v", status, body)
@@ -341,6 +343,9 @@ func TestBlockedNames_OnlyOnHostedServers(t *testing.T) {
 		}
 		user := CreateTestUser(t, db, "owner@example.com", false)
 		team, member := CreateTeamAndTeamUser(t, db, "Acme", user, models.RoleAdmin)
+		if hosted {
+			givePlan(t, db, team, models.PlanTeam)
+		}
 		session := CreateSessionForUser(t, db, user)
 		reserve := func(name string) (int, map[string]any) {
 			status, body, _ := callJSON(t, srv, "POST", "/api/v1/reserved-subdomains/", fmt.Sprintf(`{"subdomain":%q}`, name), session, team.Slug)

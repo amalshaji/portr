@@ -6,11 +6,13 @@ import (
 	"time"
 
 	"github.com/amalshaji/portr/internal/server/admin/middleware"
+	"github.com/amalshaji/portr/internal/server/admin/models"
 	"github.com/amalshaji/portr/internal/server/admin/ratelimit"
 	"github.com/amalshaji/portr/internal/server/admin/services"
 	serverConfig "github.com/amalshaji/portr/internal/server/config"
 	"github.com/charmbracelet/log"
 	"github.com/gofiber/fiber/v2"
+	"gorm.io/gorm"
 )
 
 const currency = "INR"
@@ -23,32 +25,40 @@ type plan struct {
 	Amount int `json:"amount"`
 }
 
-// The server owns the prices: the browser only says which plan it wants.
-var plans = []plan{
-	{ID: "solo", Name: "Solo", Amount: 9900, Features: []string{
-		"One person",
-		"3 HTTP or WebSocket tunnels at once",
-		"1 TCP tunnel at once",
+func planFor(p models.Plan) plan {
+	people, data, extra := "One person", fmt.Sprintf("%d GB of data a month", p.MaxDataGB), []string(nil)
+	if p.MaxPeople > 1 {
+		people = fmt.Sprintf("Up to %d people, one flat price", p.MaxPeople)
+		data += ", shared"
+		extra = []string{"Roles, invites and a shared client template"}
+	}
+	features := []string{
+		people,
+		count(p.MaxHTTPTunnels, "HTTP or WebSocket tunnel") + " at once",
+		count(p.MaxTCPTunnels, "TCP tunnel") + " at once",
 		"Reserved subdomains",
-		"10 GB of data a month",
-	}},
-	{ID: "team", Name: "Team", Amount: 49900, Features: []string{
-		"Up to 10 people, one flat price",
-		"20 HTTP or WebSocket tunnels at once",
-		"5 TCP tunnels at once",
-		"Reserved subdomains",
-		"50 GB of data a month, shared",
-		"Roles, invites and a shared client template",
-	}},
+		count(p.MaxCustomDomains, "custom domain"),
+		data,
+	}
+	return plan{ID: p.ID, Name: p.Name, Amount: p.MonthlyPrice, Features: append(features, extra...)}
+}
+
+func count(number int, thing string) string {
+	if number != 1 {
+		thing += "s"
+	}
+	return fmt.Sprintf("%d %s", number, thing)
 }
 
 type Handler struct {
+	db       *gorm.DB
 	razorpay *services.RazorpayService
 	limit    *middleware.RequestLimit
 }
 
-func NewHandler(cfg *serverConfig.AdminConfig) *Handler {
+func NewHandler(db *gorm.DB, cfg *serverConfig.AdminConfig) *Handler {
 	return &Handler{
+		db:       db,
 		razorpay: services.NewRazorpayService(cfg.Razorpay.APIURL, cfg.Razorpay.KeyID, cfg.Razorpay.KeySecret),
 		limit: middleware.NewRequestLimit(cfg.ClientIPHeader,
 			ratelimit.Rule{Burst: 10, Every: 30 * time.Second},
@@ -75,6 +85,15 @@ func (h *Handler) RequireOwner(c *fiber.Ctx) error {
 }
 
 func (h *Handler) ListPlans(c *fiber.Ctx) error {
+	var stored []models.Plan
+	if err := h.db.WithContext(c.UserContext()).Order("monthly_price").Find(&stored).Error; err != nil {
+		log.Error("Failed to load plans", "error", err)
+		return fail(c, fiber.StatusServiceUnavailable, "Service unavailable, please try again later")
+	}
+	plans := make([]plan, len(stored))
+	for i := range stored {
+		plans[i] = planFor(stored[i])
+	}
 	return c.JSON(fiber.Map{"currency": currency, "plans": plans})
 }
 
@@ -91,13 +110,19 @@ func (h *Handler) CreateOrder(c *fiber.Ctx) error {
 	if err := c.BodyParser(&input); err != nil {
 		return fail(c, fiber.StatusBadRequest, "Invalid input")
 	}
-	chosen := findPlan(input.Plan)
-	if chosen == nil {
+	// The server owns the prices: the browser only says which plan it wants.
+	var chosen models.Plan
+	err := h.db.WithContext(c.UserContext()).First(&chosen, "id = ?", input.Plan).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return fail(c, fiber.StatusBadRequest, "Choose a plan")
+	}
+	if err != nil {
+		log.Error("Failed to load a plan", "plan", input.Plan, "error", err)
+		return fail(c, fiber.StatusServiceUnavailable, "Service unavailable, please try again later")
 	}
 
 	order, err := h.razorpay.CreateOrder(c.UserContext(), services.RazorpayOrderInput{
-		Amount:   chosen.Amount,
+		Amount:   chosen.MonthlyPrice,
 		Currency: currency,
 		Receipt:  fmt.Sprintf("team-%d-%d", member.TeamID, time.Now().Unix()),
 		Notes:    map[string]string{"team": member.Team.Slug, "plan": chosen.ID},
@@ -137,15 +162,6 @@ func (h *Handler) VerifyPayment(c *fiber.Ctx) error {
 		return fail(c, fiber.StatusBadRequest, "This payment could not be verified")
 	}
 	return c.JSON(fiber.Map{"verified": true})
-}
-
-func findPlan(id string) *plan {
-	for i := range plans {
-		if plans[i].ID == id {
-			return &plans[i]
-		}
-	}
-	return nil
 }
 
 func fail(c *fiber.Ctx, status int, message string) error {

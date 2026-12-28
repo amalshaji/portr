@@ -138,13 +138,28 @@ func waitFor(t *testing.T, what string, done func() bool) {
 	}
 }
 
-func TestSuspendingTeamStopsItsTunnels(t *testing.T) {
-	for name, hosted := range map[string]bool{"hosted": true, "self-hosted": false} {
+func TestTeamRulesStopTunnels(t *testing.T) {
+	suspended := map[string]any{"suspended_at": time.Now()}
+	unpaid := map[string]any{"given_plan": ""}
+	for name, tt := range map[string]struct {
+		hosted bool
+		change map[string]any
+		code   string
+	}{
+		"suspended":             {true, suspended, "team_suspended"},
+		"unpaid":                {true, unpaid, "no_plan"},
+		"self-hosted suspended": {false, suspended, ""},
+		"self-hosted unpaid":    {false, unpaid, ""},
+	} {
 		t.Run(name, func(t *testing.T) {
+			hosted := tt.hosted
 			db, cleanup := NewTestDB(t)
 			defer cleanup()
 			useOneConnection(t, db)
 			team, member := CreateTeamAndTeamUser(t, db, "Acme", CreateTestUser(t, db, "owner@example.com", false), adminmodels.RoleOwner)
+			if hosted {
+				givePlan(t, db, team, adminmodels.PlanSolo)
+			}
 			subdomain := "shop"
 			reserved := adminmodels.NewConnection(adminmodels.ConnectionTypeHTTP, &subdomain, member)
 			if err := db.Create(reserved).Error; err != nil {
@@ -170,14 +185,14 @@ func TestSuspendingTeamStopsItsTunnels(t *testing.T) {
 			if err := access.CloseRevoked(ctx, manager, tunnels); err != nil || !manager.HasHTTPBackend(subdomain) {
 				t.Fatalf("a team in good standing lost its tunnel, error %v", err)
 			}
-			if err := db.Model(team).Update("suspended_at", time.Now()).Error; err != nil {
+			if err := db.Model(team).Updates(tt.change).Error; err != nil {
 				t.Fatal(err)
 			}
 			if err := access.CloseRevoked(ctx, manager, tunnels); err != nil {
 				t.Fatal(err)
 			}
 			if got := manager.HasHTTPBackend(subdomain); got == hosted {
-				t.Fatalf("tunnel open after suspension = %v", got)
+				t.Fatalf("tunnel open after the change = %v", got)
 			}
 
 			server := NewTestServerWithConfig(t, db, func(cfg *serverconfig.AdminConfig) { cfg.Hosted = hosted })
@@ -186,7 +201,7 @@ func TestSuspendingTeamStopsItsTunnels(t *testing.T) {
 			response := DoRequest(t, server, request)
 			body, _ := io.ReadAll(response.Body)
 			_ = response.Body.Close()
-			if hosted && (response.StatusCode != http.StatusForbidden || !strings.Contains(string(body), "team_suspended")) {
+			if hosted && (response.StatusCode != http.StatusForbidden || !strings.Contains(string(body), tt.code)) {
 				t.Fatalf("request for a tunnel: %d %s", response.StatusCode, body)
 			}
 			if !hosted && response.StatusCode != http.StatusOK {
@@ -199,13 +214,13 @@ func TestSuspendingTeamStopsItsTunnels(t *testing.T) {
 			// The client keeps trying to come back with the same connection ID.
 			time.Sleep(1500 * time.Millisecond)
 			if manager.HasHTTPBackend(subdomain) {
-				t.Fatal("a suspended team reconnected")
+				t.Fatal("the team reconnected")
 			}
-			if err := db.Model(team).Update("suspended_at", nil).Error; err != nil {
+			if err := db.Model(team).Updates(map[string]any{"suspended_at": nil, "given_plan": adminmodels.PlanSolo}).Error; err != nil {
 				t.Fatal(err)
 			}
 			if _, err := tunnels.GetReservedConnectionById(ctx, reserved.ID); err != nil {
-				t.Fatalf("lifting the suspension did not help: %v", err)
+				t.Fatalf("undoing the change did not help: %v", err)
 			}
 		})
 	}

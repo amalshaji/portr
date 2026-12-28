@@ -26,6 +26,10 @@ type Team struct {
 	// SuspendedAt is set while the team may not run tunnels. It is only used on
 	// hosted servers.
 	SuspendedAt *time.Time `json:"-"`
+	// GivenPlan is a plan that staff gave a hosted team without a payment, or
+	// empty. It ends at GivenPlanUntil, if that is set.
+	GivenPlan      string     `gorm:"not null;default:''" json:"-"`
+	GivenPlanUntil *time.Time `json:"-"`
 }
 
 func (Team) TableName() string {
