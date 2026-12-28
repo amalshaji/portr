@@ -24,7 +24,7 @@ cp "$here/compose.yaml" "$work/"
 for name in server caddy backup; do cp "$here/$name.env.example" "$work/$name.env"; done
 DASHBOARD_VERSION=1.0.0 TUNNEL_VERSION=1.0.0 docker compose -f "$work/compose.yaml" --profile backup config >"$work/config"
 tunnel="$(sed -n '/^  tunnel:/,/^  [a-z]/p' "$work/config")"
-for limit in PORTR_MAX_TCP_CONNECTIONS_PER_TUNNEL PORTR_MAX_HTTP_REQUESTS_PER_TUNNEL; do
+for limit in PORTR_MAX_TCP_CONNECTIONS_PER_TUNNEL PORTR_MAX_HTTP_REQUESTS_PER_TUNNEL PORTR_MAX_CLIENTS_PER_TUNNEL; do
 	# The tunnel server enforces the limits. Missing or 0 means no limit.
 	grep -qE "^ +$limit: \"?[1-9]" <<<"$tunnel" || {
 		echo "set $limit in compose.yaml" >&2

@@ -5,7 +5,7 @@ on `portr.space`. To run Portr for yourself, follow the
 [server guide](https://portr.dev/docs/server) instead.
 
 It needs a Portr version that has `PORTR_HOSTED`, `PORTR_TUNNEL_DOMAIN` and
-`PORTR_MAX_HTTP_REQUESTS_PER_TUNNEL`.
+`PORTR_MAX_CLIENTS_PER_TUNNEL`.
 
 | Part | Where |
 |---|---|
@@ -158,8 +158,9 @@ restore the backup too.
 ## Limits for each tunnel
 
 `compose.yaml` limits how many connections a TCP tunnel and how many requests an
-HTTP tunnel can have at once. The numbers there are temporary. Before launch, run
-a load test on the real server and set the final ones.
+HTTP tunnel can have at once, and how many clients can serve one HTTP tunnel
+(`pool_size` in the client config). The numbers there are temporary. Before
+launch, run a load test on the real server and set the final ones.
 
 After changing the Caddyfile, run `docker compose restart caddy`.
 
