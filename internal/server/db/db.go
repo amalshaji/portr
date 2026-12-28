@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/amalshaji/portr/internal/server/admin/models"
 	"github.com/amalshaji/portr/internal/server/config"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/stdlib"
@@ -104,4 +105,20 @@ func (d *Db) Connect() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	if err := prepareModels(d.Conn); err != nil {
+		log.Fatal(err)
+	}
+}
+
+// prepareModels makes gorm learn every table before anything else uses it. It
+// does that on first use otherwise, which can crash the server when background
+// jobs and requests start at the same moment.
+func prepareModels(conn *gorm.DB) error {
+	for _, model := range append(models.All(), &Connection{}, &TeamUser{}) {
+		statement := &gorm.Statement{DB: conn}
+		if err := statement.Parse(model); err != nil {
+			return fmt.Errorf("failed to prepare %T: %w", model, err)
+		}
+	}
+	return nil
 }
