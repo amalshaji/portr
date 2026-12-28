@@ -47,6 +47,7 @@ type AdminConfig struct {
 	Domain                 string
 	TunnelDomain           string // may include a port
 	TunnelsUseHTTP         bool   // only for local development
+	Region                 string // where this server runs its tunnels, such as "in"
 	ReservedSubdomainLimit int
 	Debug                  bool
 	UseVite                bool
@@ -222,6 +223,7 @@ func new() *Config {
 			Domain:                 adminDomain,
 			TunnelDomain:           tunnelDomain,
 			TunnelsUseHTTP:         useLocalHost,
+			Region:                 strings.ToLower(strings.TrimSpace(os.Getenv("PORTR_REGION"))),
 			ReservedSubdomainLimit: reservedSubdomainLimit,
 			Debug:                  os.Getenv("PORTR_ADMIN_DEBUG") == "true",
 			UseVite:                os.Getenv("PORTR_ADMIN_USE_VITE") == "true",

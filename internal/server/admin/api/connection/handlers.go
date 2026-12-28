@@ -29,7 +29,7 @@ func NewHandler(db *gorm.DB, store *session.Store, config *serverConfig.AdminCon
 		db:          db,
 		store:       store,
 		config:      config,
-		connections: services.NewConnectionService(db),
+		connections: services.NewConnectionService(db, config.Region),
 	}
 }
 

@@ -731,3 +731,42 @@ func TestDashboardDoesNotAnswerOnTunnelDomain(t *testing.T) {
 		}
 	}
 }
+
+func TestCreateConnection_SavesRegion(t *testing.T) {
+	db, cleanup := NewTestDB(t)
+	defer cleanup()
+	_, member := CreateTeamAndTeamUser(t, db, "Acme", CreateTestUser(t, db, "dev@example.com", false), models.RoleAdmin)
+
+	create := func(region, connectionType string) models.Connection {
+		t.Helper()
+		srv := NewTestServerWithConfig(t, db, func(cfg *serverConfig.AdminConfig) { cfg.Region = region })
+		body := fmt.Sprintf(`{"secret_key":%q,"connection_type":%q,"subdomain":"shop"}`, member.SecretKey, connectionType)
+		req := httptest.NewRequest("POST", "/api/v1/connections/", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		resp := DoRequest(t, srv, req)
+		defer resp.Body.Close()
+		var created struct {
+			ConnectionID string `json:"connection_id"`
+		}
+		if err := json.NewDecoder(resp.Body).Decode(&created); err != nil || resp.StatusCode != http.StatusOK {
+			t.Fatalf("create connection: status %d, error %v", resp.StatusCode, err)
+		}
+		var stored models.Connection
+		if err := db.First(&stored, "id = ?", created.ConnectionID).Error; err != nil {
+			t.Fatalf("load connection: %v", err)
+		}
+		return stored
+	}
+
+	unset := create("", "http")
+	if unset.Region != "" {
+		t.Errorf("server without a region saved %q", unset.Region)
+	}
+	// The unused request is handed out again, now by a server with a region.
+	if again := create("in", "http"); again.ID != unset.ID || again.Region != "in" {
+		t.Errorf("reused request = %q in region %q", again.ID, again.Region)
+	}
+	if tcp := create("in", "tcp"); tcp.Region != "in" {
+		t.Errorf("tcp tunnel saved region %q", tcp.Region)
+	}
+}

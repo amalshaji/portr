@@ -11,11 +11,12 @@ import (
 const activeConnectionSubdomainIndex = "idx_connection_active_subdomain_unique"
 
 type ConnectionService struct {
-	db *gorm.DB
+	db     *gorm.DB
+	region string // saved with every new connection
 }
 
-func NewConnectionService(db *gorm.DB) *ConnectionService {
-	return &ConnectionService{db: db}
+func NewConnectionService(db *gorm.DB, region string) *ConnectionService {
+	return &ConnectionService{db: db, region: region}
 }
 
 func (s *ConnectionService) Create(ctx context.Context, teamUser *models.TeamUser, connectionType string, subdomain *string) (*models.Connection, error) {
@@ -24,6 +25,7 @@ func (s *ConnectionService) Create(ctx context.Context, teamUser *models.TeamUse
 	}
 
 	connection := models.NewConnection(connectionType, subdomain, teamUser)
+	connection.Region = s.region
 	if err := s.db.WithContext(ctx).Create(connection).Error; err != nil {
 		return nil, err
 	}
@@ -32,6 +34,7 @@ func (s *ConnectionService) Create(ctx context.Context, teamUser *models.TeamUse
 
 func (s *ConnectionService) createHTTP(ctx context.Context, teamUser *models.TeamUser, subdomain string) (*models.Connection, error) {
 	connection := models.NewConnection(models.ConnectionTypeHTTP, &subdomain, teamUser)
+	connection.Region = s.region
 	err := withSubdomainRetry(ctx, s.db, func(tx *gorm.DB) error {
 		var reservation models.SubdomainReservation
 		err := tx.WithContext(ctx).Where("LOWER(subdomain) = ?", subdomain).First(&reservation).Error
@@ -49,7 +52,10 @@ func (s *ConnectionService) createHTTP(ctx context.Context, teamUser *models.Tea
 		switch {
 		case err == nil && existing.Status == models.ConnectionStatusReserved && existing.CreatedByID == teamUser.ID:
 			connection = &existing
-			return nil
+			if existing.Region == s.region {
+				return nil
+			}
+			return tx.WithContext(ctx).Model(&existing).Update("region", s.region).Error
 		case err == nil:
 			return ErrSubdomainInUse
 		case !errors.Is(err, gorm.ErrRecordNotFound):
