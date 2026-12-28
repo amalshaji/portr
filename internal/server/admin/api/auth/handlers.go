@@ -82,8 +82,9 @@ func (h *Handler) GetAuthConfig(c *fiber.Ctx) error {
 	githubEnabled := h.githubService != nil && h.githubService.IsEnabled()
 
 	return c.JSON(fiber.Map{
-		"is_first_signup":     userCount == 0,
+		"is_first_signup":     userCount == 0 && !h.config.Hosted,
 		"github_auth_enabled": githubEnabled,
+		"hosted":              h.config.Hosted,
 	})
 }
 
@@ -123,7 +124,9 @@ func (h *Handler) Login(c *fiber.Ctx) error {
 			"email": "Service unavailable, please try again later",
 		})
 	}
-	if userCount == 0 && len(input.Password) < 8 {
+	// On a hosted server the first person to arrive is a customer, not staff.
+	isFirstSignup := userCount == 0 && !h.config.Hosted
+	if isFirstSignup && len(input.Password) < 8 {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
 			"password": "Password must be at least 8 characters",
 		})
@@ -132,7 +135,7 @@ func (h *Handler) Login(c *fiber.Ctx) error {
 	var user *models.User
 	var err error
 
-	if userCount == 0 {
+	if isFirstSignup {
 		// Create first user as superuser
 		user = &models.User{
 			Email:       input.Email,
@@ -193,25 +196,43 @@ func (h *Handler) Login(c *fiber.Ctx) error {
 	}
 	h.loginLimit.succeeded(network, input.Email)
 
-	// Create session
-	session := models.NewSession(user.ID)
-	if err := h.db.Create(session).Error; err != nil {
+	if err := h.startSession(c, user.ID); err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
 			"error": "Failed to create session",
 		})
 	}
 
-	middleware.SetSessionCookies(c, session.Token)
+	return c.JSON(fiber.Map{
+		"redirect_to": h.landingPath(user.ID),
+	})
+}
 
-	// Get first team for redirect
+func (h *Handler) startSession(c *fiber.Ctx, userID uint) error {
+	session := models.NewSession(userID)
+	if err := h.db.Create(session).Error; err != nil {
+		return err
+	}
+
+	middleware.SetSessionCookies(c, session.Token)
+	return nil
+}
+
+// landingPath is where a person goes after signing in: their first team, or
+// the page that creates one.
+func (h *Handler) landingPath(userID uint) string {
 	var team models.Team
 	h.db.Joins("JOIN team_users ON team_users.team_id = team.id").
-		Where("team_users.user_id = ?", user.ID).
+		Where("team_users.user_id = ?", userID).
 		First(&team)
 
-	return c.JSON(fiber.Map{
-		"redirect_to": "/" + team.Slug + "/overview",
-	})
+	switch {
+	case team.ID != 0:
+		return "/" + team.Slug + "/overview"
+	case h.config.Hosted:
+		return "/new-team"
+	default:
+		return "/"
+	}
 }
 
 func (h *Handler) Logout(c *fiber.Ctx) error {
@@ -310,7 +331,7 @@ func (h *Handler) GitHubCallback(c *fiber.Ctx) error {
 		return c.Redirect("/?code=user-fetch-failed", fiber.StatusFound)
 	}
 
-	loginResult, err := newGitHubLoginResolver(h.db).resolve(ctx, h.githubService, githubUser, token)
+	loginResult, err := newGitHubLoginResolver(h.db, h.config.Hosted).resolve(ctx, h.githubService, githubUser, token)
 	if err != nil {
 		var deniedErr githubLoginDeniedError
 		if errors.As(err, &deniedErr) {
@@ -326,13 +347,9 @@ func (h *Handler) GitHubCallback(c *fiber.Ctx) error {
 		return c.Redirect("/?code=database-error", fiber.StatusFound)
 	}
 
-	// Create session
-	session := models.NewSession(loginResult.User.ID)
-	if err := h.db.Create(session).Error; err != nil {
+	if err := h.startSession(c, loginResult.User.ID); err != nil {
 		return c.Redirect("/?code=session-creation-failed", fiber.StatusFound)
 	}
-
-	middleware.SetSessionCookies(c, session.Token)
 
 	// Get next URL or default redirect
 	nextURL := sess.Get("portr_next_url")
@@ -351,18 +368,7 @@ func (h *Handler) GitHubCallback(c *fiber.Ctx) error {
 		return c.Redirect("/"+loginResult.RedirectTeamSlug+"/overview", fiber.StatusFound)
 	}
 
-	// Get first team for redirect (same as regular login)
-	var team models.Team
-	h.db.Joins("JOIN team_users ON team_users.team_id = team.id").
-		Where("team_users.user_id = ?", loginResult.User.ID).
-		First(&team)
-
-	if team.ID != 0 {
-		return c.Redirect("/"+team.Slug+"/overview", fiber.StatusFound)
-	}
-
-	// Fallback redirect to root
-	return c.Redirect("/", fiber.StatusFound)
+	return c.Redirect(h.landingPath(loginResult.User.ID), fiber.StatusFound)
 }
 
 // generateRandomString generates a random string of the specified length

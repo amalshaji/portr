@@ -12,7 +12,7 @@ import (
 type Team struct {
 	Model
 	Timestamps
-	Name      string     `gorm:"uniqueIndex;not null" json:"name"`
+	Name      string     `gorm:"not null" json:"name"`
 	Slug      string     `gorm:"uniqueIndex;not null" json:"slug"`
 	Users     []User     `gorm:"many2many:team_users;" json:"users,omitempty"`
 	TeamUsers []TeamUser `json:"team_users,omitempty"`
@@ -27,12 +27,14 @@ func (Team) TableName() string {
 
 func (t *Team) BeforeCreate(tx *gorm.DB) error {
 	if t.Slug == "" {
-		t.Slug = makeSlug(t.Name)
+		t.Slug = MakeSlug(t.Name)
 	}
 	return nil
 }
 
-func makeSlug(s string) string {
+// MakeSlug turns a team name into the form used in web addresses. It is empty
+// when the name has no latin letters or digits.
+func MakeSlug(s string) string {
 	s = strings.ToLower(s)
 	s = strings.ReplaceAll(s, " ", "-")
 
@@ -64,10 +66,13 @@ func (TeamUser) TableName() string {
 
 const (
 	DefaultTeamSlug = "default-team"
+	RoleOwner       = "owner"
 	RoleAdmin       = "admin"
 	RoleMember      = "member"
 )
 
+// IsValidTeamRole reports whether a role can be given to an invited person.
+// Owner is not one of them: it comes with creating the team.
 func IsValidTeamRole(role string) bool {
 	return role == RoleAdmin || role == RoleMember
 }
@@ -87,10 +92,25 @@ func GenerateSecretKey() string {
 	return "portr_" + hex.EncodeToString(bytes)
 }
 
+func (tu *TeamUser) IsOwner() bool {
+	return tu.Role == RoleOwner
+}
+
+// IsAdmin reports whether the member can manage people and team settings.
+// Owners can do everything admins can.
 func (tu *TeamUser) IsAdmin() bool {
-	return tu.Role == RoleAdmin
+	return tu.Role == RoleAdmin || tu.IsOwner()
 }
 
 func (tu *TeamUser) CanManageTeam() bool {
 	return tu.IsAdmin() || tu.User.IsSuperuser
+}
+
+// CanManageMember reports whether tu may remove or change target. Only owners
+// can act on other owners.
+func (tu *TeamUser) CanManageMember(target *TeamUser) bool {
+	if target.IsOwner() && !tu.IsOwner() && !tu.User.IsSuperuser {
+		return false
+	}
+	return tu.CanManageTeam()
 }

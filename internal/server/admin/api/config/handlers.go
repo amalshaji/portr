@@ -186,6 +186,16 @@ func (h *Handler) GetStats(c *fiber.Ctx) error {
 	// Team members count
 	h.db.Model(&models.TeamUser{}).Where("team_id = ?", teamUser.TeamID).Count(&teamMembers)
 
+	teamStats := fiber.Map{
+		"active_connections": activeConnections,
+		"team_members":       teamMembers,
+	}
+
+	// On a hosted server the machine's load is not the team's business.
+	if h.config.Hosted && !teamUser.User.IsSuperuser {
+		return c.JSON(fiber.Map{"team_stats": teamStats})
+	}
+
 	// Get server start time from context (if available)
 	serverStartTime := c.Locals("server_start_time")
 	if serverStartTime == nil {
@@ -282,10 +292,7 @@ func (h *Handler) GetStats(c *fiber.Ctx) error {
 	}
 
 	return c.JSON(fiber.Map{
-		"team_stats": fiber.Map{
-			"active_connections": activeConnections,
-			"team_members":       teamMembers,
-		},
+		"team_stats":   teamStats,
 		"system_stats": systemStats,
 		"chart_data":   chartData,
 	})

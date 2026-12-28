@@ -57,12 +57,14 @@ func (e githubLoginDeniedError) Code() string {
 type githubLoginResolver struct {
 	db                *gorm.DB
 	autoSignupService *services.AutoSignupService
+	hosted            bool
 }
 
-func newGitHubLoginResolver(db *gorm.DB) *githubLoginResolver {
+func newGitHubLoginResolver(db *gorm.DB, hosted bool) *githubLoginResolver {
 	return &githubLoginResolver{
 		db:                db,
 		autoSignupService: services.NewAutoSignupService(db),
+		hosted:            hosted,
 	}
 }
 
@@ -109,7 +111,31 @@ func (r *githubLoginResolver) resolve(ctx context.Context, verifier githubEmailV
 	}
 
 	githubUser.Email = email
+	if r.hosted {
+		return r.createHostedUser(githubUser, token.AccessToken)
+	}
 	return r.autoSignupUser(githubUser, token.AccessToken)
+}
+
+// createHostedUser signs up anyone with a verified GitHub email. They start
+// without a team and create their own. The server-wide email domain rules do
+// not apply, since no single team can speak for the whole server.
+func (r *githubLoginResolver) createHostedUser(githubUser *services.GitHubUser, accessToken string) (*githubLoginResult, error) {
+	user := models.User{Email: githubUser.Email}
+	if err := r.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Create(&user).Error; err != nil {
+			return err
+		}
+		return tx.Create(&models.GithubUser{
+			GithubID:          githubUser.ID,
+			GithubAccessToken: accessToken,
+			GithubAvatarURL:   githubUser.AvatarURL,
+			UserID:            user.ID,
+		}).Error
+	}); err != nil {
+		return nil, err
+	}
+	return &githubLoginResult{User: user}, nil
 }
 
 func (r *githubLoginResolver) autoSignupUser(githubUser *services.GitHubUser, accessToken string) (*githubLoginResult, error) {

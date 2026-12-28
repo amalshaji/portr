@@ -88,7 +88,7 @@ func NewServer(cfg *serverConfig.AdminConfig, database *gorm.DB) *Server {
 		app:            app,
 		config:         cfg,
 		db:             db.New(database),
-		auth:           middleware.NewAuthMiddleware(database),
+		auth:           middleware.NewAuthMiddleware(database, cfg.Hosted),
 		scheduler:      scheduler.New(database),
 		store:          store,
 		startTime:      time.Now(),
@@ -106,7 +106,7 @@ func NewServer(cfg *serverConfig.AdminConfig, database *gorm.DB) *Server {
 }
 
 func (s *Server) setupRoutes() {
-	api := s.app.Group("/api", middleware.RequireSameOrigin(s.config.DomainAddress()))
+	api := s.app.Group("/api", middleware.RequireSameOrigin(s.config.DomainAddress(), s.config.Hosted))
 	v1 := api.Group("/v1")
 
 	v1.Get("/healthcheck", func(c *fiber.Ctx) error {
@@ -180,11 +180,16 @@ func (s *Server) setupUserRoutes(v1 fiber.Router) {
 }
 
 func (s *Server) setupTeamRoutes(v1 fiber.Router) {
-	teamHandler := team.NewHandler(s.db.DB, s.store)
+	teamHandler := team.NewHandler(s.db.DB, s.store, s.config)
 	teamGroup := v1.Group("/team")
 
 	teamGroup.Get("/", s.auth.RequireSuperuser, teamHandler.ListTeams)
-	teamGroup.Post("/", s.auth.RequireSuperuser, teamHandler.CreateTeam)
+	if s.config.Hosted {
+		// Every hosted account has a verified email, so signing in is enough.
+		teamGroup.Post("/", s.auth.RequireAuth, teamHandler.CreateTeam)
+	} else {
+		teamGroup.Post("/", s.auth.RequireSuperuser, teamHandler.CreateTeam)
+	}
 	teamGroup.Get("/users", s.auth.RequireTeamUser, teamHandler.GetTeamUsers)
 	teamGroup.Post("/add", s.auth.RequireAdmin, teamHandler.AddUser)
 	teamGroup.Delete("/users/:id", s.auth.RequireAdmin, teamHandler.RemoveUser)
@@ -228,7 +233,7 @@ func (s *Server) setupAutoSignupRoutes(v1 fiber.Router) {
 }
 
 func (s *Server) setupAdminRoutes(v1 fiber.Router) {
-	teamHandler := team.NewHandler(s.db.DB, s.store)
+	teamHandler := team.NewHandler(s.db.DB, s.store, s.config)
 	adminGroup := v1.Group("/admin", s.auth.RequireAPIAuth)
 
 	adminGroup.Post("/users", teamHandler.AddUserWithAPIKey)

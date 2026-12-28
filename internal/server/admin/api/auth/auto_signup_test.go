@@ -104,6 +104,34 @@ func TestGitHubCallbackAutoSignupCreatesUserAndTeamMembership(t *testing.T) {
 	}
 }
 
+func TestGitHubCallbackHostedSignupStartsWithoutTeam(t *testing.T) {
+	db, cleanup := newAuthTestDB(t)
+	defer cleanup()
+
+	// A domain rule must not pull strangers into a team on a hosted server.
+	team := &models.Team{Name: "Engineering"}
+	if err := db.Create(team).Error; err != nil {
+		t.Fatalf("failed to create team: %v", err)
+	}
+	createAutoSignupSettings(t, db, models.AutoSignupDomain{Domain: "example.com", TeamID: team.ID})
+
+	verifier := &fakeGitHubService{verifiedEmail: "Dev@example.com"}
+	result, err := newGitHubLoginResolver(db, true).resolve(context.Background(), verifier, &services.GitHubUser{ID: 7}, &oauth2.Token{AccessToken: "token"})
+	if err != nil {
+		t.Fatalf("resolve: %v", err)
+	}
+	if result.User.Email != "dev@example.com" || result.User.IsSuperuser || result.RedirectTeamSlug != "" {
+		t.Fatalf("unexpected result: %+v", result)
+	}
+
+	var memberships, links int64
+	db.Model(&models.TeamUser{}).Count(&memberships)
+	db.Model(&models.GithubUser{}).Where("user_id = ?", result.User.ID).Count(&links)
+	if memberships != 0 || links != 1 {
+		t.Fatalf("expected a linked account without a team, got %d memberships and %d links", memberships, links)
+	}
+}
+
 func TestGitHubCallbackLinksExistingUserCaseInsensitively(t *testing.T) {
 	db, cleanup := newAuthTestDB(t)
 	defer cleanup()

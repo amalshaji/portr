@@ -68,8 +68,10 @@ func CSRFToken(sessionToken string) string {
 }
 
 // RequireSameOrigin refuses changes that another site makes with a visitor's
-// browser. Command line clients send neither an Origin nor a session cookie.
-func RequireSameOrigin(dashboardAddress string) fiber.Handler {
+// browser. With exact, only the configured address counts as the dashboard,
+// for hosted servers. Command line clients send neither an Origin nor a session
+// cookie.
+func RequireSameOrigin(dashboardAddress string, exact bool) fiber.Handler {
 	return func(c *fiber.Ctx) error {
 		switch c.Method() {
 		case fiber.MethodGet, fiber.MethodHead, fiber.MethodOptions:
@@ -78,7 +80,7 @@ func RequireSameOrigin(dashboardAddress string) fiber.Handler {
 
 		origin := c.Get(fiber.HeaderOrigin)
 		session := c.Cookies(SessionCookie)
-		if (origin != "" || session != "") && !isDashboardOrigin(origin, dashboardAddress, c.Hostname()) {
+		if (origin != "" || session != "") && !isDashboardOrigin(origin, dashboardAddress, c.Hostname(), exact) {
 			return refuseRequest(c)
 		}
 		if session != "" && !hmac.Equal([]byte(c.Get(CSRFHeader)), []byte(CSRFToken(session))) {
@@ -88,11 +90,11 @@ func RequireSameOrigin(dashboardAddress string) fiber.Handler {
 	}
 }
 
-// isDashboardOrigin also accepts the host the page was opened on, for servers
+// isDashboardOrigin, unless exact, also accepts the host the page was opened on, for servers
 // that are reached at more addresses than the configured one.
-func isDashboardOrigin(origin, dashboardAddress, host string) bool {
-	if strings.EqualFold(origin, dashboardAddress) {
-		return true
+func isDashboardOrigin(origin, dashboardAddress, host string, exact bool) bool {
+	if exact || strings.EqualFold(origin, dashboardAddress) {
+		return strings.EqualFold(origin, dashboardAddress)
 	}
 	parsed, err := url.Parse(origin)
 	return err == nil && parsed.Host != "" && strings.EqualFold(parsed.Host, host)
