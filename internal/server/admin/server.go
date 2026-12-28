@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/amalshaji/portr/internal/server/admin/api/abuse"
 	"github.com/amalshaji/portr/internal/server/admin/api/auth"
 	"github.com/amalshaji/portr/internal/server/admin/api/autosignup"
 	"github.com/amalshaji/portr/internal/server/admin/api/billing"
@@ -152,6 +153,7 @@ func (s *Server) setupRoutes() {
 	if s.config.Hosted && s.config.EmailEnabled() {
 		s.setupInviteRoutes(v1)
 		s.setupTeamDomainRoutes(v1)
+		v1.Post("/abuse-reports", abuse.NewHandler(s.db.DB, s.config).Report)
 	}
 	s.setupConnectionRoutes(v1)
 	s.setupSubdomainRoutes(v1)
@@ -244,6 +246,8 @@ func (s *Server) setupTeamRoutes(v1 fiber.Router) {
 	if s.config.Hosted {
 		teamGroup.Delete("/", s.auth.RequireTeamUser, teamHandler.DeleteTeam)
 		teamGroup.Post("/restore", s.auth.RequireSuperuser, teamHandler.RestoreTeam)
+		teamGroup.Post("/suspend", s.auth.RequireSuperuser, teamHandler.SuspendTeam)
+		teamGroup.Post("/unsuspend", s.auth.RequireSuperuser, teamHandler.UnsuspendTeam)
 	}
 	teamGroup.Get("/users", s.auth.RequireTeamUser, teamHandler.GetTeamUsers)
 	teamGroup.Post("/add", s.auth.RequireAdmin, teamHandler.AddUser)
