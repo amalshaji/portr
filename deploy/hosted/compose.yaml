@@ -23,6 +23,7 @@ services:
       PORTR_HOSTED: "true"
       PORTR_DOMAIN: app.portr.dev
       PORTR_TUNNEL_DOMAIN: portr.space
+      PORTR_REGION: in
       PORTR_SERVER_URL: app.portr.dev
       PORTR_TRANSPORT: websocket
       PORTR_WS_URL: tunnel.portr.space
