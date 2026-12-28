@@ -215,6 +215,112 @@ func TestRules(t *testing.T) {
 	}
 }
 
+func TestSignInOnlyWorksForOwnPages(t *testing.T) {
+	g, db := newGate(t)
+	if err := db.Create(&models.Team{Name: "Acme", Slug: "acme", TunnelAccess: models.TunnelAccessTeam}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&models.TeamUser{TeamID: 1, UserID: 10, SecretKey: "a"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	key, err := g.signingKey(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	const host, own, evil = "shop.example.com", "https://shop.example.com", "https://evil.example.com"
+	signedIn := (&pass{userID: 10, teamID: 1, expires: time.Now().Add(time.Hour)}).sign(key, host)
+	for _, tt := range []struct {
+		name    string
+		method  string
+		headers []string
+		want    int
+	}{
+		{"typed address", "GET", []string{"Sec-Fetch-Site", "none", "Sec-Fetch-Mode", "navigate", "Sec-Fetch-Dest", "document"}, 200},
+		{"own script", "POST", []string{"Sec-Fetch-Site", "same-origin", "Sec-Fetch-Mode", "cors", "Origin", own}, 200},
+		{"own form without a referrer", "POST", []string{"Sec-Fetch-Site", "same-origin", "Sec-Fetch-Mode", "navigate", "Origin", "null"}, 200},
+		{"own frame", "GET", []string{"Sec-Fetch-Site", "same-origin", "Sec-Fetch-Mode", "navigate", "Sec-Fetch-Dest", "iframe"}, 200},
+		{"own WebSocket", "GET", []string{"Upgrade", "websocket", "Origin", own}, 200},
+		{"link on another tunnel", "GET", []string{"Sec-Fetch-Site", "same-site", "Sec-Fetch-Mode", "navigate", "Sec-Fetch-Dest", "document"}, 200},
+		{"command line", "POST", nil, 200},
+		{"old browser, own script", "POST", []string{"Origin", own}, 200},
+
+		{"another tunnel's script", "GET", []string{"Sec-Fetch-Site", "same-site", "Sec-Fetch-Mode", "cors", "Sec-Fetch-Dest", "empty", "Origin", evil}, 403},
+		{"another tunnel's image", "GET", []string{"Sec-Fetch-Site", "same-site", "Sec-Fetch-Mode", "no-cors", "Sec-Fetch-Dest", "image"}, 403},
+		{"another tunnel's frame", "GET", []string{"Sec-Fetch-Site", "same-site", "Sec-Fetch-Mode", "navigate", "Sec-Fetch-Dest", "iframe"}, 403},
+		{"another tunnel's form", "POST", []string{"Sec-Fetch-Site", "same-site", "Sec-Fetch-Mode", "navigate", "Sec-Fetch-Dest", "document", "Origin", evil}, 403},
+		{"another site's form", "POST", []string{"Sec-Fetch-Site", "cross-site", "Sec-Fetch-Mode", "navigate", "Sec-Fetch-Dest", "document", "Origin", "null"}, 403},
+		{"another tunnel's WebSocket", "GET", []string{"Upgrade", "websocket", "Origin", evil}, 403},
+		{"another tunnel's WebSocket, new browser", "GET", []string{"Upgrade", "websocket", "Origin", evil, "Sec-Fetch-Site", "same-site", "Sec-Fetch-Mode", "websocket"}, 403},
+		{"sandboxed WebSocket", "GET", []string{"Upgrade", "websocket", "Origin", "null"}, 403},
+		{"WebSocket of the same name without HTTPS", "GET", []string{"Upgrade", "websocket", "Origin", "http://shop.example.com"}, 403},
+		{"old browser, another tunnel's script", "POST", []string{"Origin", evil}, 403},
+	} {
+		r := httptest.NewRequest(tt.method, "http://"+host+"/", nil)
+		r.AddCookie(&http.Cookie{Name: passCookie, Value: signedIn})
+		for i := 0; i < len(tt.headers); i += 2 {
+			r.Header.Set(tt.headers[i], tt.headers[i+1])
+		}
+		w := httptest.NewRecorder()
+		admitted, done := g.Admit(w, r, "shop", 1)
+		got := w.Code
+		if admitted != nil {
+			got = http.StatusOK
+			done()
+		}
+		if got != tt.want {
+			t.Errorf("%s: %d, want %d", tt.name, got, tt.want)
+		}
+	}
+	if len(g.visits) != 0 {
+		t.Errorf("%d visits left", len(g.visits))
+	}
+	// A public tunnel stays open to every page.
+	if err := db.Model(&models.Team{}).Where("id = 1").Update("tunnel_access", models.TunnelAccessPublic).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := g.Load(context.Background(), 1); err != nil {
+		t.Fatal(err)
+	}
+	r := httptest.NewRequest("POST", "http://"+host+"/", nil)
+	r.Header.Set("Origin", evil)
+	r.AddCookie(&http.Cookie{Name: passCookie, Value: signedIn})
+	admitted, done := g.Admit(httptest.NewRecorder(), r, "shop", 1)
+	if admitted == nil {
+		t.Fatal("a public tunnel refused another page")
+	}
+	done()
+}
+
+func TestMadeUpSignInCodesAreLimited(t *testing.T) {
+	g, db := newGate(t)
+	g.config.Admin.ClientIPHeader = "X-Forwarded-For"
+	if err := db.Create(&models.Team{Name: "Acme", Slug: "acme", TunnelAccess: models.TunnelAccessTeam}).Error; err != nil {
+		t.Fatal(err)
+	}
+	try := func(visitor string) int {
+		r := httptest.NewRequest("GET", "http://shop.example.com"+CallbackPath+"?code="+newState(), nil)
+		r.RemoteAddr = "127.0.0.1:1234"
+		r.Header.Set("X-Forwarded-For", visitor)
+		r.AddCookie(&http.Cookie{Name: stateCookie, Value: newState()})
+		w := httptest.NewRecorder()
+		g.Admit(w, r, "shop", 1)
+		return w.Code
+	}
+	for _, visitor := range []string{"203.0.113.7", "192.168.1.5"} {
+		for range 30 {
+			if got := try(visitor); got != http.StatusBadRequest {
+				t.Fatalf("made-up code from %s: %d", visitor, got)
+			}
+		}
+		if got := try(visitor); got != http.StatusTooManyRequests {
+			t.Fatalf("after many tries from %s: %d", visitor, got)
+		}
+	}
+	if got := try("203.0.113.8"); got != http.StatusBadRequest {
+		t.Fatalf("someone else: %d", got)
+	}
+}
+
 func TestRefreshEndsVisits(t *testing.T) {
 	g, db := newGate(t)
 	if err := db.Create(&models.Team{Name: "Acme", Slug: "acme"}).Error; err != nil {

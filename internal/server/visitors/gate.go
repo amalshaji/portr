@@ -12,6 +12,7 @@ import (
 
 	"github.com/amalshaji/portr/internal/server/access"
 	"github.com/amalshaji/portr/internal/server/admin/models"
+	"github.com/amalshaji/portr/internal/server/admin/ratelimit"
 	"github.com/amalshaji/portr/internal/server/config"
 	"github.com/charmbracelet/log"
 	"gorm.io/gorm"
@@ -31,6 +32,8 @@ const (
 type Gate struct {
 	db     *gorm.DB
 	config *config.Config
+
+	codes *ratelimit.Limiter // tries to finish a sign-in, for each network
 
 	keyMu sync.Mutex
 	key   []byte
@@ -56,7 +59,7 @@ type visit struct {
 }
 
 func New(db *gorm.DB, cfg *config.Config) *Gate {
-	return &Gate{db: db, config: cfg, teams: make(map[uint]*teamRules), visits: make(map[*visit]struct{})}
+	return &Gate{db: db, config: cfg, codes: ratelimit.New(ratelimit.Rule{Burst: 30, Every: 2 * time.Second}), teams: make(map[uint]*teamRules), visits: make(map[*visit]struct{})}
 }
 
 func (t *teamRules) teamOnly(subdomain string) bool {
@@ -121,12 +124,49 @@ func (g *Gate) Admit(w http.ResponseWriter, r *http.Request, subdomain string, t
 		g.askToSignIn(w, r, state)
 		return nil, nil
 	}
+	if p != nil && !g.fromOwnPages(r) {
+		cancel()
+		g.leave(v)
+		refuse(w, http.StatusForbidden, "cross-origin", "This request came from another site", "Only pages of this tunnel can use the visitor's sign-in.")
+		return nil, nil
+	}
 	return r.WithContext(ctx), func() {
 		cancel()
-		g.mu.Lock()
-		delete(g.visits, v)
-		g.mu.Unlock()
+		g.leave(v)
 	}
+}
+
+func (g *Gate) leave(v *visit) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	delete(g.visits, v)
+}
+
+// fromOwnPages reports whether the visitor's own click or a page of this same
+// tunnel made the request. Browsers count all tunnels as one site, so they send
+// the cookie along when a page of any other tunnel asks.
+func (g *Gate) fromOwnPages(r *http.Request) bool {
+	upgrade := r.Header.Get("Upgrade") != ""
+	site := r.Header.Get("Sec-Fetch-Site")
+	if site != "" && !upgrade {
+		if site == "same-origin" || site == "none" {
+			return true
+		}
+		// A link from elsewhere may open a page, but not inside another one.
+		return r.Method == http.MethodGet && r.Header.Get("Sec-Fetch-Mode") == "navigate" && r.Header.Get("Sec-Fetch-Dest") == "document"
+	}
+	// Browsers do not send Sec-Fetch-Site with every WebSocket, and old ones
+	// never do. Tools outside a browser send neither header.
+	scheme := "https://"
+	if g.config.Admin.TunnelsUseHTTP {
+		scheme = "http://"
+	}
+	for _, origin := range r.Header["Origin"] {
+		if !strings.EqualFold(origin, scheme+r.Host) {
+			return false
+		}
+	}
+	return site == "" || site == "same-origin" || site == "none"
 }
 
 // rules returns what is in memory, and reads the rules of a team that is
