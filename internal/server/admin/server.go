@@ -89,7 +89,7 @@ func NewServer(cfg *serverConfig.AdminConfig, database *gorm.DB) *Server {
 		config:         cfg,
 		db:             db.New(database),
 		auth:           middleware.NewAuthMiddleware(database, cfg.Hosted),
-		scheduler:      scheduler.New(database),
+		scheduler:      scheduler.New(database, cfg.Hosted),
 		store:          store,
 		startTime:      time.Now(),
 		statsCollector: stats.NewStatsCollector(),

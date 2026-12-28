@@ -21,8 +21,15 @@ type Job struct {
 	Function func(*Scheduler) error
 }
 
-func New(db *gorm.DB) *Scheduler {
-	return &Scheduler{
+// Hosted servers delete records of closed tunnels after connectionHistory.
+// Self-hosted servers keep them.
+const (
+	connectionHistory    = 90 * 24 * time.Hour
+	connectionsPerDelete = 1000
+)
+
+func New(db *gorm.DB, hosted bool) *Scheduler {
+	s := &Scheduler{
 		db: db,
 		jobs: []Job{
 			{
@@ -37,6 +44,14 @@ func New(db *gorm.DB) *Scheduler {
 			},
 		},
 	}
+	if hosted {
+		s.jobs = append(s.jobs, Job{
+			Name:     "Clear old connections",
+			Interval: 6 * time.Hour,
+			Function: (*Scheduler).clearOldConnections,
+		})
+	}
+	return s
 }
 
 func (s *Scheduler) Start() {
@@ -106,5 +121,29 @@ func (s *Scheduler) clearUnclaimedConnections() error {
 		log.Info("Cleared unclaimed connections", "count", result.RowsAffected)
 	}
 
+	return nil
+}
+
+// clearOldConnections works in small steps, so that a large backlog does not
+// run into the statement timeout.
+func (s *Scheduler) clearOldConnections() error {
+	cutoff := time.Now().Add(-connectionHistory)
+	var deleted int64
+	for {
+		old := s.db.Model(&models.Connection{}).Select("id").
+			Where("status = ? AND closed_at < ?", models.ConnectionStatusClosed, cutoff).
+			Limit(connectionsPerDelete)
+		result := s.db.Where("id IN (?)", old).Delete(&models.Connection{})
+		if result.Error != nil {
+			return result.Error
+		}
+		deleted += result.RowsAffected
+		if result.RowsAffected < connectionsPerDelete {
+			break
+		}
+	}
+	if deleted > 0 {
+		log.Info("Cleared old connections", "count", deleted)
+	}
 	return nil
 }

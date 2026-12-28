@@ -1,13 +1,16 @@
 package config
 
 import (
+	"crypto/tls"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"strconv"
 	"strings"
 
 	"github.com/charmbracelet/log"
+	"github.com/jackc/pgx/v5/pgconn"
 	_ "github.com/joho/godotenv/autoload"
 )
 
@@ -30,10 +33,16 @@ func (p ProxyConfig) Address() string {
 	return p.Host + ":" + fmt.Sprint(p.Port)
 }
 
+// defaultMaxConnections fits a small managed database, which allows about 22. It
+// leaves room for migrations and for the old server during a deploy.
+const defaultMaxConnections = 15
+
 type DatabaseConfig struct {
 	Url         string
 	Driver      string
 	AutoMigrate bool
+	// MaxConnections only applies to PostgreSQL.
+	MaxConnections int
 }
 
 type TunnelTransport string
@@ -120,7 +129,37 @@ func (c *Config) validateHosted() error {
 	if !c.Admin.GithubEnabled() && !c.Admin.EmailEnabled() {
 		return errors.New("PORTR_HOSTED needs a way to sign in: set PORTR_SMTP_HOST and PORTR_EMAIL_FROM, or the GitHub client id and secret")
 	}
+	if !c.Database.isPrivate() {
+		return errors.New("PORTR_HOSTED needs an encrypted database connection: add sslmode=verify-full, or sslmode=require, to PORTR_DB_URL")
+	}
 	return nil
+}
+
+// isPrivate reports whether nobody between Portr and the database can read the
+// traffic: it is encrypted, or never leaves the machine.
+func (c DatabaseConfig) isPrivate() bool {
+	if c.Driver != "postgres" && c.Driver != "postgresql" {
+		return true
+	}
+	config, err := pgconn.ParseConfig(c.Url)
+	if err != nil {
+		return false
+	}
+	private := func(host string, tlsConfig *tls.Config) bool {
+		ip := net.ParseIP(host)
+		return tlsConfig != nil || host == "localhost" || strings.HasPrefix(host, "/") || (ip != nil && ip.IsLoopback())
+	}
+	if !private(config.Host, config.TLSConfig) {
+		return false
+	}
+	// Fallbacks are tried when the first attempt fails. With sslmode=prefer, the
+	// default, one of them is not encrypted.
+	for _, fallback := range config.Fallbacks {
+		if !private(fallback.Host, fallback.TLSConfig) {
+			return false
+		}
+	}
+	return true
 }
 
 func new() *Config {
@@ -208,6 +247,14 @@ func new() *Config {
 		log.Fatal("Invalid PORTR_RESERVED_SUBDOMAIN_LIMIT", "limit", reservedSubdomainLimitStr)
 	}
 
+	maxConnections := defaultMaxConnections
+	if value := os.Getenv("PORTR_DB_MAX_CONNECTIONS"); value != "" {
+		maxConnections, err = strconv.Atoi(value)
+		if err != nil || maxConnections < 1 {
+			log.Fatal("Invalid PORTR_DB_MAX_CONNECTIONS", "limit", value)
+		}
+	}
+
 	smtpPort := 587
 	if value := os.Getenv("PORTR_SMTP_PORT"); value != "" {
 		smtpPort, err = strconv.Atoi(value)
@@ -231,9 +278,10 @@ func new() *Config {
 		Debug:        os.Getenv("PORTR_TUNNEL_DEBUG") == "true",
 		Transport:    transport,
 		Database: DatabaseConfig{
-			Url:         dbUrl,
-			Driver:      dbDriver,
-			AutoMigrate: os.Getenv("PORTR_AUTO_MIGRATE") == "true",
+			Url:            dbUrl,
+			Driver:         dbDriver,
+			AutoMigrate:    os.Getenv("PORTR_AUTO_MIGRATE") == "true",
+			MaxConnections: maxConnections,
 		},
 		Admin: AdminConfig{
 			Port:                   adminPort,

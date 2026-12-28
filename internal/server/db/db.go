@@ -19,11 +19,6 @@ import (
 	"gorm.io/gorm"
 )
 
-// maxPostgresConns stays well below the PostgreSQL default of 100 connections,
-// so bursts wait for a free connection instead of failing. It leaves room for
-// separate admin and tunnel processes and overlapping deploys.
-const maxPostgresConns = 25
-
 // postgresStatementTimeout ends any query that runs, or waits for a lock, for
 // too long. Without it, a few stuck queries could hold every pooled connection
 // and leave all other callers waiting forever.
@@ -40,7 +35,7 @@ func New(config *config.DatabaseConfig) *Db {
 	}
 }
 
-func openPostgres(url string) (*sql.DB, error) {
+func openPostgres(url string, maxConnections int) (*sql.DB, error) {
 	config, err := pgx.ParseConfig(url)
 	if err != nil {
 		return nil, err
@@ -52,7 +47,8 @@ func openPostgres(url string) (*sql.DB, error) {
 		_, err := conn.Exec(ctx, fmt.Sprintf("SET statement_timeout = %d", postgresStatementTimeout.Milliseconds()))
 		return err
 	}))
-	conn.SetMaxOpenConns(maxPostgresConns)
+	// Bursts wait for a free connection instead of failing.
+	conn.SetMaxOpenConns(maxConnections)
 	return conn, nil
 }
 
@@ -97,7 +93,7 @@ func (d *Db) Connect() {
 		}
 	case "postgres", "postgresql":
 		var conn *sql.DB
-		conn, err = openPostgres(d.config.Url)
+		conn, err = openPostgres(d.config.Url, d.config.MaxConnections)
 		if err == nil {
 			d.Conn, err = gorm.Open(postgres.New(postgres.Config{Conn: conn}), &gorm.Config{})
 		}
