@@ -341,11 +341,11 @@ func (s *Server) setupBillingRoutes(v1 fiber.Router) {
 	messages := billing.NewMessageHandler(s.db.DB, s.config.Razorpay.WebhookSecret)
 	v1.Post("/razorpay/webhook", messages.Receive)
 
-	handler := billing.NewHandler(s.config)
+	handler := billing.NewHandler(s.db.DB, s.config)
 	group := v1.Group("/billing", s.auth.RequireTeamUser, handler.RequireOwner)
 
 	group.Get("/plans", handler.ListPlans)
-	group.Post("/create-order", handler.CreateOrder)
+	group.Post("/subscribe", handler.Subscribe)
 	group.Post("/verify-payment", handler.VerifyPayment)
 }
 
