@@ -39,7 +39,7 @@ func (r *Route) LocalScheme() string {
 	return localScheme(r.Scheme)
 }
 
-// matches reports whether path is the route's path or below it. Only whole
+// matches reports whether requestPath is the route's path or below it. Only whole
 // segments match, so /api does not match /apiary.
 func (r *Route) matches(requestPath string) bool {
 	rest, ok := strings.CutPrefix(requestPath, r.Path)
@@ -78,6 +78,8 @@ func (t *Tunnel) validateRoutes() error {
 			return fmt.Errorf("route path / is already served by the tunnel's port")
 		case strings.ContainsAny(route.Path, "?#%*"):
 			return fmt.Errorf("route path %q must be a plain path without ?, #, %% or *", route.Path)
+		case route.Path != path.Clean(route.Path):
+			return fmt.Errorf("route path %q would never match, use %q", route.Path, path.Clean(route.Path))
 		case seen[route.Path]:
 			return fmt.Errorf("duplicate route path %q", route.Path)
 		case route.Port < 1 || route.Port > 65535:
