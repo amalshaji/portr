@@ -2,7 +2,10 @@ package sshd
 
 import (
 	"context"
+	"errors"
+	"io"
 	"net"
+	"os"
 	"testing"
 	"time"
 
@@ -62,6 +65,44 @@ func TestReconcileClosesOnlyConnectionsWithoutForward(t *testing.T) {
 		if stored.Status != want {
 			t.Fatalf("%s: expected %q, got %q", id, want, stored.Status)
 		}
+	}
+}
+
+func TestLoginTimeoutEndsOnlyConnectionsThatNeverLogIn(t *testing.T) {
+	server, _, _ := newLeaseTestServer(t)
+	server.loginTimeout = 500 * time.Millisecond
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sshServer := server.Build()
+	go func() { _ = sshServer.Serve(listener) }()
+	defer sshServer.Close()
+
+	client, err := gossh.Dial("tcp", listener.Addr().String(), &gossh.ClientConfig{
+		User:            "connection:secret",
+		Auth:            []gossh.AuthMethod{gossh.Password("")},
+		HostKeyCallback: gossh.InsecureIgnoreHostKey(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+
+	silent, err := net.Dial("tcp", listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer silent.Close()
+	if _, err := silent.Write([]byte("SSH-2.0-silent\r\n")); err != nil {
+		t.Fatal(err)
+	}
+	_ = silent.SetReadDeadline(time.Now().Add(5 * time.Second))
+	if _, err := io.Copy(io.Discard, silent); errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Fatal("a connection that never logged in stayed open")
+	}
+	if _, _, err := client.SendRequest("keepalive@openssh.com", true, nil); err != nil {
+		t.Fatalf("the logged-in client was closed: %v", err)
 	}
 }
 

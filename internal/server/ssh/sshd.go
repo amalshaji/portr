@@ -31,6 +31,8 @@ type SshServer struct {
 	transitions *keylock.Locks // orders a connection's status writes
 	leaseMu     sync.Mutex
 	forwards    map[string]map[string]forwardLease // connection ID -> backend -> lease
+
+	loginTimeout time.Duration
 }
 
 type forwardLease struct {
@@ -40,11 +42,11 @@ type forwardLease struct {
 
 type reservedConnectionContextKey struct{}
 
-type rawConnContextKey struct{}
+type loginTimerContextKey struct{}
 
-// loginTimeout bounds how long a client may take to log in, so half-open
+// defaultLoginTimeout bounds how long a client may take to log in, so half-open
 // connections cannot pile up.
-const loginTimeout = 30 * time.Second
+const defaultLoginTimeout = 30 * time.Second
 
 func New(config *config.SshConfig, proxy *proxy.Proxy, service *service.Service) *SshServer {
 	return &SshServer{
@@ -53,6 +55,8 @@ func New(config *config.SshConfig, proxy *proxy.Proxy, service *service.Service)
 		service:     service,
 		transitions: keylock.New(),
 		forwards:    make(map[string]map[string]forwardLease),
+
+		loginTimeout: defaultLoginTimeout,
 	}
 }
 
@@ -288,16 +292,18 @@ func (s *SshServer) Build() *ssh.Server {
 		}),
 		RequestHandlers: requestHandlers,
 		ConnCallback: func(ctx ssh.Context, conn net.Conn) net.Conn {
-			_ = conn.SetDeadline(time.Now().Add(loginTimeout))
-			ctx.SetValue(rawConnContextKey{}, conn)
+			// A deadline on conn would not hold: the ssh library clears it on
+			// every read and write.
+			timer := time.AfterFunc(s.loginTimeout, func() { _ = conn.Close() })
+			ctx.SetValue(loginTimerContextKey{}, timer)
 			return conn
 		},
 		PasswordHandler: func(ctx ssh.Context, _ string) bool {
 			reservedConnection, err := s.authenticateConnection(ctx)
 			if err == nil {
 				ctx.SetValue(reservedConnectionContextKey{}, reservedConnection)
-				if conn, ok := ctx.Value(rawConnContextKey{}).(net.Conn); ok {
-					_ = conn.SetDeadline(time.Time{})
+				if timer, ok := ctx.Value(loginTimerContextKey{}).(*time.Timer); ok {
+					timer.Stop()
 				}
 			}
 			return err == nil

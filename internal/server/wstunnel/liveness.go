@@ -19,25 +19,26 @@ const (
 // alive, so a ping stuck behind a large transfer does not end the tunnel.
 type trafficConn struct {
 	net.Conn
+	// lastRead counts from opened, so a change of the system clock cannot make
+	// every client look silent at once.
+	opened   time.Time
 	lastRead atomic.Int64
 }
 
 func newTrafficConn(conn net.Conn) *trafficConn {
-	traffic := &trafficConn{Conn: conn}
-	traffic.lastRead.Store(time.Now().UnixNano())
-	return traffic
+	return &trafficConn{Conn: conn, opened: time.Now()}
 }
 
 func (c *trafficConn) Read(p []byte) (int, error) {
 	n, err := c.Conn.Read(p)
 	if n > 0 {
-		c.lastRead.Store(time.Now().UnixNano())
+		c.lastRead.Store(int64(time.Since(c.opened)))
 	}
 	return n, err
 }
 
 func (c *trafficConn) idle() time.Duration {
-	return time.Since(time.Unix(0, c.lastRead.Load()))
+	return time.Since(c.opened) - time.Duration(c.lastRead.Load())
 }
 
 // watchPeer pings a quiet client and calls onDead once nothing has arrived for
