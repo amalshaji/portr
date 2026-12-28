@@ -612,8 +612,9 @@ type ClientConfig struct {
 	Transport                       Transport
 	SecretKey                       string
 	ConnectionID                    string
-	PublicURL                       string // http tunnel address sent by the server
-	PublicHost                      string // tcp tunnel host sent by the server
+	PublicURL                       string   // http tunnel address sent by the server
+	PublicHost                      string   // tcp tunnel host sent by the server
+	CustomURLs                      []string // the team's own addresses for the same http tunnel
 	Tunnel                          Tunnel
 	UseLocalHost                    bool
 	Debug                           bool

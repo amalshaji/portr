@@ -53,6 +53,8 @@ type createConnectionResponse struct {
 	ConnectionID string `json:"connection_id"`
 	TunnelURL    string `json:"tunnel_url,omitempty"`
 	TunnelHost   string `json:"tunnel_host,omitempty"`
+	// CustomURLs are the team's own addresses for the same tunnel.
+	CustomURLs []string `json:"custom_urls,omitempty"`
 }
 
 type ConnectionResponse struct {
@@ -257,6 +259,10 @@ func (h *Handler) CreateConnection(c *fiber.Ctx) error {
 	response := createConnectionResponse{ConnectionID: connection.ID}
 	if connection.Subdomain != nil {
 		response.TunnelURL = h.config.HTTPTunnelURL(*connection.Subdomain)
+		// They are only shown to the person, so the tunnel opens without them.
+		if response.CustomURLs, err = services.CustomTunnelURLs(c.UserContext(), h.db, teamUser.TeamID, *connection.Subdomain); err != nil {
+			log.Error("Failed to find the custom domains of a tunnel", "error", err)
+		}
 	} else {
 		response.TunnelHost = h.config.TCPTunnelHost()
 	}

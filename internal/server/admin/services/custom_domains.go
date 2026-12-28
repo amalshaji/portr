@@ -61,6 +61,19 @@ func withoutPort(address string) string {
 	return host
 }
 
+// CustomTunnelURLs returns the team's own addresses that open a subdomain.
+func CustomTunnelURLs(ctx context.Context, db *gorm.DB, teamID uint, subdomain string) ([]string, error) {
+	var urls []string
+	err := db.WithContext(ctx).Model(&models.CustomDomain{}).
+		Joins("JOIN subdomain_reservation ON subdomain_reservation.id = custom_domain.reservation_id AND subdomain_reservation.team_id = custom_domain.team_id").
+		Where("custom_domain.team_id = ? AND custom_domain.verified_at IS NOT NULL AND LOWER(subdomain_reservation.subdomain) = LOWER(?)", teamID, subdomain).
+		Order("custom_domain.domain").Pluck("custom_domain.domain", &urls).Error
+	for i, domain := range urls {
+		urls[i] = "https://" + domain
+	}
+	return urls, err
+}
+
 // Target is where the team points its CNAME record. Nobody else gets the same
 // one, so the record shows that this team controls the domain.
 func (s *CustomDomainService) Target(domain *models.CustomDomain) string {

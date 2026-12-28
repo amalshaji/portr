@@ -216,9 +216,10 @@ func CreateNewConnectionWithContext(ctx context.Context, cfg config.ClientConfig
 		Code    string `json:"code"`
 	}
 	var response struct {
-		ConnectionId string `json:"connection_id"`
-		TunnelURL    string `json:"tunnel_url"`
-		TunnelHost   string `json:"tunnel_host"`
+		ConnectionId string   `json:"connection_id"`
+		TunnelURL    string   `json:"tunnel_url"`
+		TunnelHost   string   `json:"tunnel_host"`
+		CustomURLs   []string `json:"custom_urls"`
 	}
 
 	payload := map[string]any{
@@ -258,7 +259,7 @@ func CreateNewConnectionWithContext(ctx context.Context, cfg config.ClientConfig
 	// Servers released before the tunnel domain setting send no address; the
 	// client then uses its own tunnel_url, as it does for a local server.
 	if !cfg.UseLocalHost {
-		cfg.PublicURL, cfg.PublicHost = response.TunnelURL, response.TunnelHost
+		cfg.PublicURL, cfg.PublicHost, cfg.CustomURLs = response.TunnelURL, response.TunnelHost, response.CustomURLs
 	}
 	return cfg, nil
 }
@@ -273,7 +274,7 @@ func (s *Client) createNewConnection(ctx context.Context) (string, error) {
 		return "", err
 	}
 	s.mu.Lock()
-	s.config.PublicURL, s.config.PublicHost = created.PublicURL, created.PublicHost
+	s.config.PublicURL, s.config.PublicHost, s.config.CustomURLs = created.PublicURL, created.PublicHost, created.CustomURLs
 	s.mu.Unlock()
 	return created.ConnectionID, nil
 }
