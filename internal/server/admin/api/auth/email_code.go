@@ -22,19 +22,21 @@ type codeLimit struct {
 	sentNetwork        *ratelimit.Limiter
 	sentTotal          *ratelimit.Limiter
 	triedNetwork       *ratelimit.Limiter
-	// wrongAddress adds up wrong codes over every code sent to an address. It
-	// refills slowly, since asking for a new code gives five more tries.
-	wrongAddress *ratelimit.Limiter
+	// These add up wrong codes over every code sent to an address, since asking
+	// for a new code gives five more tries.
+	wrongAddressNetwork *ratelimit.Limiter
+	wrongAddress        *ratelimit.Limiter
 }
 
 func newCodeLimit() *codeLimit {
 	return &codeLimit{
-		sentAddressNetwork: ratelimit.New(ratelimit.Rule{Burst: 5, Every: 5 * time.Minute}),
-		sentAddress:        ratelimit.New(ratelimit.Rule{Burst: 15, Every: 10 * time.Minute}),
-		sentNetwork:        ratelimit.New(ratelimit.Rule{Burst: 30, Every: time.Minute}),
-		sentTotal:          ratelimit.New(ratelimit.Rule{Burst: 300, Every: 2 * time.Second}),
-		triedNetwork:       ratelimit.New(ratelimit.Rule{Burst: 50, Every: 20 * time.Second}),
-		wrongAddress:       ratelimit.New(ratelimit.Rule{Burst: 25, Every: 30 * time.Minute}),
+		sentAddressNetwork:  ratelimit.New(ratelimit.Rule{Burst: 5, Every: 5 * time.Minute}),
+		sentAddress:         ratelimit.New(ratelimit.Rule{Burst: 30, Every: 5 * time.Minute}),
+		sentNetwork:         ratelimit.New(ratelimit.Rule{Burst: 30, Every: time.Minute}),
+		sentTotal:           ratelimit.New(ratelimit.Rule{Burst: 300, Every: 2 * time.Second}),
+		triedNetwork:        ratelimit.New(ratelimit.Rule{Burst: 50, Every: 20 * time.Second}),
+		wrongAddressNetwork: ratelimit.New(ratelimit.Rule{Burst: 25, Every: 30 * time.Minute}),
+		wrongAddress:        ratelimit.New(ratelimit.Rule{Burst: 100, Every: 10 * time.Minute}),
 	}
 }
 
@@ -49,6 +51,19 @@ func (l *codeLimit) allowSend(network, email string) (time.Duration, bool) {
 		return wait, false
 	}
 	return l.sentTotal.Take("all")
+}
+
+func (l *codeLimit) allowTry(network, email string) (time.Duration, bool) {
+	if wait, ok := l.wrongAddressNetwork.Take(network + " " + email); !ok {
+		return wait, false
+	}
+	return l.wrongAddress.Take(email)
+}
+
+// returnTry is for tries that did not turn out to be wrong.
+func (l *codeLimit) returnTry(network, email string) {
+	l.wrongAddressNetwork.Return(network + " " + email)
+	l.wrongAddress.Return(email)
 }
 
 // SendCode emails a code to sign in or sign up with. The answer does not depend
@@ -126,12 +141,12 @@ func (h *Handler) VerifyCode(c *fiber.Ctx) error {
 	if err != nil {
 		return h.signInError(c, err)
 	}
-	if wait, ok := h.codeLimit.wrongAddress.Take(email); !ok {
+	if wait, ok := h.codeLimit.allowTry(network, email); !ok {
 		return tooManyCodes(c, wait)
 	}
 	user, err := h.codes.SignIn(c.UserContext(), attempt, code)
 	if !errors.Is(err, services.ErrLoginCodeWrong) && !errors.Is(err, services.ErrLoginCodeGone) {
-		h.codeLimit.wrongAddress.Return(email)
+		h.codeLimit.returnTry(network, email)
 	}
 	if err != nil {
 		return h.signInError(c, err)
