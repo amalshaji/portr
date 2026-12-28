@@ -12,6 +12,9 @@ type LoginCode struct {
 	CodeHash    string    `gorm:"not null"`
 	Tries       int       `gorm:"not null;default:0"`
 	ExpiresAt   time.Time `gorm:"index;not null"`
+	// UserID is set on a code that changes the address of a signed-in user to
+	// Email. Such a code cannot sign anyone in.
+	UserID *uint
 	// Account is connected to the user once the code is entered.
 	Account ProviderAccount `gorm:"embedded;embeddedPrefix:account_"`
 }

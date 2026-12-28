@@ -180,9 +180,18 @@ func (s *Server) setupAuthRoutes(v1 fiber.Router) {
 	authGroup.Post("/logout", s.auth.RequireAuth, authHandler.Logout)
 
 	authGroup.Get("/github", authHandler.GitHubLogin)
-	authGroup.Get("/github/callback", authHandler.GitHubCallback)
+	authGroup.Get("/github/callback", s.auth.OptionalAuth, authHandler.GitHubCallback)
 	authGroup.Get("/google", authHandler.GoogleLogin)
-	authGroup.Get("/google/callback", authHandler.GoogleCallback)
+	authGroup.Get("/google/callback", s.auth.OptionalAuth, authHandler.GoogleCallback)
+
+	account := v1.Group("/user/me", s.auth.RequireAuth)
+	account.Get("/identities", authHandler.ListIdentities)
+	account.Post("/identities/:provider/connect", authHandler.ConnectIdentity)
+	account.Delete("/identities/:provider", authHandler.DisconnectIdentity)
+	if s.config.Hosted && s.config.EmailEnabled() {
+		account.Post("/email", authHandler.SendEmailChange)
+		account.Post("/email/verify", authHandler.VerifyEmailChange)
+	}
 }
 
 func (s *Server) setupUserRoutes(v1 fiber.Router) {

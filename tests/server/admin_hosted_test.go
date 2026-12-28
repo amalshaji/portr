@@ -432,3 +432,28 @@ func TestPasswords_OnlyOnSelfHostedServers(t *testing.T) {
 		cleanup()
 	}
 }
+
+func TestAccountRoutes(t *testing.T) {
+	for _, hosted := range []bool{false, true} {
+		db, cleanup := NewTestDB(t)
+		srv := NewTestServer(t, db)
+		if hosted {
+			srv = newHostedServer(t, db)
+		}
+		session := CreateSessionForUser(t, db, CreateTestUser(t, db, "dev@example.com", false))
+
+		status, body, _ := callJSON(t, srv, "GET", "/api/v1/user/me/identities", "", session, "")
+		if status != http.StatusOK || body["can_disconnect"] == hosted {
+			t.Errorf("hosted = %v: identities answered %d %v", hosted, status, body)
+		}
+		if status, _, _ := callJSON(t, srv, "GET", "/api/v1/user/me/identities", "", nil, ""); status != http.StatusUnauthorized {
+			t.Errorf("hosted = %v: signed out got %d", hosted, status)
+		}
+		// Only hosted servers can check a new address.
+		status, _, _ = callJSON(t, srv, "POST", "/api/v1/user/me/email", `{"email":"new@example.com"}`, session, "")
+		if (status == http.StatusOK) != hosted {
+			t.Errorf("hosted = %v: changing the address answered %d", hosted, status)
+		}
+		cleanup()
+	}
+}

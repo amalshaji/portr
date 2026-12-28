@@ -21,14 +21,16 @@ import (
 	"gorm.io/gorm"
 )
 
+var codeInEmail = regexp.MustCompile(`(?m)^\d{6}$`)
+
 type fakeMailer struct {
 	to, body string
 	err      error
 	sent     chan string // addresses that got something other than a code
 }
 
-func (m *fakeMailer) Send(_ context.Context, to, subject, body string) error {
-	if subject != "Your Portr sign-in code" {
+func (m *fakeMailer) Send(_ context.Context, to, _, body string) error {
+	if !codeInEmail.MatchString(body) {
 		m.sent <- to
 		return nil
 	}
@@ -37,7 +39,7 @@ func (m *fakeMailer) Send(_ context.Context, to, subject, body string) error {
 }
 
 func (m *fakeMailer) code() string {
-	return regexp.MustCompile(`(?m)^\d{6}$`).FindString(m.body)
+	return codeInEmail.FindString(m.body)
 }
 
 type codeTest struct {
@@ -72,7 +74,12 @@ func (c *codeTest) browser(ip string) *browser {
 
 func (b *browser) post(path, body string) (int, map[string]any) {
 	b.t.Helper()
-	req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
+	return b.call(http.MethodPost, path, body)
+}
+
+func (b *browser) call(method, path, body string) (int, map[string]any) {
+	b.t.Helper()
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Test-IP", b.ip)
 	for name, value := range b.cookies {

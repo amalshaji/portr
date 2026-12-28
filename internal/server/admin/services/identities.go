@@ -1,10 +1,12 @@
 package services
 
 import (
+	"context"
 	"errors"
 
 	"github.com/amalshaji/portr/internal/server/admin/models"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 var (
@@ -12,7 +14,10 @@ var (
 	// different account of the same provider.
 	ErrOtherAccountConnected = errors.New("another account of this provider is connected")
 	// ErrAccountTaken means that the provider account belongs to another user.
-	ErrAccountTaken = errors.New("account is connected to another user")
+	ErrAccountTaken        = errors.New("account is connected to another user")
+	ErrAccountNotConnected = errors.New("account is not connected")
+	// ErrLastAccount means that the user could not sign in any more.
+	ErrLastAccount = errors.New("this is the only way to sign in")
 )
 
 // FindUserByAccount returns the user that a provider account is connected to,
@@ -58,4 +63,37 @@ func connectAccount(tx *gorm.DB, userID uint, account models.ProviderAccount) er
 		return ErrOtherAccountConnected
 	}
 	return tx.Create(models.NewUserIdentity(userID, account)).Error
+}
+
+// ConnectAccount lets a signed-in user sign in with a provider account too.
+func ConnectAccount(ctx context.Context, db *gorm.DB, userID uint, account models.ProviderAccount) error {
+	return db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		return connectAccount(tx, userID, account)
+	})
+}
+
+// DisconnectAccount removes a way to sign in, unless it is the last one. It
+// also ends the user's other sessions, since someone else may have used it.
+func DisconnectAccount(ctx context.Context, db *gorm.DB, userID uint, provider string, keepSessionID uint, passwordsWork bool) error {
+	return db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// The lock keeps two requests from removing the last two ways.
+		var user models.User
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Preload("Identities").First(&user, userID).Error; err != nil {
+			return err
+		}
+		connected := false
+		for _, identity := range user.Identities {
+			connected = connected || identity.Provider == provider
+		}
+		if !connected {
+			return ErrAccountNotConnected
+		}
+		if len(user.Identities) == 1 && !(passwordsWork && user.Password != nil) {
+			return ErrLastAccount
+		}
+		if err := tx.Where("user_id = ? AND provider = ?", userID, provider).Delete(&models.UserIdentity{}).Error; err != nil {
+			return err
+		}
+		return tx.Where("user_id = ? AND id <> ?", userID, keepSessionID).Delete(&models.Session{}).Error
+	})
 }

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"strconv"
 
 	"github.com/amalshaji/portr/internal/server/admin/middleware"
 	"github.com/amalshaji/portr/internal/server/admin/models"
@@ -32,6 +33,8 @@ type googleOAuthService interface {
 // belongs to this browser, verifier and nonce that it belongs to this trip.
 type oauthAttempt struct {
 	state, verifier, nonce, next string
+	// connectTo is a signed-in user who adds a way to sign in, or 0.
+	connectTo uint
 }
 
 func (h *Handler) GitHubLogin(c *fiber.Ctx) error {
@@ -40,9 +43,7 @@ func (h *Handler) GitHubLogin(c *fiber.Ctx) error {
 			"error": "GitHub authentication is not enabled",
 		})
 	}
-	return h.beginOAuth(c, models.ProviderGitHub, func(attempt oauthAttempt) string {
-		return h.githubService.GetAuthURL(attempt.state, attempt.verifier)
-	})
+	return h.beginLogin(c, models.ProviderGitHub)
 }
 
 func (h *Handler) GoogleLogin(c *fiber.Ctx) error {
@@ -51,32 +52,43 @@ func (h *Handler) GoogleLogin(c *fiber.Ctx) error {
 			"error": "Google sign-in is not enabled",
 		})
 	}
-	return h.beginOAuth(c, models.ProviderGoogle, func(attempt oauthAttempt) string {
-		return h.googleService.AuthURL(attempt.state, attempt.verifier, attempt.nonce)
-	})
+	return h.beginLogin(c, models.ProviderGoogle)
 }
 
-func (h *Handler) beginOAuth(c *fiber.Ctx, provider string, authURL func(oauthAttempt) string) error {
+func (h *Handler) beginLogin(c *fiber.Ctx, provider string) error {
+	address, err := h.beginOAuth(c, provider, c.Query("next"), 0)
+	if err != nil {
+		log.Error("Failed to start sign-in", "provider", provider, "error", err)
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
+			"error": "Failed to save session",
+		})
+	}
+	return c.Redirect(address, fiber.StatusFound)
+}
+
+// beginOAuth remembers the attempt in this browser and returns the provider's
+// address.
+func (h *Handler) beginOAuth(c *fiber.Ctx, provider, next string, connectTo uint) (string, error) {
 	attempt := oauthAttempt{state: rand.Text(), verifier: oauth2.GenerateVerifier(), nonce: rand.Text()}
-	attempt.next, _ = safeNextPath(c.Query("next"))
+	attempt.next, _ = safeNextPath(next)
 
 	sess, err := h.store.Get(c)
 	if err != nil {
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
-			"error": "Failed to get session",
-		})
+		return "", err
 	}
 	sess.Set("oauth_provider", provider)
 	sess.Set("oauth_state", attempt.state)
 	sess.Set("oauth_verifier", attempt.verifier)
 	sess.Set("oauth_nonce", attempt.nonce)
 	sess.Set("portr_next_url", attempt.next)
+	sess.Set("oauth_connect_to", strconv.FormatUint(uint64(connectTo), 10))
 	if err := sess.Save(); err != nil {
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
-			"error": "Failed to save session",
-		})
+		return "", err
 	}
-	return c.Redirect(authURL(attempt), fiber.StatusFound)
+	if provider == models.ProviderGoogle {
+		return h.googleService.AuthURL(attempt.state, attempt.verifier, attempt.nonce), nil
+	}
+	return h.githubService.GetAuthURL(attempt.state, attempt.verifier), nil
 }
 
 // endOAuth returns the attempt that a callback belongs to, or the reason to
@@ -93,6 +105,8 @@ func (h *Handler) endOAuth(c *fiber.Ctx, provider string) (oauthAttempt, string)
 	attempt := oauthAttempt{
 		state: value("oauth_state"), verifier: value("oauth_verifier"), nonce: value("oauth_nonce"), next: value("portr_next_url"),
 	}
+	connectTo, _ := strconv.ParseUint(value("oauth_connect_to"), 10, 0)
+	attempt.connectTo = uint(connectTo)
 	startedWith := value("oauth_provider")
 	// Whatever happens next, this attempt cannot be used again.
 	if err := sess.Destroy(); err != nil {
@@ -114,19 +128,27 @@ func (h *Handler) GitHubCallback(c *fiber.Ctx) error {
 	}
 	code := c.Query("code")
 	if code == "" {
-		return refuseLogin(c, "no-code")
+		return h.refuse(c, attempt, "no-code")
 	}
 
 	ctx := context.Background()
 	token, err := h.githubService.ExchangeCode(ctx, code, attempt.verifier)
 	if err != nil {
 		log.Error("Failed to exchange GitHub code", "error", err)
-		return refuseLogin(c, "token-exchange-failed")
+		return h.refuse(c, attempt, "token-exchange-failed")
 	}
 	githubUser, err := h.githubService.GetUser(ctx, token)
 	if err != nil {
 		log.Error("Failed to get GitHub user", "error", err)
-		return refuseLogin(c, "user-fetch-failed")
+		return h.refuse(c, attempt, "user-fetch-failed")
+	}
+
+	if attempt.connectTo != 0 {
+		account := githubAccount(githubUser)
+		// The address is only a record here, so signing in works without one.
+		email, _ := h.githubService.GetVerifiedEmail(ctx, token, githubUser.Email)
+		account.Email = models.NormalizeEmail(email)
+		return h.finishConnect(c, attempt, account)
 	}
 
 	result, err := newLoginResolver(h.db, h.config.Hosted).resolveGitHub(ctx, h.githubService, githubUser, token)
@@ -143,14 +165,18 @@ func (h *Handler) GoogleCallback(c *fiber.Ctx) error {
 	}
 	code := c.Query("code")
 	if code == "" {
-		return refuseLogin(c, "google-cancelled")
+		return h.refuse(c, attempt, "google-cancelled")
 	}
 
 	ctx := context.Background()
 	account, err := h.googleService.Account(ctx, code, attempt.verifier, attempt.nonce)
 	if err != nil {
 		log.Error("Failed to sign in with Google", "error", err)
-		return refuseLogin(c, "google-failed")
+		return h.refuse(c, attempt, "google-failed")
+	}
+
+	if attempt.connectTo != 0 {
+		return h.finishConnect(c, attempt, account)
 	}
 
 	result, err := newLoginResolver(h.db, h.config.Hosted).resolveGoogle(ctx, account)
@@ -194,6 +220,9 @@ func (h *Handler) finishOAuth(c *fiber.Ctx, attempt oauthAttempt, result *loginR
 	}
 	if result.Connected != "" {
 		h.sendConnectedNotice(result.User.Email, models.ProviderName(result.Connected))
+		if page := h.reviewPage(result.User.ID, attempt.next); page != "" {
+			return c.Redirect(page, fiber.StatusFound)
+		}
 	}
 
 	switch {
@@ -207,19 +236,33 @@ func (h *Handler) finishOAuth(c *fiber.Ctx, attempt oauthAttempt, result *loginR
 }
 
 // sendConnectedNotice tells the owner of an account about a new way to sign in.
-// They do not wait for it.
 func (h *Handler) sendConnectedNotice(email, provider string) {
-	body := fmt.Sprintf(`%s was just connected to your Portr account, because someone signed in with a
-%s account that has this email address.
+	h.sendNotice(email, provider+" is connected to your Portr account", fmt.Sprintf(`%s was just connected to your Portr account, so it can now be used to sign in.
 
-If this was you, there is nothing to do. If it was not, check who can sign in to
-your %s account.
-`, provider, provider, provider)
+If this was you, there is nothing to do. If it was not, sign in to Portr, open
+Your account and disconnect it.
+`, provider))
+}
+
+// sendNotice sends an email that nobody waits for.
+func (h *Handler) sendNotice(email, subject, body string) {
+	if h.mailer == nil {
+		return
+	}
 	go func() {
-		if err := h.mailer.Send(context.Background(), email, provider+" is connected to your Portr account", body); err != nil {
-			log.Error("Failed to send notice about a connected account", "error", err)
+		if err := h.mailer.Send(context.Background(), email, subject, body); err != nil {
+			log.Error("Failed to send account notice", "error", err)
 		}
 	}()
+}
+
+// refuse sends people back to where they started: the sign-in page, or the page
+// they were connecting an account on.
+func (h *Handler) refuse(c *fiber.Ctx, attempt oauthAttempt, reason string) error {
+	if attempt.connectTo != 0 {
+		return returnToAccount(c, attempt, "connect_error", reason)
+	}
+	return refuseLogin(c, reason)
 }
 
 func refuseLogin(c *fiber.Ctx, reason string) error {

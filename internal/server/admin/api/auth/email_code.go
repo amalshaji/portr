@@ -205,8 +205,12 @@ func (h *Handler) VerifyCode(c *fiber.Ctx) error {
 		log.Error("Failed to create session", "error", err)
 		return codeError(c, fiber.StatusServiceUnavailable, "unavailable", "Service unavailable, please try again later")
 	}
-	redirectTo, ok := safeNextPath(input.Next)
-	if !ok {
+	next, _ := safeNextPath(input.Next)
+	redirectTo := h.reviewPage(user.ID, next)
+	if redirectTo == "" {
+		redirectTo = next
+	}
+	if redirectTo == "" {
 		redirectTo = h.landingPath(user.ID)
 	}
 	return c.JSON(fiber.Map{"redirect_to": redirectTo})

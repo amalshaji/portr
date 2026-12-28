@@ -77,15 +77,18 @@ func newLoginResolver(db *gorm.DB, hosted bool) *loginResolver {
 }
 
 func (r *loginResolver) resolveGitHub(ctx context.Context, verifier githubEmailVerifier, githubUser *services.GitHubUser, token *oauth2.Token) (*loginResult, error) {
-	account := models.ProviderAccount{
-		Provider:  models.ProviderGitHub,
-		ID:        strconv.FormatInt(githubUser.ID, 10),
-		Name:      githubUser.Login,
-		AvatarURL: githubUser.AvatarURL,
-	}
-	return r.resolve(ctx, account, func() (string, error) {
+	return r.resolve(ctx, githubAccount(githubUser), func() (string, error) {
 		return verifier.GetVerifiedEmail(ctx, token, githubUser.Email)
 	})
+}
+
+func githubAccount(user *services.GitHubUser) models.ProviderAccount {
+	return models.ProviderAccount{
+		Provider:  models.ProviderGitHub,
+		ID:        strconv.FormatInt(user.ID, 10),
+		Name:      user.Login,
+		AvatarURL: user.AvatarURL,
+	}
 }
 
 func (r *loginResolver) resolveGoogle(ctx context.Context, account models.ProviderAccount) (*loginResult, error) {

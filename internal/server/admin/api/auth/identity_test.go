@@ -54,9 +54,16 @@ func newIdentityTest(t *testing.T, hosted bool) *identityTest {
 	app.Post("/code", handler.SendCode)
 	app.Post("/code/verify", handler.VerifyCode)
 	app.Get("/github", handler.GitHubLogin)
-	app.Get("/github/callback", handler.GitHubCallback)
+	guard := middleware.NewAuthMiddleware(db, hosted)
+	app.Get("/github/callback", guard.OptionalAuth, handler.GitHubCallback)
 	app.Get("/google", handler.GoogleLogin)
-	app.Get("/google/callback", handler.GoogleCallback)
+	app.Get("/google/callback", guard.OptionalAuth, handler.GoogleCallback)
+	account := app.Group("/me", guard.RequireAuth)
+	account.Get("/identities", handler.ListIdentities)
+	account.Post("/identities/:provider/connect", handler.ConnectIdentity)
+	account.Delete("/identities/:provider", handler.DisconnectIdentity)
+	account.Post("/email", handler.SendEmailChange)
+	account.Post("/email/verify", handler.VerifyEmailChange)
 	return &identityTest{codeTest: &codeTest{t: t, db: db, app: app, mailer: mailer}, github: github, google: google}
 }
 
@@ -301,7 +308,7 @@ func TestAccounts_GoogleConnectsTheMailboxesItRuns(t *testing.T) {
 	i := newIdentityTest(t, true)
 	user := i.addUser("dev@gmail.com", 7)
 	b := i.browser("192.0.2.1")
-	if page := i.signInWithGoogle(b, "g1", "dev@gmail.com", true); page != "/new-team" || b.signedInAs() != "dev@gmail.com" {
+	if page := i.signInWithGoogle(b, "g1", "dev@gmail.com", true); page != "/link-account?review=1" || b.signedInAs() != "dev@gmail.com" {
 		t.Fatalf("landed on %s as %q", page, b.signedInAs())
 	}
 	if ids := i.connectedIDs(user); len(ids) != 2 {
