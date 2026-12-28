@@ -128,6 +128,8 @@ func domainError(c *fiber.Ctx, err error) error {
 	case errors.As(err, &limited):
 		message := middleware.TooManyRequests(c, limited.Wait)
 		return c.JSON(fiber.Map{"code": "rate_limited", "message": message})
+	case errors.Is(err, services.ErrTeamNotFound):
+		return codeError(c, fiber.StatusNotFound, "team_missing", "This team no longer exists")
 	case errors.Is(err, services.ErrInvalidDomain):
 		return codeError(c, fiber.StatusBadRequest, "invalid_domain", "Enter an address such as dev.example.com")
 	case errors.Is(err, services.ErrBareDomain):
