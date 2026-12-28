@@ -86,6 +86,29 @@ func TestRoutesArePickedPerRequestOnOneStream(t *testing.T) {
 	}
 }
 
+func TestDotSegmentsCannotEscapeRoute(t *testing.T) {
+	api, apiOpened := startNamedBackend(t, "api")
+	for _, path := range []string{"/ws/../admin", "/ws/%2e%2e/admin", "/ws/..%2Fadmin"} {
+		web, _ := startNamedBackend(t, "web")
+		client := routedClient(t, clientcfg.Tunnel{Routes: []clientcfg.Route{routeTo(t, "/ws", api)}})
+		response := runRawRequest(t, client, web,
+			"GET "+path+" HTTP/1.1\r\nHost: test.example\r\nConnection: close\r\n\r\n")
+		if !strings.Contains(response, "[web "+path+" ") {
+			t.Errorf("%s: expected the default service to get the unchanged path, got %q", path, response)
+		}
+
+		received := make(chan string, 1)
+		upgrade := strings.Replace(websocketUpgradeRequest(""), "GET /ws ", "GET "+path+" ", 1)
+		response = runRawRequest(t, client, startWebSocketEchoServer(t, received), upgrade)
+		if !strings.HasPrefix(response, "HTTP/1.1 101") || len(received) != 1 {
+			t.Errorf("%s: expected the default service to get the upgrade, got %q", path, response)
+		}
+	}
+	if got := apiOpened.Load(); got != 0 {
+		t.Fatalf("expected no connection to the routed service, got %d", got)
+	}
+}
+
 func TestHostHeaderRewriteUsesRouteAddress(t *testing.T) {
 	web, _ := startNamedBackend(t, "web")
 	api, _ := startNamedBackend(t, "api")

@@ -134,7 +134,8 @@ portr http 3000 --route /api=8000 --route /auth=9000
 inherit either from the tunnel.
 
 - **Whole segments match.** `/api` matches `/api` and `/api/users`, but not
-  `/apiary`. Matching is case-sensitive.
+  `/apiary`. Matching is case-sensitive, and `..` is resolved first, so
+  `/api/../admin` counts as `/admin`.
 - **The longest match wins**, whatever order the routes are listed in.
 - **The path is forwarded unchanged.** The service on port 8000 receives
   `/api/users`, not `/users`.

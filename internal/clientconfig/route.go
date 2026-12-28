@@ -3,6 +3,7 @@ package clientconfig
 import (
 	"fmt"
 	"net"
+	"path"
 	"strconv"
 	"strings"
 
@@ -40,18 +41,20 @@ func (r *Route) LocalScheme() string {
 
 // matches reports whether path is the route's path or below it. Only whole
 // segments match, so /api does not match /apiary.
-func (r *Route) matches(path string) bool {
-	rest, ok := strings.CutPrefix(path, r.Path)
+func (r *Route) matches(requestPath string) bool {
+	rest, ok := strings.CutPrefix(requestPath, r.Path)
 	return ok && (rest == "" || rest[0] == '/')
 }
 
 // RouteFor returns the most specific route for a request path, or nil when the
-// tunnel's own port should serve it.
-func (t *Tunnel) RouteFor(path string) *Route {
+// tunnel's own port should serve it. Dot segments are resolved first, so
+// /api/../admin cannot reach /admin on the service behind /api.
+func (t *Tunnel) RouteFor(requestPath string) *Route {
+	requestPath = path.Clean(requestPath)
 	var best *Route
 	for i := range t.Routes {
 		route := &t.Routes[i]
-		if route.matches(path) && (best == nil || len(route.Path) > len(best.Path)) {
+		if route.matches(requestPath) && (best == nil || len(route.Path) > len(best.Path)) {
 			best = route
 		}
 	}
