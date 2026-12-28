@@ -143,10 +143,14 @@ plan allows business use.
    | `HEARTBEAT_EMAIL` in `monitor.env` | 1 day, 2 hours late | Portr can't send email |
    | `BACKUP_PING_URL` in `backup.env` | 6 hours, 1 hour late | No new backup |
 
-3. Start the test tunnel. In the dashboard, add a member to Portr's own team,
-   reserve `uptime` for it, and copy its key:
+3. Start the test tunnel. Customers can't use the name `uptime`, only Portr
+   staff can. Create a new account just for this tunnel, not your own, so you can
+   replace its key without affecting anything else. Add it to Portr's own team,
+   make it staff with the first command below, then sign in as it, reserve
+   `uptime` and copy its key:
 
    ```bash
+   docker compose exec server ./portrd make-superuser <the account's email>
    cp monitor.env.example monitor.env
    cp canary.example.yaml secrets/canary.yaml    # add the key
    sed -i 's/^COMPOSE_PROFILES=.*/COMPOSE_PROFILES=canary/' .env

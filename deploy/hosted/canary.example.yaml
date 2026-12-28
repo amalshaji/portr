@@ -1,4 +1,5 @@
-# Copy to secrets/canary.yaml. The key belongs to a member of Portr's own team.
+# Copy to secrets/canary.yaml. Use the key of the separate staff
+# account made for this tunnel, see the README.
 server_url: app.portr.dev
 tunnel_url: portr.space
 transport: websocket
