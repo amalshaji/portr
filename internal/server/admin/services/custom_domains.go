@@ -5,7 +5,6 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
-	"net"
 	"strings"
 	"time"
 
@@ -22,7 +21,7 @@ const (
 	// customDomainGrace is how long a domain keeps working without its record.
 	customDomainGrace = 24 * time.Hour
 	// customDomainTargets is the name under the tunnel domain that holds every
-	// target. It needs one wildcard address record.
+	// target. It needs one wildcard DNS record.
 	customDomainTargets = "domains"
 )
 
@@ -39,21 +38,18 @@ type CustomDomainService struct {
 	config       *serverConfig.AdminConfig
 	mailer       Mailer
 	tunnelDomain string
-	// lookupCNAME returns the name that a CNAME record points to.
+	// lookupCNAME returns where a CNAME record points, or nothing.
 	lookupCNAME func(ctx context.Context, name string) (string, error)
 	checks      *ratelimit.Limiter
 }
 
 func NewCustomDomainService(db *gorm.DB, cfg *serverConfig.AdminConfig) *CustomDomainService {
-	// Go's own resolver returns the first record, also when the target has no
-	// address or is a CNAME record itself. The system's one may not.
-	resolver := &net.Resolver{PreferGo: true}
 	return &CustomDomainService{
 		db:           db,
 		config:       cfg,
 		mailer:       NewMailer(cfg),
 		tunnelDomain: withoutPort(cfg.TunnelDomain),
-		lookupCNAME:  resolver.LookupCNAME,
+		lookupCNAME:  cnameLookup{servers: systemNameServers}.lookup,
 		checks:       ratelimit.New(ratelimit.Rule{Burst: 20, Every: 15 * time.Second}),
 	}
 }
@@ -220,12 +216,7 @@ func (s *CustomDomainService) Verify(ctx context.Context, teamID, id uint) (*mod
 func (s *CustomDomainService) pointsAtTarget(ctx context.Context, domain *models.CustomDomain) (bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, dnsTimeout)
 	defer cancel()
-	// The dot keeps the server's own search domains out of it.
-	name, err := s.lookupCNAME(ctx, domain.Domain+".")
-	var dnsErr *net.DNSError
-	if errors.As(err, &dnsErr) && dnsErr.IsNotFound {
-		return false, nil
-	}
+	name, err := s.lookupCNAME(ctx, domain.Domain)
 	if err != nil {
 		log.Warn("Could not look up a custom domain", "domain", domain.Domain, "error", err)
 		return false, ErrDNSUnavailable

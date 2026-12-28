@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net"
 	"strings"
 	"testing"
 	"time"
@@ -48,7 +47,7 @@ func newCustomDomainTest(t *testing.T, hosted bool) *customDomainTest {
 			return "", d.dnsErr
 		}
 		if d.records[name] == "" {
-			return "", &net.DNSError{Err: "no such host", Name: name, IsNotFound: true}
+			return "", nil
 		}
 		return d.records[name] + ".", nil
 	}
@@ -101,11 +100,11 @@ func TestCustomDomains_BelongToWhoeverControlsTheRecord(t *testing.T) {
 		t.Fatalf("%q points to %q, want %q", acme.Domain, d.Target(acme), want)
 	}
 	d.verify(0, acme, ErrCNAMEMissing)
-	d.records["dev.customer.com."] = "acme.portr.space"
+	d.records["dev.customer.com"] = "acme.portr.space"
 	d.verify(0, acme, ErrCNAMEMissing)
 
 	// The other team's request neither blocks nor takes the address.
-	d.records["dev.customer.com."] = strings.ToUpper(d.Target(acme))
+	d.records["dev.customer.com"] = strings.ToUpper(d.Target(acme))
 	d.verify(1, acme, ErrDomainNotFound)
 	d.verify(1, rival, ErrCNAMEMissing)
 	d.verify(0, acme, nil)
@@ -114,7 +113,7 @@ func TestCustomDomains_BelongToWhoeverControlsTheRecord(t *testing.T) {
 	d.expect(rival, models.CustomDomainWaiting)
 
 	// Moving the record moves the address.
-	d.records["dev.customer.com."] = d.Target(rival)
+	d.records["dev.customer.com"] = d.Target(rival)
 	d.verify(1, rival, nil)
 	d.expect(rival, models.CustomDomainActive)
 	d.expect(acme, models.CustomDomainWaiting)
@@ -133,7 +132,7 @@ func TestCustomDomains_BelongToWhoeverControlsTheRecord(t *testing.T) {
 func TestCustomDomains_Recheck(t *testing.T) {
 	d := newCustomDomainTest(t, true)
 	domain := d.add(0, "dev.customer.com")
-	d.records["dev.customer.com."] = d.Target(domain)
+	d.records["dev.customer.com"] = d.Target(domain)
 	d.verify(0, domain, nil)
 	recheck := func(status string, mails int) {
 		t.Helper()
@@ -155,7 +154,7 @@ func TestCustomDomains_Recheck(t *testing.T) {
 	recheck(models.CustomDomainActive, 0)
 	d.dnsErr = nil
 
-	delete(d.records, "dev.customer.com.")
+	delete(d.records, "dev.customer.com")
 	recheck(models.CustomDomainFailing, 1)
 	if d.mail.to[0] != "acme@example.com" {
 		t.Fatalf("warned %v", d.mail.to)
@@ -163,15 +162,15 @@ func TestCustomDomains_Recheck(t *testing.T) {
 	recheck(models.CustomDomainFailing, 1)
 	failFor(23 * time.Hour)
 	recheck(models.CustomDomainFailing, 1)
-	d.records["dev.customer.com."] = d.Target(domain)
+	d.records["dev.customer.com"] = d.Target(domain)
 	recheck(models.CustomDomainActive, 1)
 
-	delete(d.records, "dev.customer.com.")
+	delete(d.records, "dev.customer.com")
 	recheck(models.CustomDomainFailing, 2)
 	failFor(25 * time.Hour)
 	recheck(models.CustomDomainWaiting, 2)
 	// It does not come back by itself.
-	d.records["dev.customer.com."] = d.Target(domain)
+	d.records["dev.customer.com"] = d.Target(domain)
 	recheck(models.CustomDomainWaiting, 2)
 }
 
