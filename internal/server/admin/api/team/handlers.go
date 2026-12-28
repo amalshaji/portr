@@ -162,6 +162,52 @@ func (h *Handler) RenameTeam(c *fiber.Ctx) error {
 	return c.JSON(TeamResponse{ID: team.ID, Name: team.Name, Slug: team.Slug})
 }
 
+// DeleteTeam deletes the current team. The owner types its name to confirm.
+func (h *Handler) DeleteTeam(c *fiber.Ctx) error {
+	var input NewTeamInput
+	if err := c.BodyParser(&input); err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Invalid input"})
+	}
+	owner := middleware.GetCurrentTeamUser(c)
+	err := h.teams.Delete(c.UserContext(), owner, input.Name)
+	switch {
+	case err == nil:
+		log.Info("DeleteTeam: Deleted team", "team_id", owner.TeamID, "team_slug", owner.Team.Slug, "user_id", owner.UserID)
+		return c.JSON(fiber.Map{"status": "ok"})
+	case errors.Is(err, services.ErrOwnerRequired):
+		return c.Status(fiber.StatusForbidden).JSON(fiber.Map{"error": "Only the owner can delete the team"})
+	case errors.Is(err, services.ErrTeamNameMismatch):
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Type the team's name to delete it", "code": "name_mismatch"})
+	case errors.Is(err, services.ErrSubscriptionActive):
+		return c.Status(fiber.StatusConflict).JSON(fiber.Map{"error": "Cancel the team's subscription first", "code": "subscription_active"})
+	default:
+		log.Error("Failed to delete team", "team_id", owner.TeamID, "error", err)
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to delete team"})
+	}
+}
+
+type RestoreTeamInput struct {
+	Slug string `json:"slug"`
+}
+
+// RestoreTeam lets staff bring back a team that was deleted by mistake.
+func (h *Handler) RestoreTeam(c *fiber.Ctx) error {
+	var input RestoreTeamInput
+	if err := c.BodyParser(&input); err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Invalid input"})
+	}
+	team, err := h.teams.Restore(c.UserContext(), input.Slug)
+	if errors.Is(err, services.ErrTeamNotFound) {
+		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "No deleted team has this address"})
+	}
+	if err != nil {
+		log.Error("Failed to restore team", "team_slug", input.Slug, "error", err)
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to restore team"})
+	}
+	log.Info("RestoreTeam: Restored team", "team_id", team.ID, "team_slug", team.Slug, "user_id", middleware.GetCurrentUser(c).ID)
+	return c.JSON(TeamResponse{ID: team.ID, Name: team.Name, Slug: team.Slug})
+}
+
 func teamNameError(c *fiber.Ctx, err error, failure string) error {
 	switch {
 	case errors.Is(err, services.ErrTeamNameRequired):
