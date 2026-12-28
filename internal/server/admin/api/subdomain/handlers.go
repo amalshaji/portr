@@ -128,6 +128,8 @@ func (h *Handler) Delete(c *fiber.Ctx) error {
 
 func (h *Handler) handleServiceError(c *fiber.Ctx, err error) error {
 	switch {
+	case errors.Is(err, services.ErrSubdomainBlocked):
+		return apiError(c, fiber.StatusBadRequest, "subdomain_blocked", services.BlockedSubdomainMessage)
 	case errors.Is(err, services.ErrReservationExists):
 		return apiError(c, fiber.StatusConflict, "already_reserved", h.forHolder("You already reserved this subdomain", "Your team already reserved this subdomain"))
 	case errors.Is(err, services.ErrReservationLimit):

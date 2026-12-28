@@ -243,6 +243,11 @@ func tooManyTunnels(c *fiber.Ctx, wait time.Duration) error {
 
 func handleCreateConnectionError(c *fiber.Ctx, err error) error {
 	switch {
+	case errors.Is(err, services.ErrSubdomainBlocked):
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+			"code":    "subdomain_blocked",
+			"message": services.BlockedSubdomainMessage,
+		})
 	case errors.Is(err, services.ErrSubdomainReserved):
 		return c.Status(fiber.StatusConflict).JSON(fiber.Map{
 			"code":    "reserved_subdomain",

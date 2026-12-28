@@ -334,3 +334,52 @@ func TestSelfHostedReservations_AreReleasedWhenTheMemberLeaves(t *testing.T) {
 		t.Fatalf("expected the name to be free, got %d reservations, error %v", count, err)
 	}
 }
+
+func TestBlockedNames_OnlyOnHostedServers(t *testing.T) {
+	for _, hosted := range []bool{true, false} {
+		db, cleanup := NewTestDB(t)
+		srv := NewTestServer(t, db)
+		if hosted {
+			srv = newHostedServer(t, db)
+		}
+		user := CreateTestUser(t, db, "owner@example.com", false)
+		team, member := CreateTeamAndTeamUser(t, db, "Acme", user, models.RoleAdmin)
+		session := CreateSessionForUser(t, db, user)
+		reserve := func(name string) (int, map[string]any) {
+			status, body, _ := callJSON(t, srv, "POST", "/api/v1/reserved-subdomains/", fmt.Sprintf(`{"subdomain":%q}`, name), session, team.Slug)
+			return status, body
+		}
+		open := func(name string) (int, map[string]any) {
+			status, body, _ := callJSON(t, srv, "POST", "/api/v1/connections/", fmt.Sprintf(`{"secret_key":%q,"connection_type":"http","subdomain":%q}`, member.SecretKey, name), nil, "")
+			return status, body
+		}
+
+		for path, call := range map[string]func(string) (int, map[string]any){"reserve": reserve, "open": open} {
+			// Names are normalized before the check.
+			status, body := call(" PayPal-Login ")
+			if hosted && (status != http.StatusBadRequest || body["code"] != "subdomain_blocked" || body["message"] == "") {
+				t.Errorf("%s: expected a hosted server to block the name, got %d %v", path, status, body)
+			}
+			if !hosted && status >= 300 {
+				t.Errorf("%s: expected a self-hosted server to allow the name, got %d %v", path, status, body)
+			}
+			if status, body := call("acme-shop"); status >= 300 {
+				t.Errorf("%s: expected an ordinary name to work, got %d %v", path, status, body)
+			}
+		}
+
+		// The config that new users download has to work as it is.
+		_, body, _ := callJSON(t, srv, "POST", "/api/v1/config/download", fmt.Sprintf(`{"secret_key":%q}`, member.SecretKey), nil, "")
+		name := "portr"
+		if hosted {
+			name = "acme-dev"
+		}
+		if message, _ := body["message"].(string); !strings.Contains(message, "subdomain: "+name+"\n") {
+			t.Errorf("hosted = %v: expected the example to use %s: %s", hosted, name, message)
+		}
+		if status, body := open(name); status != http.StatusOK {
+			t.Errorf("hosted = %v: example name does not open: %d %v", hosted, status, body)
+		}
+		cleanup()
+	}
+}

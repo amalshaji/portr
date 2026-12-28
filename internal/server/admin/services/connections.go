@@ -32,6 +32,10 @@ func (s *ConnectionService) Create(ctx context.Context, teamUser *models.TeamUse
 }
 
 func (s *ConnectionService) createHTTP(ctx context.Context, teamUser *models.TeamUser, subdomain string) (*models.Connection, error) {
+	if s.hosted && IsBlockedSubdomain(subdomain) {
+		return nil, ErrSubdomainBlocked
+	}
+
 	connection := models.NewConnection(models.ConnectionTypeHTTP, &subdomain, teamUser)
 	err := withSubdomainRetry(ctx, s.db, func(tx *gorm.DB) error {
 		var reservation models.SubdomainReservation
