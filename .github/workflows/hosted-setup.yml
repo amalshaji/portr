@@ -15,6 +15,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: shellcheck deploy/hosted/test.sh deploy/hosted/host/setup.sh
+      - run: shellcheck deploy/hosted/test.sh deploy/hosted/host/setup.sh deploy/hosted/monitor.sh
       - run: shellcheck --shell=busybox deploy/hosted/backup/*.sh
       - run: deploy/hosted/test.sh

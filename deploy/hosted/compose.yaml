@@ -56,6 +56,18 @@ services:
     tmpfs: [/run/caddy]
     restart: unless-stopped
 
+  # A real tunnel at uptime.portr.space, so the monitoring service can check the
+  # whole path a visitor takes. Turned on by COMPOSE_PROFILES in .env.
+  canary:
+    <<: *hardening
+    image: amalshaji/portr-client:${PORTR_VERSION}
+    command: ["start"]
+    profiles: [canary]
+    volumes:
+      - ./secrets/canary.yaml:/root/.portr/config.yaml:ro
+    tmpfs: [/root/.portr, /tmp]
+    restart: unless-stopped
+
   # Started by host/portr-backup.timer, never by `docker compose up`.
   backup:
     <<: *hardening

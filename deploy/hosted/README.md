@@ -118,6 +118,59 @@ journalctl -u portr-backup.service -n 20
 
 Run the port check again after every change to the firewall or `compose.yaml`.
 
+## 7. Turn on monitoring
+
+The monitoring service runs at another company, so it still works when this
+server doesn't. These files need a service that offers website checks, heartbeats
+that accept `/fail`, and a status page on your own domain.
+[Better Stack](https://betterstack.com/uptime) has all three. Check that its free
+plan allows business use.
+
+1. Add website checks for:
+
+   | Address | Expect | Notices |
+   |---|---|---|
+   | `https://app.portr.dev/api/v1/readiness` | Status 200 | Dashboard or database down |
+   | `https://uptime.portr.space` | The text `portr tunnel ok` | Tunnels down, wrong DNS, or a bad certificate |
+
+2. Add heartbeats, and put their addresses in the files shown:
+
+   | Setting | Expected every | Alerts about |
+   |---|---|---|
+   | `HEARTBEAT_SERVER` in `monitor.env` | 5 minutes, 10 late | Disk, memory, a stopped service, or the whole server |
+   | `HEARTBEAT_DATABASE` in `monitor.env` | 5 minutes, 10 late | Portr can't use the database |
+   | `HEARTBEAT_CERTIFICATES` in `monitor.env` | 5 minutes, 10 late | A bad certificate, or one with under 10 days left |
+   | `HEARTBEAT_EMAIL` in `monitor.env` | 1 day, 2 hours late | Portr can't send email |
+   | `BACKUP_PING_URL` in `backup.env` | 6 hours, 1 hour late | No new backup |
+
+3. Start the test tunnel. In the dashboard, add a member to Portr's own team,
+   reserve `uptime` for it, and copy its key:
+
+   ```bash
+   cp monitor.env.example monitor.env
+   cp canary.example.yaml secrets/canary.yaml    # add the key
+   sed -i 's/^COMPOSE_PROFILES=.*/COMPOSE_PROFILES=canary/' .env
+   docker compose up -d
+   systemctl start portr-monitor.service portr-monitor-email.service
+   journalctl -u portr-monitor.service -n 20
+   ```
+
+4. In DigitalOcean, add alerts for the database's disk, memory and CPU at 80%.
+5. Create the status page with two parts, Dashboard and Tunnels, from the two
+   website checks. Point `status.portr.dev` at it.
+
+Payment alerts come with the payment code. Until then nothing watches payments.
+
+Before launch, check that a real failure reaches you. Each of these should send
+an alert within about 15 minutes:
+
+```bash
+docker compose stop caddy      # tunnels, dashboard and certificates
+docker compose start caddy
+docker compose stop canary     # tunnels only
+docker compose start canary
+```
+
 ## Update
 
 Set the new version in `.env`, then:

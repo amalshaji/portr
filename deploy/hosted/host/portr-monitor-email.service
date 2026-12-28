@@ -1,0 +1,9 @@
+[Unit]
+Description=Check Portr's email
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/portr/deploy/hosted/monitor.sh email
+TimeoutStartSec=5min
