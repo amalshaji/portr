@@ -102,6 +102,16 @@ set -a; . ./backup.env; set +a
 PGSSLROOTCERT=secrets/db-ca.crt psql -c 'select 1'
 ```
 
+### Payments
+
+Leave the Razorpay settings empty during the beta. They are required before
+public signup. Portr doesn't start with Razorpay keys but no webhook secret.
+
+In Razorpay's dashboard, add a webhook for
+`https://app.portr.dev/api/v1/razorpay/webhook` with all subscription events, and
+choose a long random secret for it. Test mode and live mode each have their own
+keys, webhook and webhook secret, so change all three settings together.
+
 ## 6. Start
 
 ```bash
