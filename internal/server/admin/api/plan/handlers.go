@@ -7,6 +7,7 @@ import (
 
 	"github.com/amalshaji/portr/internal/server/admin/middleware"
 	"github.com/amalshaji/portr/internal/server/admin/models"
+	"github.com/amalshaji/portr/internal/server/admin/services"
 	"github.com/amalshaji/portr/internal/server/teamrules"
 	"github.com/charmbracelet/log"
 	"github.com/gofiber/fiber/v2"
@@ -42,8 +43,7 @@ type givePlanInput struct {
 	Until *time.Time `json:"until"`
 }
 
-// Give sets the plan that staff give a team. A plan that the team pays for is
-// not touched, and the bigger of the two counts.
+// Give sets the plan that staff give a team.
 func (h *Handler) Give(c *fiber.Ctx) error {
 	teamID, err := c.ParamsInt("id")
 	if err != nil || teamID < 1 {
@@ -53,26 +53,16 @@ func (h *Handler) Give(c *fiber.Ctx) error {
 	if err := c.BodyParser(&input); err != nil {
 		return fail(c, fiber.StatusBadRequest, "Invalid input")
 	}
-	if input.Plan == "" {
-		input.Until = nil
-	} else if !models.IsPlan(input.Plan) {
+	err = services.GivePlan(c.UserContext(), h.db, uint(teamID), input.Plan, input.Until)
+	switch {
+	case errors.Is(err, services.ErrUnknownPlan):
 		return fail(c, fiber.StatusBadRequest, "Choose a plan")
-	}
-	if input.Until != nil {
-		if !input.Until.After(time.Now()) {
-			return fail(c, fiber.StatusBadRequest, "The end date must be in the future")
-		}
-		until := input.Until.UTC()
-		input.Until = &until
-	}
-
-	result := h.db.WithContext(c.UserContext()).Model(&models.Team{}).Where("id = ?", teamID).
-		Updates(map[string]any{"given_plan": input.Plan, "given_plan_until": input.Until})
-	if result.Error != nil {
-		return h.unavailable(c, result.Error)
-	}
-	if result.RowsAffected == 0 {
+	case errors.Is(err, services.ErrPlanEnded):
+		return fail(c, fiber.StatusBadRequest, "The end date must be in the future")
+	case errors.Is(err, services.ErrTeamNotFound):
 		return fail(c, fiber.StatusNotFound, "Team not found")
+	case err != nil:
+		return h.unavailable(c, err)
 	}
 	log.Info("Staff changed a team's given plan", "team_id", teamID, "plan", input.Plan, "until", input.Until, "user_id", middleware.GetCurrentUser(c).ID)
 	return h.respond(c, uint(teamID))
