@@ -31,17 +31,17 @@ func TestProvisionGitHubUserRechecksDisabledPolicyBeforeWriting(t *testing.T) {
 		t.Fatalf("failed to disable auto signup: %v", err)
 	}
 
-	_, err := NewAutoSignupService(db).ProvisionGitHubUser(GitHubAutoSignupInput{
-		Email:             "new-user@example.com",
-		GithubID:          12345,
-		GithubAccessToken: "github-token",
+	_, err := NewAutoSignupService(db).ProvisionGitHubUser(models.ProviderAccount{
+		Provider: models.ProviderGitHub,
+		ID:       "12345",
+		Email:    "new-user@example.com",
 	})
 	var deniedErr AutoSignupDeniedError
 	if !errors.As(err, &deniedErr) || deniedErr.Reason != AutoSignupDeniedDisabled {
 		t.Fatalf("expected disabled policy denial, got %v", err)
 	}
 
-	for _, model := range []any{&models.User{}, &models.GithubUser{}, &models.TeamUser{}} {
+	for _, model := range []any{&models.User{}, &models.UserIdentity{}, &models.TeamUser{}} {
 		var count int64
 		if err := db.Model(model).Count(&count).Error; err != nil {
 			t.Fatalf("failed to count %T rows: %v", model, err)
@@ -74,10 +74,10 @@ func TestProvisionGitHubUserReusesLegacyMixedCaseUser(t *testing.T) {
 		t.Fatalf("failed to create legacy user: %v", err)
 	}
 
-	result, err := NewAutoSignupService(db).ProvisionGitHubUser(GitHubAutoSignupInput{
-		Email:             "member@example.com",
-		GithubID:          54321,
-		GithubAccessToken: "github-token",
+	result, err := NewAutoSignupService(db).ProvisionGitHubUser(models.ProviderAccount{
+		Provider: models.ProviderGitHub,
+		ID:       "54321",
+		Email:    "member@example.com",
 	})
 	if err != nil {
 		t.Fatalf("failed to provision GitHub user: %v", err)
@@ -104,7 +104,7 @@ func newAutoSignupServiceTestDB(t *testing.T) *gorm.DB {
 	}
 	if err := db.AutoMigrate(
 		&models.User{},
-		&models.GithubUser{},
+		&models.UserIdentity{},
 		&models.Team{},
 		&models.TeamUser{},
 		&models.AutoSignupSettings{},

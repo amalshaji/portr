@@ -164,6 +164,7 @@ func (s *Server) setupAuthRoutes(v1 fiber.Router) {
 	if s.config.Hosted {
 		authGroup.Post("/login", middleware.NoPasswords)
 		if s.config.EmailEnabled() {
+			authGroup.Get("/code", authHandler.GetCode)
 			authGroup.Post("/code", authHandler.SendCode)
 			authGroup.Post("/code/verify", authHandler.VerifyCode)
 		}

@@ -29,7 +29,7 @@ var (
 // team's address off as part of Portr.
 var reservedTeamSlugs = []string{
 	"about", "abuse", "account", "admin", "api", "app", "assets", "auth",
-	"billing", "blog", "dashboard", "docs", "help", "invite", "legal", "login",
+	"billing", "blog", "dashboard", "docs", "help", "invite", "legal", "link-account", "login",
 	"logout", "new-team", "official", "portr", "pricing", "privacy", "security",
 	"settings", "signup", "staff", "static", "status", "support", "terms", "www",
 }

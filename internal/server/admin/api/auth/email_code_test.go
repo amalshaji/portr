@@ -235,7 +235,7 @@ func TestEmailCode_OnlyWorksInTheBrowserThatAsked(t *testing.T) {
 
 func TestEmailCode_ParallelRequestsUseItOnce(t *testing.T) {
 	c := newCodeTest(t)
-	attempt, code, err := services.NewLoginCodeService(c.db).Create(context.Background(), "dev@example.com", "")
+	attempt, code, err := services.NewLoginCodeService(c.db).Create(context.Background(), "dev@example.com", "", models.ProviderAccount{})
 	if err != nil {
 		t.Fatal(err)
 	}

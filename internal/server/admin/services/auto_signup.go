@@ -22,13 +22,6 @@ type AutoSignupSettings struct {
 	Domains  []models.AutoSignupDomain
 }
 
-type GitHubAutoSignupInput struct {
-	Email             string
-	GithubID          int64
-	GithubAccessToken string
-	GithubAvatarURL   string
-}
-
 type GitHubAutoSignupResult struct {
 	User models.User
 	Team models.Team
@@ -113,8 +106,8 @@ func (s *AutoSignupService) UpdateSettings(enabled bool, input []AutoSignupDomai
 	return s.GetSettings()
 }
 
-func (s *AutoSignupService) ProvisionGitHubUser(input GitHubAutoSignupInput) (*GitHubAutoSignupResult, error) {
-	input.Email = models.NormalizeEmail(input.Email)
+func (s *AutoSignupService) ProvisionGitHubUser(account models.ProviderAccount) (*GitHubAutoSignupResult, error) {
+	account.Email = models.NormalizeEmail(account.Email)
 	var result GitHubAutoSignupResult
 
 	err := s.db.Transaction(func(tx *gorm.DB) error {
@@ -124,9 +117,9 @@ func (s *AutoSignupService) ProvisionGitHubUser(input GitHubAutoSignupInput) (*G
 		}
 
 		var existingUser models.User
-		err = tx.Where("LOWER(email) = ?", input.Email).First(&existingUser).Error
+		err = tx.Where("LOWER(email) = ?", account.Email).First(&existingUser).Error
 		if err == nil {
-			if err := createGitHubUser(tx, input, existingUser.ID); err != nil {
+			if err := connectAccount(tx, existingUser.ID, account); err != nil {
 				return err
 			}
 			result.User = existingUser
@@ -136,17 +129,17 @@ func (s *AutoSignupService) ProvisionGitHubUser(input GitHubAutoSignupInput) (*G
 			return err
 		}
 
-		team, err := autoSignupTeamForEmail(tx, settings, input.Email)
+		team, err := autoSignupTeamForEmail(tx, settings, account.Email)
 		if err != nil {
 			return err
 		}
 
-		user := models.User{Email: input.Email}
+		user := models.User{Email: account.Email}
 		if err := tx.Create(&user).Error; err != nil {
 			return err
 		}
 
-		if err := createGitHubUser(tx, input, user.ID); err != nil {
+		if err := connectAccount(tx, user.ID, account); err != nil {
 			return err
 		}
 
@@ -167,15 +160,6 @@ func (s *AutoSignupService) ProvisionGitHubUser(input GitHubAutoSignupInput) (*G
 	}
 
 	return &result, nil
-}
-
-func createGitHubUser(tx *gorm.DB, input GitHubAutoSignupInput, userID uint) error {
-	return tx.Create(&models.GithubUser{
-		GithubID:          input.GithubID,
-		GithubAccessToken: input.GithubAccessToken,
-		GithubAvatarURL:   input.GithubAvatarURL,
-		UserID:            userID,
-	}).Error
 }
 
 func autoSignupTeamForEmail(tx *gorm.DB, settings *models.AutoSignupSettings, email string) (*models.Team, error) {

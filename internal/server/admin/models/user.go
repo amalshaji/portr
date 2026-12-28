@@ -14,32 +14,30 @@ import (
 type User struct {
 	Model
 	Timestamps
-	Email       string      `gorm:"uniqueIndex;not null" json:"email"`
-	FirstName   *string     `json:"first_name"`
-	LastName    *string     `json:"last_name"`
-	Password    *string     `json:"-"`
-	IsSuperuser bool        `gorm:"default:false" json:"is_superuser"`
-	GithubUser  *GithubUser `json:"github_user,omitempty"`
-	Teams       []Team      `gorm:"many2many:team_users;" json:"teams,omitempty"`
-	TeamUsers   []TeamUser  `json:"-"`
-	Sessions    []Session   `json:"-"`
+	Email       string         `gorm:"uniqueIndex;not null" json:"email"`
+	FirstName   *string        `json:"first_name"`
+	LastName    *string        `json:"last_name"`
+	Password    *string        `json:"-"`
+	IsSuperuser bool           `gorm:"default:false" json:"is_superuser"`
+	Identities  []UserIdentity `json:"-"`
+	Teams       []Team         `gorm:"many2many:team_users;" json:"teams,omitempty"`
+	TeamUsers   []TeamUser     `json:"-"`
+	Sessions    []Session      `json:"-"`
 }
 
 func (User) TableName() string {
 	return "user"
 }
 
-type GithubUser struct {
-	Model
-	GithubID          int64  `gorm:"uniqueIndex;not null" json:"github_id"`
-	GithubAccessToken string `json:"-"`
-	GithubAvatarURL   string `json:"github_avatar_url"`
-	UserID            uint   `gorm:"uniqueIndex;not null" json:"user_id"`
-	User              User   `json:"-"`
-}
-
-func (GithubUser) TableName() string {
-	return "githubuser"
+// GitHub returns the connected GitHub account, or nil. It needs the identities
+// to be loaded.
+func (u *User) GitHub() *UserIdentity {
+	for i := range u.Identities {
+		if u.Identities[i].Provider == ProviderGitHub {
+			return &u.Identities[i]
+		}
+	}
+	return nil
 }
 
 func NormalizeEmail(email string) string {

@@ -4,7 +4,7 @@ import "time"
 
 // LoginCode is an emailed code that someone can sign in with once. The browser
 // that asked for it holds the secret behind AttemptHash, so a code cannot be
-// tried from anywhere else.
+// tried from anywhere else. CodeHash is empty until a code is sent.
 type LoginCode struct {
 	Model
 	AttemptHash string    `gorm:"uniqueIndex;not null"`
@@ -12,6 +12,8 @@ type LoginCode struct {
 	CodeHash    string    `gorm:"not null"`
 	Tries       int       `gorm:"not null;default:0"`
 	ExpiresAt   time.Time `gorm:"index;not null"`
+	// Account is connected to the user once the code is entered.
+	Account ProviderAccount `gorm:"embedded;embeddedPrefix:account_"`
 }
 
 func (LoginCode) TableName() string {

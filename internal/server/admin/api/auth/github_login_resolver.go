@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"errors"
+	"strconv"
 
 	"github.com/amalshaji/portr/internal/server/admin/models"
 	"github.com/amalshaji/portr/internal/server/admin/services"
@@ -14,12 +15,16 @@ import (
 type githubLoginResult struct {
 	User             models.User
 	RedirectTeamSlug string
+	// Connect is set instead of User when an emailed code has to show first
+	// whose account this is.
+	Connect *models.ProviderAccount
 }
 
 type githubLoginDeniedReason string
 
 const (
 	githubLoginDeniedPrivateEmail        githubLoginDeniedReason = "private-email"
+	githubLoginDeniedOtherAccount        githubLoginDeniedReason = "other-account-connected"
 	githubLoginDeniedAutoSignupDisabled  githubLoginDeniedReason = "auto-signup-disabled"
 	githubLoginDeniedAutoSignupDomain    githubLoginDeniedReason = "auto-signup-domain-denied"
 	githubLoginDeniedAutoSignupTeam      githubLoginDeniedReason = "auto-signup-team-missing"
@@ -69,14 +74,19 @@ func newGitHubLoginResolver(db *gorm.DB, hosted bool) *githubLoginResolver {
 }
 
 func (r *githubLoginResolver) resolve(ctx context.Context, verifier githubEmailVerifier, githubUser *services.GitHubUser, token *oauth2.Token) (*githubLoginResult, error) {
-	var user models.User
-	var githubUserRecord models.GithubUser
-
-	err := r.db.Preload("User").Where("github_id = ?", githubUser.ID).First(&githubUserRecord).Error
-	if err == nil {
-		return &githubLoginResult{User: githubUserRecord.User}, nil
+	db := r.db.WithContext(ctx)
+	account := models.ProviderAccount{
+		Provider:  models.ProviderGitHub,
+		ID:        strconv.FormatInt(githubUser.ID, 10),
+		Name:      githubUser.Login,
+		AvatarURL: githubUser.AvatarURL,
 	}
-	if err != gorm.ErrRecordNotFound {
+
+	user, err := services.FindUserByAccount(db, account)
+	if err == nil {
+		return &githubLoginResult{User: *user}, nil
+	}
+	if !errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, err
 	}
 
@@ -84,78 +94,89 @@ func (r *githubLoginResolver) resolve(ctx context.Context, verifier githubEmailV
 	if err != nil {
 		return nil, githubEmailVerificationError{err: err}
 	}
-	if verifiedEmail == "" {
+	account.Email = models.NormalizeEmail(verifiedEmail)
+	if r.hosted {
+		return r.resolveHosted(db, account)
+	}
+
+	if account.Email == "" {
 		log.Warn("GitHub user attempted login with an unverified email", "email", githubUser.Email)
 		return nil, githubLoginDeniedError{reason: githubLoginDeniedPrivateEmail}
 	}
-	email := models.NormalizeEmail(verifiedEmail)
-	err = r.db.Where("LOWER(email) = ?", email).First(&user).Error
-	if err == nil {
-		githubUserRecord = models.GithubUser{
-			GithubID:          githubUser.ID,
-			GithubAccessToken: token.AccessToken,
-			GithubAvatarURL:   githubUser.AvatarURL,
-			UserID:            user.ID,
-		}
-
-		if err := r.db.Create(&githubUserRecord).Error; err != nil {
-			if updateErr := r.db.Where("user_id = ?", user.ID).Updates(&githubUserRecord).Error; updateErr != nil {
-				return nil, updateErr
-			}
-		}
-
-		return &githubLoginResult{User: user}, nil
+	var existing models.User
+	err = db.Where("LOWER(email) = ?", account.Email).First(&existing).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return r.autoSignupUser(account)
 	}
-	if err != gorm.ErrRecordNotFound {
+	if err != nil {
+		return nil, err
+	}
+	// Without email there is no way to ask for a code, so the verified address
+	// is enough here. It also replaces a GitHub account that was connected.
+	if err := db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Where("user_id = ? AND provider = ?", existing.ID, account.Provider).Delete(&models.UserIdentity{}).Error; err != nil {
+			return err
+		}
+		return tx.Create(models.NewUserIdentity(existing.ID, account)).Error
+	}); err != nil {
+		return nil, err
+	}
+	return &githubLoginResult{User: existing}, nil
+}
+
+// resolveHosted signs up anyone with a new verified address. A verified address
+// can be out of date, so it never opens an existing account by itself: that
+// takes a code sent to the address.
+func (r *githubLoginResolver) resolveHosted(db *gorm.DB, account models.ProviderAccount) (*githubLoginResult, error) {
+	if !models.IsValidEmail(account.Email) {
+		account.Email = ""
+		return &githubLoginResult{Connect: &account}, nil
+	}
+
+	var user models.User
+	err := db.Where("LOWER(email) = ?", account.Email).First(&user).Error
+	if err == nil {
+		other, err := services.HasOtherAccount(db, user.ID, account)
+		if err != nil {
+			return nil, err
+		}
+		if other {
+			return nil, githubLoginDeniedError{reason: githubLoginDeniedOtherAccount}
+		}
+		return &githubLoginResult{Connect: &account}, nil
+	}
+	if !errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, err
 	}
 
-	githubUser.Email = email
-	if r.hosted {
-		return r.createHostedUser(githubUser, token.AccessToken)
-	}
-	return r.autoSignupUser(githubUser, token.AccessToken)
-}
-
-// createHostedUser signs up anyone with a verified GitHub email. They start
-// without a team and create their own. The server-wide email domain rules do
-// not apply, since no single team can speak for the whole server.
-func (r *githubLoginResolver) createHostedUser(githubUser *services.GitHubUser, accessToken string) (*githubLoginResult, error) {
-	user := models.User{Email: githubUser.Email}
-	if err := r.db.Transaction(func(tx *gorm.DB) error {
+	// New people start without a team and create their own. The server-wide
+	// email domain rules do not apply, since no single team can speak for the
+	// whole server.
+	user = models.User{Email: account.Email}
+	if err := db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Create(&user).Error; err != nil {
 			return err
 		}
-		return tx.Create(&models.GithubUser{
-			GithubID:          githubUser.ID,
-			GithubAccessToken: accessToken,
-			GithubAvatarURL:   githubUser.AvatarURL,
-			UserID:            user.ID,
-		}).Error
+		return tx.Create(models.NewUserIdentity(user.ID, account)).Error
 	}); err != nil {
 		return nil, err
 	}
 	return &githubLoginResult{User: user}, nil
 }
 
-func (r *githubLoginResolver) autoSignupUser(githubUser *services.GitHubUser, accessToken string) (*githubLoginResult, error) {
-	provisioned, err := r.autoSignupService.ProvisionGitHubUser(services.GitHubAutoSignupInput{
-		Email:             githubUser.Email,
-		GithubID:          githubUser.ID,
-		GithubAccessToken: accessToken,
-		GithubAvatarURL:   githubUser.AvatarURL,
-	})
+func (r *githubLoginResolver) autoSignupUser(account models.ProviderAccount) (*githubLoginResult, error) {
+	provisioned, err := r.autoSignupService.ProvisionGitHubUser(account)
 	if err != nil {
 		var deniedErr services.AutoSignupDeniedError
 		if errors.As(err, &deniedErr) {
 			reason := githubLoginDeniedAutoSignupReason(deniedErr.Reason)
 			switch reason {
 			case githubLoginDeniedAutoSignupDisabled:
-				log.Warn("GitHub user attempted login but no account exists", "email", githubUser.Email)
+				log.Warn("GitHub user attempted login but no account exists", "email", account.Email)
 			case githubLoginDeniedAutoSignupDomain:
-				log.Warn("GitHub auto signup rejected email domain", "email", githubUser.Email)
+				log.Warn("GitHub auto signup rejected email domain", "email", account.Email)
 			case githubLoginDeniedAutoSignupTeam:
-				log.Error("GitHub auto signup domain is configured without a target team", "email", githubUser.Email)
+				log.Error("GitHub auto signup domain is configured without a target team", "email", account.Email)
 			}
 			return nil, githubLoginDeniedError{reason: reason}
 		}

@@ -20,7 +20,8 @@ import (
 
 type fakeGitHubService struct {
 	user                  *services.GitHubUser
-	state                 string
+	state, verifier       string
+	exchangedVerifier     string
 	verifiedEmail         string
 	verifiedEmailErr      error
 	verifiedEmailRequests int
@@ -30,12 +31,13 @@ func (f *fakeGitHubService) IsEnabled() bool {
 	return true
 }
 
-func (f *fakeGitHubService) GetAuthURL(state string) string {
-	f.state = state
+func (f *fakeGitHubService) GetAuthURL(state, verifier string) string {
+	f.state, f.verifier = state, verifier
 	return "/github/oauth?state=" + url.QueryEscape(state)
 }
 
-func (f *fakeGitHubService) ExchangeCode(ctx context.Context, code string) (*oauth2.Token, error) {
+func (f *fakeGitHubService) ExchangeCode(ctx context.Context, code, verifier string) (*oauth2.Token, error) {
+	f.exchangedVerifier = verifier
 	return &oauth2.Token{AccessToken: "github-token"}, nil
 }
 
@@ -90,8 +92,8 @@ func TestGitHubCallbackAutoSignupCreatesUserAndTeamMembership(t *testing.T) {
 		t.Fatalf("expected auto signup user to be created: %v", err)
 	}
 
-	var githubUser models.GithubUser
-	if err := db.Where("github_id = ? AND user_id = ?", int64(12345), user.ID).First(&githubUser).Error; err != nil {
+	var identity models.UserIdentity
+	if err := db.Where("provider_user_id = ? AND user_id = ?", "12345", user.ID).First(&identity).Error; err != nil {
 		t.Fatalf("expected github user link to be created: %v", err)
 	}
 
@@ -126,7 +128,7 @@ func TestGitHubCallbackHostedSignupStartsWithoutTeam(t *testing.T) {
 
 	var memberships, links int64
 	db.Model(&models.TeamUser{}).Count(&memberships)
-	db.Model(&models.GithubUser{}).Where("user_id = ?", result.User.ID).Count(&links)
+	db.Model(&models.UserIdentity{}).Where("user_id = ?", result.User.ID).Count(&links)
 	if memberships != 0 || links != 1 {
 		t.Fatalf("expected a linked account without a team, got %d memberships and %d links", memberships, links)
 	}
@@ -174,12 +176,12 @@ func TestGitHubCallbackLinksExistingUserCaseInsensitively(t *testing.T) {
 		t.Fatalf("expected GitHub login to reuse the existing user, got %d users", userCount)
 	}
 
-	var githubUser models.GithubUser
-	if err := db.Where("github_id = ?", int64(54321)).First(&githubUser).Error; err != nil {
+	var identity models.UserIdentity
+	if err := db.Where("provider_user_id = ?", "54321").First(&identity).Error; err != nil {
 		t.Fatalf("expected GitHub user link to be created: %v", err)
 	}
-	if githubUser.UserID != existingUser.ID {
-		t.Fatalf("expected GitHub account to link to user %d, got user %d", existingUser.ID, githubUser.UserID)
+	if identity.UserID != existingUser.ID {
+		t.Fatalf("expected GitHub account to link to user %d, got user %d", existingUser.ID, identity.UserID)
 	}
 }
 
@@ -198,7 +200,7 @@ func TestGitHubCallbackLinkedUserSkipsVerifiedEmailFetch(t *testing.T) {
 	if err := db.Create(&models.TeamUser{UserID: user.ID, TeamID: team.ID, Role: models.RoleMember}).Error; err != nil {
 		t.Fatalf("failed to create team membership: %v", err)
 	}
-	if err := db.Create(&models.GithubUser{GithubID: 98765, UserID: user.ID}).Error; err != nil {
+	if err := db.Create(&models.UserIdentity{Provider: models.ProviderGitHub, ProviderUserID: "98765", UserID: user.ID}).Error; err != nil {
 		t.Fatalf("failed to create GitHub user link: %v", err)
 	}
 
@@ -453,7 +455,7 @@ func newAuthTestDB(t *testing.T) (*gorm.DB, func()) {
 
 	if err := db.AutoMigrate(
 		&models.User{},
-		&models.GithubUser{},
+		&models.UserIdentity{},
 		&models.Team{},
 		&models.TeamUser{},
 		&models.Session{},

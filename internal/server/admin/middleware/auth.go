@@ -46,10 +46,14 @@ func (m *AuthMiddleware) RequireAPIAuth(c *fiber.Ctx) error {
 	return c.Next()
 }
 
+// ConnectPath is the page where someone proves with an emailed code that an
+// existing account is theirs.
+const ConnectPath = "/link-account"
+
 func (m *AuthMiddleware) RequireAuthRedirect(c *fiber.Ctx) error {
 	err := m.checkAuth(c)
 	if err != nil {
-		if c.Path() != "/" {
+		if c.Path() != "/" && !(m.hosted && c.Path() == ConnectPath) {
 			return c.Redirect("/", fiber.StatusFound)
 		}
 		return c.Next()

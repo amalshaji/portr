@@ -36,9 +36,34 @@ func NewLoginCodeService(db *gorm.DB) *LoginCodeService {
 	return &LoginCodeService{db: db}
 }
 
+// BeginConnect remembers a provider account that is not connected to anyone
+// yet. It is connected once an emailed code shows whose it is.
+func (s *LoginCodeService) BeginConnect(ctx context.Context, account models.ProviderAccount) (attempt string, err error) {
+	attempt = rand.Text()
+	return attempt, s.db.WithContext(ctx).Create(&models.LoginCode{
+		AttemptHash: hashAttempt(attempt),
+		Email:       account.Email,
+		ExpiresAt:   time.Now().UTC().Add(LoginCodeLifetime),
+		Account:     account,
+	}).Error
+}
+
+// Find returns what an attempt is for, or ErrLoginCodeGone.
+func (s *LoginCodeService) Find(ctx context.Context, attempt string) (*models.LoginCode, error) {
+	var loginCode models.LoginCode
+	err := s.db.WithContext(ctx).
+		Where("attempt_hash = ? AND expires_at > ?", hashAttempt(attempt), time.Now().UTC()).
+		First(&loginCode).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, ErrLoginCodeGone
+	}
+	return &loginCode, err
+}
+
 // Create makes a code for the address. The attempt is a secret for the browser
-// that asked. A code that the browser asked for earlier stops working.
-func (s *LoginCodeService) Create(ctx context.Context, email, previousAttempt string) (attempt, code string, err error) {
+// that asked. A code that the browser asked for earlier stops working. account
+// is connected when the code is entered, unless it is empty.
+func (s *LoginCodeService) Create(ctx context.Context, email, previousAttempt string, account models.ProviderAccount) (attempt, code string, err error) {
 	number, err := rand.Int(rand.Reader, big.NewInt(1_000_000))
 	if err != nil {
 		return "", "", err
@@ -55,6 +80,7 @@ func (s *LoginCodeService) Create(ctx context.Context, email, previousAttempt st
 			Email:       models.NormalizeEmail(email),
 			CodeHash:    hashLoginCode(attempt, code),
 			ExpiresAt:   time.Now().UTC().Add(LoginCodeLifetime),
+			Account:     account,
 		}).Error
 	})
 	return attempt, code, err
@@ -64,18 +90,8 @@ func (s *LoginCodeService) Cancel(ctx context.Context, attempt string) error {
 	return s.db.WithContext(ctx).Where("attempt_hash = ?", hashAttempt(attempt)).Delete(&models.LoginCode{}).Error
 }
 
-// Email returns the address that an attempt is for.
-func (s *LoginCodeService) Email(ctx context.Context, attempt string) (string, error) {
-	var loginCode models.LoginCode
-	err := s.usable(ctx, attempt).First(&loginCode).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return "", ErrLoginCodeGone
-	}
-	return loginCode.Email, err
-}
-
 // SignIn uses up the code and returns the account with its address, which it
-// creates when there is none.
+// creates when there is none. It also connects the account that is waiting.
 func (s *LoginCodeService) SignIn(ctx context.Context, attempt, code string) (*models.User, error) {
 	// Counting the try before looking at the code keeps parallel guesses within
 	// the limit.
@@ -113,7 +129,10 @@ func (s *LoginCodeService) SignIn(ctx context.Context, attempt, code string) (*m
 			return ErrLoginCodeGone
 		}
 		user, err = findOrCreateUser(tx, loginCode.Email)
-		return err
+		if err != nil || loginCode.Account.ID == "" {
+			return err
+		}
+		return connectAccount(tx, user.ID, loginCode.Account)
 	})
 	if err != nil {
 		return nil, err
@@ -123,7 +142,7 @@ func (s *LoginCodeService) SignIn(ctx context.Context, attempt, code string) (*m
 
 func (s *LoginCodeService) usable(ctx context.Context, attempt string) *gorm.DB {
 	return s.db.WithContext(ctx).
-		Where("attempt_hash = ? AND tries < ? AND expires_at > ?", hashAttempt(attempt), loginCodeTries, time.Now().UTC())
+		Where("attempt_hash = ? AND code_hash <> '' AND tries < ? AND expires_at > ?", hashAttempt(attempt), loginCodeTries, time.Now().UTC())
 }
 
 func findOrCreateUser(tx *gorm.DB, email string) (*models.User, error) {

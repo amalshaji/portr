@@ -126,8 +126,8 @@ func (c *Config) validateHosted() error {
 	if c.Transport != TransportWebSocket {
 		return errors.New("PORTR_HOSTED needs PORTR_TRANSPORT=websocket, because the ssh transport lets clients choose their public port")
 	}
-	if !c.Admin.GithubEnabled() && !c.Admin.EmailEnabled() {
-		return errors.New("PORTR_HOSTED needs a way to sign in: set PORTR_SMTP_HOST and PORTR_EMAIL_FROM, or the GitHub client id and secret")
+	if !c.Admin.EmailEnabled() {
+		return errors.New("PORTR_HOSTED needs to send email for sign-in codes: set PORTR_SMTP_HOST and PORTR_EMAIL_FROM")
 	}
 	if !c.Database.isPrivate() {
 		return errors.New("PORTR_HOSTED needs an encrypted database connection: add sslmode=verify-full, or sslmode=require, to PORTR_DB_URL")

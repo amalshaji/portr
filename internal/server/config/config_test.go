@@ -15,9 +15,9 @@ func TestValidateHosted(t *testing.T) {
 	}{
 		{"self-hosted is not checked", TransportSSH, AdminConfig{}, true},
 		{"email signup", TransportWebSocket, AdminConfig{Hosted: true, SMTP: smtp}, true},
-		{"github signup", TransportWebSocket, AdminConfig{Hosted: true, GithubClientID: "id", GithubSecret: "secret"}, true},
+		{"github without email", TransportWebSocket, AdminConfig{Hosted: true, GithubClientID: "id", GithubSecret: "secret"}, false},
 		{"ssh transport", TransportSSH, AdminConfig{Hosted: true, SMTP: smtp}, false},
-		{"no way to sign up", TransportWebSocket, AdminConfig{Hosted: true}, false},
+		{"no email", TransportWebSocket, AdminConfig{Hosted: true}, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -49,7 +49,7 @@ func TestHostedNeedsAPrivateDatabaseConnection(t *testing.T) {
 	} {
 		config := Config{
 			Transport: TransportWebSocket,
-			Admin:     AdminConfig{Hosted: true, GithubClientID: "id", GithubSecret: "secret"},
+			Admin:     AdminConfig{Hosted: true, SMTP: SMTPConfig{Host: "smtp.example.com", From: "hello@example.com"}},
 			Database:  DatabaseConfig{Url: url, Driver: strings.Split(url, "://")[0]},
 		}
 		if err := config.validateHosted(); (err == nil) != valid {

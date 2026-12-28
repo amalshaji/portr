@@ -192,7 +192,7 @@ func (h *Handler) GetTeamUsers(c *fiber.Ctx) error {
 	h.db.Model(&models.TeamUser{}).Where("team_id = ?", teamUser.TeamID).Count(&total)
 
 	// Get paginated results
-	err := h.db.Preload("User").Preload("User.GithubUser").
+	err := h.db.Preload("User").Preload("User.Identities").
 		Where("team_id = ?", teamUser.TeamID).
 		Order("created_at DESC").
 		Limit(pageSize).Offset(offset).
@@ -308,8 +308,8 @@ func teamUserListResponseFor(teamUser models.TeamUser) TeamUserListResponse {
 		LastName:    teamUser.User.LastName,
 		IsSuperuser: teamUser.User.IsSuperuser,
 	}
-	if teamUser.User.GithubUser != nil {
-		user.GithubUser = &GithubUserResponse{GithubAvatarURL: teamUser.User.GithubUser.GithubAvatarURL}
+	if github := teamUser.User.GitHub(); github != nil {
+		user.GithubUser = &GithubUserResponse{GithubAvatarURL: github.AvatarURL}
 	}
 
 	return TeamUserListResponse{
@@ -441,7 +441,12 @@ func (h *Handler) RemoveUser(c *fiber.Ctx) error {
 			}
 		}
 
-		if err := tx.Delete(&teamUserToDelete.User).Error; err != nil {
+		// SQLite does not delete these by itself.
+		err := tx.Where("user_id = ?", teamUserToDelete.UserID).Delete(&models.UserIdentity{}).Error
+		if err == nil {
+			err = tx.Delete(&teamUserToDelete.User).Error
+		}
+		if err != nil {
 			tx.Rollback()
 			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
 				"error": "Failed to delete user",

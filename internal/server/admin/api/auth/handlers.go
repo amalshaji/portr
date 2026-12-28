@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"net/mail"
+	"net/url"
 	"strings"
 
 	"github.com/amalshaji/portr/internal/server/admin/middleware"
@@ -21,8 +22,8 @@ import (
 
 type githubOAuthService interface {
 	IsEnabled() bool
-	GetAuthURL(state string) string
-	ExchangeCode(ctx context.Context, code string) (*oauth2.Token, error)
+	GetAuthURL(state, verifier string) string
+	ExchangeCode(ctx context.Context, code, verifier string) (*oauth2.Token, error)
 	GetUser(ctx context.Context, token *oauth2.Token) (*services.GitHubUser, error)
 	GetVerifiedEmail(ctx context.Context, token *oauth2.Token, publicEmail string) (string, error)
 }
@@ -276,24 +277,21 @@ func (h *Handler) GitHubLogin(c *fiber.Ctx) error {
 			"error": "Failed to get session",
 		})
 	}
+	verifier := oauth2.GenerateVerifier()
 	sess.Set("oauth_state", state)
+	sess.Set("oauth_verifier", verifier)
+	sess.Delete("portr_next_url")
+	if nextURL, ok := safeNextPath(c.Query("next")); ok {
+		sess.Set("portr_next_url", nextURL)
+	}
+	// The session cannot be used after saving it.
 	if err := sess.Save(); err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
 			"error": "Failed to save session",
 		})
 	}
 
-	// Handle next URL parameter for post-login redirect
-	if nextURL, ok := safeNextPath(c.Query("next")); ok {
-		sess.Set("portr_next_url", nextURL)
-		if err := sess.Save(); err != nil {
-			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
-				"error": "Failed to save session",
-			})
-		}
-	}
-
-	authURL := h.githubService.GetAuthURL(state)
+	authURL := h.githubService.GetAuthURL(state, verifier)
 
 	// Return redirect response like Python implementation
 	return c.Redirect(authURL, fiber.StatusFound)
@@ -310,13 +308,16 @@ func (h *Handler) GitHubCallback(c *fiber.Ctx) error {
 		return c.Redirect("/?code=invalid-session", fiber.StatusFound)
 	}
 
-	storedState := sess.Get("oauth_state")
-	if storedState == nil || storedState != c.Query("state") {
+	state, _ := sess.Get("oauth_state").(string)
+	verifier, _ := sess.Get("oauth_verifier").(string)
+	next, _ := sess.Get("portr_next_url").(string)
+	// Whatever happens next, this state cannot be used again.
+	if err := sess.Destroy(); err != nil {
+		return c.Redirect("/?code=invalid-session", fiber.StatusFound)
+	}
+	if state == "" || state != c.Query("state") {
 		return c.Redirect("/?code=invalid-state", fiber.StatusFound)
 	}
-
-	// Clear the state from session
-	sess.Delete("oauth_state")
 
 	// Get authorization code
 	code := c.Query("code")
@@ -326,7 +327,7 @@ func (h *Handler) GitHubCallback(c *fiber.Ctx) error {
 
 	// Exchange code for token
 	ctx := context.Background()
-	token, err := h.githubService.ExchangeCode(ctx, code)
+	token, err := h.githubService.ExchangeCode(ctx, code, verifier)
 	if err != nil {
 		log.Error("Failed to exchange GitHub code", "error", err)
 		return c.Redirect("/?code=token-exchange-failed", fiber.StatusFound)
@@ -355,21 +356,26 @@ func (h *Handler) GitHubCallback(c *fiber.Ctx) error {
 		return c.Redirect("/?code=database-error", fiber.StatusFound)
 	}
 
+	if loginResult.Connect != nil {
+		attempt, err := h.codes.BeginConnect(ctx, *loginResult.Connect)
+		if err != nil {
+			log.Error("Failed to save GitHub account to connect", "error", err)
+			return c.Redirect("/?code=database-error", fiber.StatusFound)
+		}
+		middleware.SetLoginAttempt(c, attempt, services.LoginCodeLifetime)
+		page := middleware.ConnectPath
+		if safePath, ok := safeNextPath(next); ok {
+			page += "?next=" + url.QueryEscape(safePath)
+		}
+		return c.Redirect(page, fiber.StatusFound)
+	}
+
 	if err := h.startSession(c, loginResult.User.ID); err != nil {
 		return c.Redirect("/?code=session-creation-failed", fiber.StatusFound)
 	}
 
-	// Get next URL or default redirect
-	nextURL := sess.Get("portr_next_url")
-	sess.Delete("portr_next_url")
-	sess.Save()
-
-	if nextURL != nil {
-		if nextURLStr, ok := nextURL.(string); ok {
-			if safePath, ok := safeNextPath(nextURLStr); ok {
-				return c.Redirect(safePath, fiber.StatusFound)
-			}
-		}
+	if safePath, ok := safeNextPath(next); ok {
+		return c.Redirect(safePath, fiber.StatusFound)
 	}
 
 	if loginResult.RedirectTeamSlug != "" {

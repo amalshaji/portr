@@ -45,7 +45,7 @@ func NewTestDB(t *testing.T) (*gorm.DB, func()) {
 	// Run AutoMigrate for admin models used by tests.
 	if err := db.AutoMigrate(
 		&models.User{},
-		&models.GithubUser{},
+		&models.UserIdentity{},
 		&models.Team{},
 		&models.TeamUser{},
 		&models.Session{},
