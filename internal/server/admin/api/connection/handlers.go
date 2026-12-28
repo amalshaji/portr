@@ -12,6 +12,7 @@ import (
 	"github.com/amalshaji/portr/internal/server/admin/services"
 	serverConfig "github.com/amalshaji/portr/internal/server/config"
 	"github.com/amalshaji/portr/internal/utils"
+	"github.com/charmbracelet/log"
 	"github.com/gofiber/fiber/v2"
 	"github.com/gofiber/fiber/v2/middleware/session"
 	"gorm.io/gorm"
@@ -23,13 +24,15 @@ type Handler struct {
 	connections  *services.ConnectionService
 	limit        *middleware.RequestLimit
 	tunnelDomain string
+	config       *serverConfig.AdminConfig
 }
 
 func NewHandler(db *gorm.DB, store *session.Store, cfg *serverConfig.AdminConfig) *Handler {
 	return &Handler{
 		db:           db,
 		store:        store,
-		connections:  services.NewConnectionService(db, cfg.Hosted),
+		config:       cfg,
+		connections:  services.NewConnectionService(db, cfg.Hosted, cfg.Region),
 		tunnelDomain: cfg.TunnelDomain,
 		limit: middleware.NewRequestLimit(cfg.ClientIPHeader,
 			ratelimit.Rule{Burst: 100, Every: 2 * time.Second},
@@ -41,6 +44,14 @@ type CreateConnectionInput struct {
 	SecretKey      string  `json:"secret_key" validate:"required"`
 	ConnectionType string  `json:"connection_type" validate:"required,oneof=http tcp"`
 	Subdomain      *string `json:"subdomain"`
+}
+
+// createConnectionResponse tells the client where its tunnel will be. The port
+// of a tcp tunnel is only known once the client connects.
+type createConnectionResponse struct {
+	ConnectionID string `json:"connection_id"`
+	TunnelURL    string `json:"tunnel_url,omitempty"`
+	TunnelHost   string `json:"tunnel_host,omitempty"`
 }
 
 type ConnectionResponse struct {
@@ -219,6 +230,14 @@ func (h *Handler) CreateConnection(c *fiber.Ctx) error {
 	// Find team user by secret key
 	var teamUser models.TeamUser
 	err := h.db.Preload("Team").Preload("User").Where("secret_key = ?", secretKey).First(&teamUser).Error
+	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		// Clients stop retrying on a rejected key, so a database outage must not
+		// look like one.
+		log.Error("Failed to look up secret key", "error", err)
+		return c.Status(fiber.StatusServiceUnavailable).JSON(fiber.Map{
+			"message": "Service unavailable, please try again later",
+		})
+	}
 	if err != nil {
 		return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{
 			"message": "Invalid secret key",
@@ -234,9 +253,13 @@ func (h *Handler) CreateConnection(c *fiber.Ctx) error {
 		return handleCreateConnectionError(c, err)
 	}
 
-	return c.JSON(fiber.Map{
-		"connection_id": connection.ID,
-	})
+	response := createConnectionResponse{ConnectionID: connection.ID}
+	if connection.Subdomain != nil {
+		response.TunnelURL = h.config.HTTPTunnelURL(*connection.Subdomain)
+	} else {
+		response.TunnelHost = h.config.TCPTunnelHost()
+	}
+	return c.JSON(response)
 }
 
 func tooManyTunnels(c *fiber.Ctx, wait time.Duration) error {

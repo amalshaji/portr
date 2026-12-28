@@ -158,7 +158,11 @@ func tooManyRequestsError(w http.ResponseWriter) {
 }
 
 func (p *Proxy) handleRequest(w http.ResponseWriter, r *http.Request) {
-	subdomain := p.config.ExtractSubdomain(r.Host)
+	subdomain, ok := p.config.TunnelSubdomain(r.Host)
+	if !ok {
+		unregisteredSubdomainError(w, r.Host)
+		return
+	}
 
 	if r.Header.Get("X-Portr-Ping-Request") == "true" {
 		if p.hasHTTPBackend(subdomain) {

@@ -101,7 +101,7 @@ Global config keys:
 - `enable_request_logging`: store HTTP request logs locally. Default `true`.
 - `connection_log_retention_days`: auto-delete old connection logs; `0` disables cleanup.
 - `health_check_interval`: health check interval in seconds. Default `3`.
-- `health_check_max_retries`: max health check retry count. Default `10`.
+- `health_check_max_retries`: max reconnect attempts after a tunnel drops. Default `0`, which keeps trying until the server is back, but stops after 10 refusals in a row.
 - `disable_tui`: run without the interactive terminal UI.
 - `disable_update_check`: suppress release update checks.
 - `insecure_skip_host_key_verification`: skip SSH host key verification. Default `true`.

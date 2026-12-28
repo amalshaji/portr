@@ -74,6 +74,13 @@ func NewServer(cfg *serverConfig.AdminConfig, database *gorm.DB) *Server {
 	https := strings.HasPrefix(cfg.DomainAddress(), "https://")
 	app.Use(middleware.SecurityHeaders(https, cfg.UseVite, cfg.BillingEnabled()))
 
+	app.Use(func(c *fiber.Ctx) error {
+		if cfg.ServesOnlyTunnels(string(c.Context().Host())) {
+			return c.Status(fiber.StatusNotFound).SendString("Not found")
+		}
+		return c.Next()
+	})
+
 	app.Use(cors.New(cors.Config{
 		AllowOrigins:     cfg.DomainAddress(),
 		AllowMethods:     "GET,POST,HEAD,PUT,DELETE,PATCH",

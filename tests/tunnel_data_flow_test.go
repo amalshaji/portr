@@ -197,7 +197,7 @@ func startTunnelHarness(t *testing.T, transport clientconfig.Transport, tunnelTy
 	case clientconfig.TransportWebSocket:
 		serverConfig := &serverconfig.Config{
 			Proxy:        serverconfig.ProxyConfig{Host: "localhost"},
-			Domain:       "localhost",
+			TunnelDomain: "localhost",
 			UseLocalHost: true,
 			Debug:        true,
 
@@ -237,10 +237,10 @@ func startTunnelHarness(t *testing.T, transport clientconfig.Transport, tunnelTy
 
 	case clientconfig.TransportSSH:
 		serverConfig := &serverconfig.Config{
-			Ssh:    serverconfig.SshConfig{Host: "127.0.0.1", MaxTCPConnections: testTunnelLimit},
-			Proxy:  serverconfig.ProxyConfig{Host: "127.0.0.1"},
-			Domain: "example.test",
-			Debug:  true,
+			Ssh:          serverconfig.SshConfig{Host: "127.0.0.1", MaxTCPConnections: testTunnelLimit},
+			Proxy:        serverconfig.ProxyConfig{Host: "127.0.0.1"},
+			TunnelDomain: "example.test",
+			Debug:        true,
 
 			MaxHTTPRequests: testTunnelLimit,
 		}

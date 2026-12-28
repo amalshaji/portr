@@ -159,9 +159,9 @@ func (c *Client) Start(ctx context.Context, services ...string) error {
 		if c.config.DisableTUI {
 			switch clientConfig.Tunnel.Type {
 			case constants.Stub:
-				fmt.Printf("🚀 Starting stub tunnel: %s (%s)\n", tunnelName, clientConfig.GetTunnelAddr())
+				fmt.Printf("🚀 Starting stub tunnel: %s\n", tunnelName)
 			case constants.Static:
-				fmt.Printf("🚀 Starting static tunnel: %s (%s → %s)\n", tunnelName, clientConfig.Tunnel.Dir, clientConfig.GetTunnelAddr())
+				fmt.Printf("🚀 Starting static tunnel: %s (%s)\n", tunnelName, clientConfig.Tunnel.Dir)
 			default:
 				fmt.Printf("🚀 Starting tunnel: %s (%s)\n", tunnelName, clientConfig.Tunnel.GetLocalAddr())
 				for _, route := range clientConfig.Tunnel.Routes {
@@ -176,11 +176,11 @@ func (c *Client) Start(ctx context.Context, services ...string) error {
 		clientConfig.Tunnel.PoolSize = workers
 
 		if clientConfig.Tunnel.Type == constants.Http && workers > 1 && clientConfig.ConnectionID == "" {
-			connID, err := c.createNewConnection(ctx, clientConfig)
+			created, err := c.createNewConnection(ctx, clientConfig)
 			if err != nil {
 				return fmt.Errorf("failed to create shared connection for pool: %w", err)
 			}
-			clientConfig.ConnectionID = connID
+			clientConfig = created
 		}
 
 		for i := 0; i < workers; i++ {
@@ -238,7 +238,7 @@ func (c *Client) prepareStubTunnels(clientConfigs []config.ClientConfig) ([]conf
 	return clientConfigs, nil
 }
 
-func (c *Client) createNewConnection(ctx context.Context, cfg config.ClientConfig) (string, error) {
+func (c *Client) createNewConnection(ctx context.Context, cfg config.ClientConfig) (config.ClientConfig, error) {
 	return tunneltransport.CreateNewConnectionWithContext(ctx, cfg)
 }
 

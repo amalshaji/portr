@@ -319,7 +319,7 @@ These options apply to the entire client configuration:
 - **redact_headers**: Header names whose values are replaced with `[redacted]` in newly captured logs
 - **connection_log_retention_days**: Auto-delete connection logs older than N days (default: 0, disabled)
 - **health_check_interval**: Health check interval in seconds (default: 3)
-- **health_check_max_retries**: Maximum health check retry attempts (default: 10)
+- **health_check_max_retries**: Maximum reconnect attempts after a tunnel drops (default: 0, keep trying until the server is back). With the default, the client still stops after the server refuses it 10 times in a row, for example because the secret key was rotated
 
 ### Stub Tunnel Options
 

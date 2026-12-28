@@ -120,11 +120,11 @@ func (m *Manager) StartTunnel(ctx context.Context, request StartTunnelRequest) (
 	cfg := m.clientConfigForTunnel(tunnel)
 	workers := m.desiredWorkers(cfg)
 	if cfg.Tunnel.Type == constants.Http && workers > 1 && cfg.ConnectionID == "" {
-		connID, err := m.createNewConnection(ctx, cfg)
+		created, err := m.createNewConnection(ctx, cfg)
 		if err != nil {
 			return TunnelStatus{}, fmt.Errorf("failed to create shared connection for pool: %w", err)
 		}
-		cfg.ConnectionID = connID
+		cfg = created
 	}
 
 	id := ulid.Make().String()
@@ -355,7 +355,7 @@ func (m *Manager) clientConfigForTunnel(tunnel clientcfg.Tunnel) clientcfg.Clien
 	return cfg
 }
 
-func (m *Manager) createNewConnection(ctx context.Context, cfg clientcfg.ClientConfig) (string, error) {
+func (m *Manager) createNewConnection(ctx context.Context, cfg clientcfg.ClientConfig) (clientcfg.ClientConfig, error) {
 	return tunneltransport.CreateNewConnectionWithContext(ctx, cfg)
 }
 
