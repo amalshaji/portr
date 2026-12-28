@@ -61,13 +61,30 @@ func reconnectBackoff(attempt int) time.Duration {
 	return base + rand.N(base/2)
 }
 
+// pausedRetry is how often a client asks whether its team's pause is over. A
+// pause can last for weeks.
+const pausedRetry = time.Minute
+
+func isPaused(err error) bool {
+	var paused pausedError
+	return errors.As(err, &paused)
+}
+
+func reconnectDelay(attempt int, err error) time.Duration {
+	if isPaused(err) {
+		return pausedRetry + rand.N(pausedRetry/2)
+	}
+	return reconnectBackoff(attempt)
+}
+
 // maxRefusals is how many times in a row the server may refuse a reconnect
 // before the client gives up. A few retries are needed because the server can
 // hold the subdomain until it notices that the old connection is gone.
 const maxRefusals = 10
 
 // reconnectPolicy decides when to stop reconnecting. By default an outage never
-// ends the tunnel; only repeated refusals do.
+// ends the tunnel, and neither does a pause of the team; only repeated refusals
+// for other reasons do.
 type reconnectPolicy struct {
 	maxRetries int // 0 means no limit
 	refusals   int
@@ -78,7 +95,7 @@ func (p *reconnectPolicy) giveUp(attempt int, err error) bool {
 		return attempt >= p.maxRetries
 	}
 	var refused refusedError
-	if !errors.As(err, &refused) {
+	if !errors.As(err, &refused) || isPaused(err) {
 		p.refusals = 0
 		return false
 	}
@@ -172,7 +189,7 @@ func (s *Client) Start(ctx context.Context) error {
 			if policy.giveUp(attempt, err) {
 				return fmt.Errorf("failed to reconnect tunnel '%s' after %d attempts: %w", s.config.Tunnel.DisplayName(), attempt, err)
 			}
-			if !waitForReconnect(lifecycleCtx, reconnectBackoff(attempt)) {
+			if !waitForReconnect(lifecycleCtx, reconnectDelay(attempt, err)) {
 				return nil
 			}
 		}
