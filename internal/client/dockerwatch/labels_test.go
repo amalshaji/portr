@@ -52,6 +52,7 @@ func TestTunnelRequestReadsLabels(t *testing.T) {
 		LabelName:       "frontend",
 		LabelBasicAuth:  "admin:secret",
 		LabelHostHeader: "rewrite",
+		LabelScheme:     "https",
 	}, "3000/tcp", "8080/tcp"), "10.0.0.2")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -60,7 +61,7 @@ func TestTunnelRequestReadsLabels(t *testing.T) {
 	if request.Port != 8080 || request.Subdomain != "my-app" || request.Name != "frontend" {
 		t.Fatalf("labels not applied: %+v", request)
 	}
-	if request.BasicAuth != "admin:secret" || request.HostHeader != "rewrite" {
+	if request.BasicAuth != "admin:secret" || request.HostHeader != "rewrite" || request.Scheme != "https" {
 		t.Fatalf("labels not applied: %+v", request)
 	}
 }

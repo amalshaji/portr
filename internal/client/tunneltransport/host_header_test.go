@@ -162,31 +162,33 @@ func startWebSocketEchoServer(t *testing.T, received chan<- string) string {
 	}
 	t.Cleanup(func() { _ = listener.Close() })
 
-	go func() {
-		conn, err := listener.Accept()
-		if err != nil {
-			return
-		}
-		defer conn.Close()
-
-		request, err := http.ReadRequest(bufio.NewReader(conn))
-		if err != nil {
-			return
-		}
-		received <- request.Host
-		_, _ = io.WriteString(conn, strings.Join([]string{
-			"HTTP/1.1 101 Switching Protocols",
-			"Upgrade: websocket",
-			"Connection: Upgrade",
-			"Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=",
-			"",
-			"",
-		}, "\r\n"))
-		// Hold the connection open briefly so the tunnel can relay the 101.
-		time.Sleep(100 * time.Millisecond)
-	}()
+	go serveWebSocketEcho(listener, received)
 
 	return listener.Addr().String()
+}
+
+func serveWebSocketEcho(listener net.Listener, received chan<- string) {
+	conn, err := listener.Accept()
+	if err != nil {
+		return
+	}
+	defer conn.Close()
+
+	request, err := http.ReadRequest(bufio.NewReader(conn))
+	if err != nil {
+		return
+	}
+	received <- request.Host
+	_, _ = io.WriteString(conn, strings.Join([]string{
+		"HTTP/1.1 101 Switching Protocols",
+		"Upgrade: websocket",
+		"Connection: Upgrade",
+		"Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=",
+		"",
+		"",
+	}, "\r\n"))
+	// Hold the connection open briefly so the tunnel can relay the 101.
+	time.Sleep(100 * time.Millisecond)
 }
 
 func TestWebSocketTunnelRewritesHostHeader(t *testing.T) {

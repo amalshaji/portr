@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -408,6 +409,20 @@ func (s *Client) handleWebSocketRequest(
 			return writeErr
 		}
 		return srcWriter.Flush()
+	}
+	if s.config.Tunnel.LocalScheme() == "https" {
+		tlsConn := tls.Client(dst, s.localTLSConfig(localEndpoint))
+		if err := tlsConn.HandshakeContext(dialCtx); err != nil {
+			_ = dst.Close()
+			if isLocalTLSError(err) {
+				_ = writeLocalTLSError(srcWriter)
+			} else {
+				_ = writeLocalServerUnavailable(srcWriter, localEndpoint)
+			}
+			_ = srcWriter.Flush()
+			return err
+		}
+		dst = tlsConn
 	}
 
 	shouldCloseDst := true

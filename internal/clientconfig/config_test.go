@@ -897,3 +897,47 @@ groups:
 		t.Fatalf("expected settings with defaults, got %+v", cfg)
 	}
 }
+
+func TestValidateAcceptsHTTPSSchemeOnHTTPTunnel(t *testing.T) {
+	for _, scheme := range []string{"", "http", "https"} {
+		tunnel := Tunnel{Type: constants.Http, Subdomain: "demo", Port: 443, Scheme: scheme}
+		if err := tunnel.Validate(); err != nil {
+			t.Fatalf("scheme %q: unexpected error: %v", scheme, err)
+		}
+	}
+}
+
+func TestValidateRejectsUnknownScheme(t *testing.T) {
+	for _, scheme := range []string{"ftp", "HTTPS"} {
+		tunnel := Tunnel{Type: constants.Http, Subdomain: "demo", Port: 443, Scheme: scheme}
+		err := tunnel.Validate()
+		if err == nil || !strings.Contains(err.Error(), "scheme") {
+			t.Fatalf("scheme %q: expected scheme error, got %v", scheme, err)
+		}
+	}
+}
+
+func TestValidateRejectsHTTPSSchemeOnNonHTTPTunnel(t *testing.T) {
+	tunnel := Tunnel{Type: constants.Tcp, Port: 5432, Scheme: "https"}
+	err := tunnel.Validate()
+	if err == nil || !strings.Contains(err.Error(), "scheme") {
+		t.Fatalf("expected scheme error for tcp tunnel, got %v", err)
+	}
+}
+
+func TestLocalSchemeDefaultsToHTTP(t *testing.T) {
+	for scheme, want := range map[string]string{"": "http", "http": "http", "https": "https"} {
+		tunnel := Tunnel{Scheme: scheme}
+		if got := tunnel.LocalScheme(); got != want {
+			t.Fatalf("LocalScheme() with scheme %q = %q, want %q", scheme, got, want)
+		}
+	}
+}
+
+func TestValidateRejectsAnySchemeOnNonHTTPTunnel(t *testing.T) {
+	tunnel := Tunnel{Type: constants.Tcp, Port: 5432, Scheme: "http"}
+	err := tunnel.Validate()
+	if err == nil || !strings.Contains(err.Error(), "scheme") {
+		t.Fatalf("expected scheme error for tcp tunnel, got %v", err)
+	}
+}

@@ -252,6 +252,12 @@ func replayFailure(response *resty.Response) *Failure {
 			Reason:     reason,
 			Message:    "The local server is not online. Please start the local server and try again",
 		}
+	case "local-tls-error":
+		return &Failure{
+			StatusCode: 500,
+			Reason:     reason,
+			Message:    "Could not establish a trusted HTTPS connection to the local server. Please check its certificate and try again",
+		}
 	case "connection-lost":
 		return &Failure{
 			StatusCode: 503,

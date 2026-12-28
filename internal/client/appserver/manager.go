@@ -102,6 +102,7 @@ func (m *Manager) StartTunnel(ctx context.Context, request StartTunnelRequest) (
 		ResponseTemplateFile: request.ResponseTemplateFile,
 		BasicAuth:            request.BasicAuth,
 		HostHeader:           request.HostHeader,
+		Scheme:               request.Scheme,
 	}
 	tunnel.SetDefaults()
 	if err := tunnel.ResolveStubTemplate("."); err != nil {

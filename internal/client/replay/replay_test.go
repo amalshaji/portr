@@ -379,3 +379,28 @@ func requestURL(server *httptest.Server, path string) string {
 func ioReadAll(reader io.Reader) ([]byte, error) {
 	return io.ReadAll(reader)
 }
+
+func TestExecuteMapsLocalTLSError(t *testing.T) {
+	server := openReplayTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Portr-Error-Reason", "local-tls-error")
+		w.WriteHeader(http.StatusServiceUnavailable)
+	})
+	defer server.Close()
+
+	request := &db.Request{
+		ID:      "req-6",
+		Host:    strings.TrimPrefix(server.URL, "https://"),
+		Url:     "/demo",
+		Method:  "GET",
+		Headers: mustJSONHeaders(t, map[string][]string{}),
+	}
+
+	_, err := Execute(request, EditOptions{})
+	var failure *Failure
+	if !errors.As(err, &failure) {
+		t.Fatalf("expected replay failure, got %v", err)
+	}
+	if failure.Reason != "local-tls-error" || !strings.Contains(failure.Message, "HTTPS") {
+		t.Fatalf("unexpected failure %+v", failure)
+	}
+}

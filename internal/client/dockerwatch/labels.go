@@ -20,6 +20,7 @@ const (
 	LabelName       = "portr.name"
 	LabelBasicAuth  = "portr.basic_auth"
 	LabelHostHeader = "portr.host_header"
+	LabelScheme     = "portr.scheme"
 
 	ComposeProjectLabel = "com.docker.compose.project"
 	ComposeServiceLabel = "com.docker.compose.service"
@@ -33,6 +34,7 @@ var knownLabels = map[string]bool{
 	LabelName:       true,
 	LabelBasicAuth:  true,
 	LabelHostHeader: true,
+	LabelScheme:     true,
 }
 
 var invalidSubdomainChars = regexp.MustCompile(`[^a-z0-9-]+`)
@@ -74,6 +76,7 @@ func tunnelRequest(container Container, host string) (appserver.StartTunnelReque
 		Port:       port,
 		BasicAuth:  labels[LabelBasicAuth],
 		HostHeader: labels[LabelHostHeader],
+		Scheme:     labels[LabelScheme],
 	}
 
 	subdomain := strings.TrimSpace(labels[LabelSubdomain])

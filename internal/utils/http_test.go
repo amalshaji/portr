@@ -44,3 +44,13 @@ func TestConnectionLost(t *testing.T) {
 		t.Error("ConnectionLost should return HTML content")
 	}
 }
+
+func TestLocalTLSError(t *testing.T) {
+	result := LocalTLSError()
+	if !strings.Contains(result, "trusted HTTPS connection") {
+		t.Error("LocalTLSError should explain the TLS failure")
+	}
+	if strings.Contains(result, "{{") {
+		t.Error("LocalTLSError left a template placeholder")
+	}
+}
