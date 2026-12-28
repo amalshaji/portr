@@ -67,9 +67,10 @@ func (s *SubdomainService) heldBy(db *gorm.DB, teamUser *models.TeamUser) *gorm.
 }
 
 // CanRelease reports whether the member may give up a reservation they can
-// see. Members release their own, admins and owners release any.
+// see. Members release their own, admins and owners release any. A name with its
+// own rule for visitors is up to admins, because releasing it drops the rule.
 func CanRelease(teamUser *models.TeamUser, reservation *models.SubdomainReservation) bool {
-	return isReservedBy(reservation, teamUser.ID) || teamUser.CanManageTeam()
+	return (isReservedBy(reservation, teamUser.ID) && reservation.Access == "") || teamUser.CanManageTeam()
 }
 
 func isReservedBy(reservation *models.SubdomainReservation, teamUserID uint) bool {
@@ -235,6 +236,20 @@ func (s *SubdomainService) Release(ctx context.Context, teamUser *models.TeamUse
 		return ErrReservationNotYours
 	}
 	return s.db.WithContext(ctx).Delete(&reservation).Error
+}
+
+// SetAccess gives one of the team's reserved names its own rule for visitors.
+// Empty makes it follow the team's rule again.
+func (s *SubdomainService) SetAccess(ctx context.Context, teamID uint, subdomain, access string) error {
+	if access != "" && !isTunnelAccess(access) {
+		return ErrInvalidTunnelAccess
+	}
+	changed := s.db.WithContext(ctx).Model(&models.SubdomainReservation{}).
+		Where("team_id = ? AND LOWER(subdomain) = ?", teamID, subdomain).Update("access", access)
+	if changed.Error == nil && changed.RowsAffected == 0 {
+		return ErrReservationNotFound
+	}
+	return changed.Error
 }
 
 func withSubdomainRetry(ctx context.Context, db *gorm.DB, operation func(*gorm.DB) error) error {

@@ -20,6 +20,10 @@ type Service struct {
 	// Hosted is set on hosted servers. Their teams share reserved subdomains,
 	// which otherwise belong to one member, and must be allowed to run tunnels.
 	Hosted bool
+	// Visitors loads who may open a team's tunnels before one opens.
+	Visitors interface {
+		Load(ctx context.Context, teamID uint) error
+	}
 }
 
 func New(db *db.Db) *Service {
@@ -58,6 +62,12 @@ func (s *Service) GetReservedConnectionById(ctx context.Context, connectionId st
 	}
 	if err := s.checkUsable(ctx, &connection); err != nil {
 		return nil, err
+	}
+
+	if s.Visitors != nil && connection.Type == string(constants.Http) {
+		if err := s.Visitors.Load(ctx, uint(connection.CreatedBy.TeamID)); err != nil {
+			return nil, err
+		}
 	}
 
 	return &connection, nil

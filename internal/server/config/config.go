@@ -142,6 +142,15 @@ func (c *AdminConfig) HTTPTunnelURL(subdomain string) string {
 	return scheme + "://" + subdomain + "." + c.TunnelDomain
 }
 
+// TunnelName returns the subdomain of an http tunnel's host, with its port if
+// that is part of the tunnel domain.
+func (c *AdminConfig) TunnelName(host string) (string, bool) {
+	if strings.EqualFold(host, c.Domain) {
+		return "", false
+	}
+	return cutDomain(host, c.TunnelDomain)
+}
+
 // TCPTunnelHost returns the public host of tcp tunnels, without a port.
 func (c *AdminConfig) TCPTunnelHost() string {
 	host, _, _ := strings.Cut(c.TunnelDomain, ":")

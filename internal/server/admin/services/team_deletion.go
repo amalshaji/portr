@@ -142,6 +142,7 @@ var teamData = []any{
 	&models.Connection{}, &models.CustomDomain{}, &models.SubdomainReservation{}, &models.TeamInvite{},
 	&models.TeamDomain{}, &models.TeamRemoval{}, &models.AutoSignupDomain{}, &models.DeletedTeamMember{}, &models.TeamUser{},
 	&models.UsageDaily{}, &models.UsageHourly{}, &models.UsageTeamDaily{},
+	&models.TunnelLoginCode{},
 }
 
 // RemoveDeleted removes the data of teams that were deleted long enough ago.

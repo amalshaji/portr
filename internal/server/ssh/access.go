@@ -26,6 +26,7 @@ func (s *SshServer) LiveSessions() []access.Session {
 		}
 		connection := value.(*db.Connection)
 		sessions = append(sessions, access.Session{
+			TeamID:       uint(connection.CreatedBy.TeamID),
 			ConnectionID: connection.ID,
 			TeamUserID:   connection.CreatedBy.ID,
 			SecretKey:    connection.CreatedBy.SecretKey,
