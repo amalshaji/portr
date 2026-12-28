@@ -261,6 +261,11 @@ func suspensionResponse(c *fiber.Ctx, done string, team *models.Team, err error)
 
 func teamNameError(c *fiber.Ctx, err error, failure string) error {
 	switch {
+	case errors.Is(err, services.ErrOwnsSuspendedTeam):
+		return c.Status(fiber.StatusForbidden).JSON(fiber.Map{
+			"error": "You own a suspended team, so you can't create another one. Contact support",
+			"code":  "team_suspended",
+		})
 	case errors.Is(err, services.ErrTeamNameRequired):
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Team name is required"})
 	case errors.Is(err, services.ErrTeamNameTooLong):

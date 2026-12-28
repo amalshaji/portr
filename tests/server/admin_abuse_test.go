@@ -274,6 +274,11 @@ func TestSuspendTeam(t *testing.T) {
 		}
 	}
 
+	memberUser := CreateTestUser(t, a.db, "member@example.com", false)
+	a.create(&models.TeamUser{TeamID: a.team.ID, UserID: memberUser.ID, Role: models.RoleAdmin})
+	member := CreateSessionForUser(t, a.db, memberUser)
+	call(owner, "", `{"name":"Before"}`, http.StatusOK)
+
 	check(false)
 	call(nil, "suspend", `{"slug":"acme","reason":"phishing"}`, http.StatusUnauthorized)
 	call(owner, "suspend", `{"slug":"acme","reason":"phishing"}`, http.StatusForbidden)
@@ -291,11 +296,17 @@ func TestSuspendTeam(t *testing.T) {
 	}
 	call(owner, "unsuspend", `{"slug":"acme"}`, http.StatusForbidden)
 
+	if body := call(owner, "", `{"name":"Next"}`, http.StatusForbidden); body["code"] != "team_suspended" {
+		t.Fatalf("a second team: %v", body)
+	}
+	call(member, "", `{"name":"Unrelated"}`, http.StatusOK)
+
 	// Deleting the team is no way around it.
 	teams := services.NewTeamService(a.db, true)
 	if err := teams.Delete(context.Background(), a.owner, "Acme"); err != nil {
 		t.Fatal(err)
 	}
+	call(owner, "", `{"name":"Next"}`, http.StatusForbidden)
 	if _, err := teams.Restore(context.Background(), "acme"); err != nil {
 		t.Fatal(err)
 	}
@@ -310,4 +321,5 @@ func TestSuspendTeam(t *testing.T) {
 		t.Fatalf("lifted: %v", lifted)
 	}
 	check(false)
+	call(owner, "", `{"name":"Next"}`, http.StatusOK)
 }

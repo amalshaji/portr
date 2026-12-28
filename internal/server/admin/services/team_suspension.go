@@ -13,7 +13,10 @@ import (
 
 const suspensionReasonLimit = 500
 
-var ErrSuspensionReason = errors.New("suspension reason is missing or too long")
+var (
+	ErrSuspensionReason  = errors.New("suspension reason is missing or too long")
+	ErrOwnsSuspendedTeam = errors.New("user owns a suspended team")
+)
 
 // Suspend stops a team's tunnels. The tunnel server closes the open ones at its
 // next check. Suspending a team again only changes the reason.
@@ -43,4 +46,16 @@ func (s *TeamService) setSuspension(ctx context.Context, slug string, values map
 		return nil, ErrTeamNotFound
 	}
 	return &team, err
+}
+
+// ownsSuspendedTeam also counts a suspended team that its owner has deleted, for
+// as long as it is kept.
+func (s *TeamService) ownsSuspendedTeam(ctx context.Context, userID uint) (bool, error) {
+	db := s.db.WithContext(ctx)
+	owned := db.Model(&models.TeamUser{}).Select("team_id").Where("user_id = ? AND role = ?", userID, models.RoleOwner)
+	deleted := db.Model(&models.DeletedTeamMember{}).Select("team_id").Where("user_id = ? AND role = ?", userID, models.RoleOwner)
+	var count int64
+	err := db.Unscoped().Model(&models.Team{}).
+		Where("suspended_at IS NOT NULL AND (id IN (?) OR id IN (?))", owned, deleted).Count(&count).Error
+	return count > 0, err
 }
