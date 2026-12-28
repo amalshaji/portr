@@ -44,6 +44,9 @@ leave `PORTR_CLIENT_IP_HEADER` unset.
    | `app.portr.dev` | A | The reserved IP address |
    | `portr.space` | A | The reserved IP address |
    | `*.portr.space` | A | The reserved IP address |
+   | `*.domains.portr.space` | A | The reserved IP address |
+
+   The last one is where customers point their own domains.
 
 ## 2. Make the backup key
 
