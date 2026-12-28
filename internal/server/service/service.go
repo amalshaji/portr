@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/amalshaji/portr/internal/server/db"
@@ -31,7 +32,52 @@ func (s *Service) GetReservedConnectionById(ctx context.Context, connectionId st
 		return nil, err
 	}
 
+	if connection.CreatedBy.ID == 0 {
+		return nil, fmt.Errorf("connection owner no longer exists")
+	}
+	if connection.Status == "closed" {
+		if err := s.checkReopen(ctx, &connection); err != nil {
+			return nil, err
+		}
+	}
+
 	return &connection, nil
+}
+
+// checkReopen decides whether a closed connection may be used again. Clients
+// reconnect with the same ID after a network drop, so it is not refused
+// outright, but the subdomain may have been reserved by someone else since.
+func (s *Service) checkReopen(ctx context.Context, connection *db.Connection) error {
+	if connection.Subdomain == nil {
+		return nil
+	}
+	var heldByOthers int64
+	if err := s.db.Conn.WithContext(ctx).Table("subdomain_reservation").
+		Where("LOWER(subdomain) = LOWER(?) AND team_user_id <> ?", *connection.Subdomain, connection.CreatedByID).
+		Count(&heldByOthers).Error; err != nil {
+		log.Error("Failed to check subdomain reservation", "error", err)
+		return err
+	}
+	if heldByOthers > 0 {
+		return fmt.Errorf("subdomain is reserved")
+	}
+	return nil
+}
+
+// SecretKeys returns the current key of each listed member. Members who have
+// left their team are missing from the result.
+func (s *Service) SecretKeys(ctx context.Context, teamUserIDs []uint) (map[uint]string, error) {
+	keys := make(map[uint]string, len(teamUserIDs))
+	for ids := range slices.Chunk(teamUserIDs, 500) {
+		var members []db.TeamUser
+		if err := s.db.Conn.WithContext(ctx).Select("id", "secret_key").Where("id IN ?", ids).Find(&members).Error; err != nil {
+			return nil, err
+		}
+		for _, member := range members {
+			keys[member.ID] = member.SecretKey
+		}
+	}
+	return keys, nil
 }
 
 func (s *Service) MarkConnectionAsActive(ctx context.Context, connectionId string) error {
