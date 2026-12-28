@@ -59,10 +59,24 @@ const ConnectPath = "/link-account"
 // InvitePath is the page that emailed team invites open.
 const InvitePath = "/invite"
 
+// CLILoginPath is the page that portr auth login opens.
+const CLILoginPath = "/cli/login"
+
+// opensSignedOut reports whether a page handles signing in by itself.
+func (m *AuthMiddleware) opensSignedOut(path string) bool {
+	switch path {
+	case "/", CLILoginPath:
+		return true
+	case ConnectPath, InvitePath:
+		return m.hosted
+	}
+	return false
+}
+
 func (m *AuthMiddleware) RequireAuthRedirect(c *fiber.Ctx) error {
 	err := m.checkAuth(c)
 	if err != nil {
-		if c.Path() != "/" && !(m.hosted && (c.Path() == ConnectPath || c.Path() == InvitePath)) {
+		if !m.opensSignedOut(c.Path()) {
 			return c.Redirect("/", fiber.StatusFound)
 		}
 		return c.Next()

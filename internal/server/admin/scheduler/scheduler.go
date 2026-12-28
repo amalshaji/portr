@@ -2,6 +2,7 @@ package scheduler
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/amalshaji/portr/internal/server/admin/models"
@@ -112,7 +113,11 @@ func (s *Scheduler) clearExpiredSessions() error {
 }
 
 func (s *Scheduler) clearExpiredLoginCodes() error {
-	return s.db.Where("expires_at < ?", time.Now().UTC()).Delete(&models.LoginCode{}).Error
+	now := time.Now().UTC()
+	return errors.Join(
+		s.db.Where("expires_at < ?", now).Delete(&models.LoginCode{}).Error,
+		s.db.Where("expires_at < ?", now).Delete(&models.CLILoginCode{}).Error,
+	)
 }
 
 func (s *Scheduler) clearUnclaimedConnections() error {

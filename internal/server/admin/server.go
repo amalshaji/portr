@@ -11,6 +11,7 @@ import (
 
 	"github.com/amalshaji/portr/internal/server/admin/api/auth"
 	"github.com/amalshaji/portr/internal/server/admin/api/autosignup"
+	"github.com/amalshaji/portr/internal/server/admin/api/cli"
 	"github.com/amalshaji/portr/internal/server/admin/api/config"
 	"github.com/amalshaji/portr/internal/server/admin/api/connection"
 	"github.com/amalshaji/portr/internal/server/admin/api/invite"
@@ -143,6 +144,7 @@ func (s *Server) setupRoutes() {
 	s.setupSubdomainRoutes(v1)
 	s.setupConfigRoutes(v1)
 	s.setupAutoSignupRoutes(v1)
+	s.setupCLIRoutes(v1)
 	s.setupAdminRoutes(v1)
 
 	s.app.Use("/static", filesystem.New(filesystem.Config{
@@ -267,6 +269,14 @@ func (s *Server) setupAutoSignupRoutes(v1 fiber.Router) {
 
 	autoSignupGroup.Get("/", s.auth.RequireSuperuser, autoSignupHandler.Get)
 	autoSignupGroup.Patch("/", s.auth.RequireSuperuser, autoSignupHandler.Update)
+}
+
+func (s *Server) setupCLIRoutes(v1 fiber.Router) {
+	handler := cli.NewHandler(s.db.DB, s.config)
+	group := v1.Group("/cli")
+
+	group.Post("/authorize", s.auth.RequireAuth, handler.Authorize)
+	group.Post("/token", handler.Token)
 }
 
 func (s *Server) setupAdminRoutes(v1 fiber.Router) {
