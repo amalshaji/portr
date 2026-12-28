@@ -31,6 +31,9 @@ type Tunnel struct {
 	HostHeader           string `yaml:"host_header"`
 	Scheme               string `yaml:"scheme"`
 	BasicAuth            string `yaml:"basic_auth"`
+	// Routes sends some paths to other local services. Everything else goes to
+	// Port.
+	Routes []Route `yaml:"routes"`
 }
 
 // HostHeaderRewrite sets the outbound Host header to the local address.
@@ -59,6 +62,10 @@ func (t *Tunnel) SetDefaults() {
 	} else if t.PoolSize <= 0 {
 		t.PoolSize = 2
 	}
+
+	for i := range t.Routes {
+		t.Routes[i].setDefaults()
+	}
 }
 
 func (t *Tunnel) Validate() error {
@@ -66,12 +73,15 @@ func (t *Tunnel) Validate() error {
 		return fmt.Errorf("host_header is only supported for http tunnels")
 	}
 
-	switch {
-	case t.Scheme == "":
-	case t.Type != constants.Http:
+	if t.Scheme != "" && t.Type != constants.Http {
 		return fmt.Errorf("scheme is only supported for http tunnels")
-	case t.Scheme != "http" && t.Scheme != "https":
-		return fmt.Errorf("scheme must be http or https")
+	}
+	if err := validateScheme(t.Scheme); err != nil {
+		return err
+	}
+
+	if err := t.validateRoutes(); err != nil {
+		return err
 	}
 
 	if err := t.validateBasicAuth(); err != nil {
@@ -119,10 +129,23 @@ func (t *Tunnel) GetLocalAddr() string {
 
 // LocalScheme returns the scheme used to reach the local service.
 func (t *Tunnel) LocalScheme() string {
-	if t.Scheme == "https" {
+	return localScheme(t.Scheme)
+}
+
+func localScheme(scheme string) string {
+	if scheme == "https" {
 		return "https"
 	}
 	return "http"
+}
+
+func validateScheme(scheme string) error {
+	switch scheme {
+	case "", "http", "https":
+		return nil
+	default:
+		return fmt.Errorf("scheme must be http or https")
+	}
 }
 
 // ResolvedHostHeader returns the Host header to send to the local service, or

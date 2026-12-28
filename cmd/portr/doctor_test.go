@@ -508,6 +508,29 @@ func TestRunDoctorChecksSkipsDownstreamWithTheRealReason(t *testing.T) {
 	}
 }
 
+func TestRunDoctorChecksProbesEveryRoute(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	cfg := serverConfig(t, server)
+	cfg.DisableDashboard = true
+	server.Close()
+
+	listener := openListener(t)
+	_, portText, _ := net.SplitHostPort(listener.Addr().String())
+	up := config.Route{Path: "/up", Host: "127.0.0.1"}
+	fmt.Sscanf(portText, "%d", &up.Port)
+	down := config.Route{Path: "/down", Host: "127.0.0.1", Port: 1}
+	cfg.Tunnels = []config.Tunnel{{Name: "app", Type: constants.Http, Host: "127.0.0.1", Port: 1, Routes: []config.Route{up, down}}}
+
+	_, checks := runDoctorChecks(context.Background(), cfg, "/tmp/config.yaml")
+	got := map[string]doctorStatus{}
+	for _, check := range checks {
+		got[check.Name] = check.Status
+	}
+	if got["local service (app /up)"] != doctorPass || got["local service (app /down)"] != doctorWarn {
+		t.Fatalf("expected each route to be probed, got %v", got)
+	}
+}
+
 func websocketEndpointConfig(server *httptest.Server) config.Config {
 	host := strings.TrimPrefix(server.URL, "http://")
 	return config.Config{

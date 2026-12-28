@@ -164,6 +164,9 @@ func (c *Client) Start(ctx context.Context, services ...string) error {
 				fmt.Printf("🚀 Starting static tunnel: %s (%s → %s)\n", tunnelName, clientConfig.Tunnel.Dir, clientConfig.GetTunnelAddr())
 			default:
 				fmt.Printf("🚀 Starting tunnel: %s (%s)\n", tunnelName, clientConfig.Tunnel.GetLocalAddr())
+				for _, route := range clientConfig.Tunnel.Routes {
+					fmt.Printf("   %s → %s\n", route.Path, route.GetLocalAddr())
+				}
 			}
 		}
 

@@ -399,25 +399,25 @@ func (s *Client) handleWebSocketRequest(
 	srcReader *bufio.Reader,
 	srcWriter *bufio.Writer,
 	request *http.Request,
-	localEndpoint string,
+	target localTarget,
 ) error {
 	dialCtx, cancelDial := context.WithTimeout(request.Context(), 5*time.Second)
 	defer cancelDial()
-	dst, err := (&net.Dialer{KeepAlive: 30 * time.Second}).DialContext(dialCtx, "tcp", localEndpoint)
+	dst, err := (&net.Dialer{KeepAlive: 30 * time.Second}).DialContext(dialCtx, "tcp", target.endpoint)
 	if err != nil {
-		if writeErr := writeLocalServerUnavailable(srcWriter, localEndpoint); writeErr != nil {
+		if writeErr := writeLocalServerUnavailable(srcWriter, target.endpoint); writeErr != nil {
 			return writeErr
 		}
 		return srcWriter.Flush()
 	}
-	if s.config.Tunnel.LocalScheme() == "https" {
-		tlsConn := tls.Client(dst, s.localTLSConfig(localEndpoint))
+	if target.scheme == "https" {
+		tlsConn := tls.Client(dst, s.localTLSConfig(target.endpoint))
 		if err := tlsConn.HandshakeContext(dialCtx); err != nil {
 			_ = dst.Close()
 			if isLocalTLSError(err) {
 				_ = writeLocalTLSError(srcWriter)
 			} else {
-				_ = writeLocalServerUnavailable(srcWriter, localEndpoint)
+				_ = writeLocalServerUnavailable(srcWriter, target.endpoint)
 			}
 			_ = srcWriter.Flush()
 			return err
@@ -444,27 +444,27 @@ func (s *Client) handleWebSocketRequest(
 	// The capture goroutine reads request.Host after this point, so the host
 	// rewrite goes on a shallow copy that still shares the captured body.
 	outbound := request
-	if hostHeader := s.config.Tunnel.ResolvedHostHeader(localEndpoint); hostHeader != "" {
+	if hostHeader := s.config.Tunnel.ResolvedHostHeader(target.endpoint); hostHeader != "" {
 		clone := *request
 		clone.Host = hostHeader
 		outbound = &clone
 	}
 
 	if err := outbound.Write(dstWriter); err != nil {
-		_ = writeLocalServerUnavailable(srcWriter, localEndpoint)
+		_ = writeLocalServerUnavailable(srcWriter, target.endpoint)
 		_ = srcWriter.Flush()
 		return err
 	}
 	requestBody := requestCapture.Bytes()
 	if err := dstWriter.Flush(); err != nil {
-		_ = writeLocalServerUnavailable(srcWriter, localEndpoint)
+		_ = writeLocalServerUnavailable(srcWriter, target.endpoint)
 		_ = srcWriter.Flush()
 		return err
 	}
 
 	response, err := http.ReadResponse(dstReader, request)
 	if err != nil {
-		_ = writeLocalServerUnavailable(srcWriter, localEndpoint)
+		_ = writeLocalServerUnavailable(srcWriter, target.endpoint)
 		_ = srcWriter.Flush()
 		return err
 	}

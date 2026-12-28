@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"net"
 	"strconv"
 	"strings"
@@ -24,6 +25,10 @@ func httpCmd() *cli.Command {
 			&cli.StringFlag{
 				Name:  "host-header",
 				Usage: "Host header to send to the local server ('rewrite' to use the local address)",
+			},
+			&cli.StringSliceFlag{
+				Name:  "route",
+				Usage: "Send requests under a path to another local service, as /path=port or /path=host:port (repeatable)",
 			},
 			basicAuthFlag(),
 		},
@@ -51,6 +56,11 @@ func httpTunnelFromContext(c *cli.Context) (*config.Tunnel, error) {
 		hostHeader = urlHostHeader(scheme, host, port)
 	}
 
+	routes, err := parseRoutes(c.StringSlice("route"))
+	if err != nil {
+		return nil, err
+	}
+
 	return &config.Tunnel{
 		Host:       host,
 		Port:       port,
@@ -59,7 +69,25 @@ func httpTunnelFromContext(c *cli.Context) (*config.Tunnel, error) {
 		Type:       constants.Http,
 		HostHeader: hostHeader,
 		BasicAuth:  c.String("basic-auth"),
+		Routes:     routes,
 	}, nil
+}
+
+// parseRoutes reads --route values of the form /path=port or /path=host:port.
+func parseRoutes(values []string) ([]config.Route, error) {
+	var routes []config.Route
+	for _, value := range values {
+		path, target, found := strings.Cut(value, "=")
+		if !found {
+			return nil, fmt.Errorf("invalid route %q: use /path=port or /path=host:port", value)
+		}
+		host, port, err := parseLocalTarget(target)
+		if err != nil {
+			return nil, fmt.Errorf("invalid route %q: %w", value, err)
+		}
+		routes = append(routes, config.Route{Path: path, Host: host, Port: port})
+	}
+	return routes, nil
 }
 
 // urlHostHeader returns the Host a client would send for the URL target,
