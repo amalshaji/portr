@@ -612,6 +612,8 @@ type ClientConfig struct {
 	Transport                       Transport
 	SecretKey                       string
 	ConnectionID                    string
+	PublicURL                       string // http tunnel address sent by the server
+	PublicHost                      string // tcp tunnel host sent by the server
 	Tunnel                          Tunnel
 	UseLocalHost                    bool
 	Debug                           bool
@@ -669,6 +671,9 @@ func (c *Config) redactHeadersForTunnel(tunnel Tunnel) []string {
 const DefaultDashboardPort = 7777
 
 func (c *ClientConfig) GetHttpTunnelAddr() string {
+	if c.PublicURL != "" {
+		return c.PublicURL
+	}
 	protocol := "http"
 	if !c.UseLocalHost {
 		protocol = "https"
@@ -682,8 +687,11 @@ func (c *ClientConfig) GetStubTunnelAddr() string {
 }
 
 func (c *ClientConfig) GetTcpTunnelAddr() string {
-	split := strings.Split(c.TunnelUrl, ":")
-	return split[0] + ":" + fmt.Sprint(c.Tunnel.RemotePort)
+	host := c.PublicHost
+	if host == "" {
+		host, _, _ = strings.Cut(c.TunnelUrl, ":")
+	}
+	return host + ":" + fmt.Sprint(c.Tunnel.RemotePort)
 }
 
 func (c *ClientConfig) GetTunnelAddr() string {

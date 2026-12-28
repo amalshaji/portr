@@ -9,6 +9,7 @@ import (
 	"github.com/amalshaji/portr/internal/server/admin/middleware"
 	"github.com/amalshaji/portr/internal/server/admin/models"
 	"github.com/amalshaji/portr/internal/server/admin/services"
+	serverConfig "github.com/amalshaji/portr/internal/server/config"
 	"github.com/amalshaji/portr/internal/utils"
 	"github.com/charmbracelet/log"
 	"github.com/gofiber/fiber/v2"
@@ -19,13 +20,15 @@ import (
 type Handler struct {
 	db          *gorm.DB
 	store       *session.Store
+	config      *serverConfig.AdminConfig
 	connections *services.ConnectionService
 }
 
-func NewHandler(db *gorm.DB, store *session.Store) *Handler {
+func NewHandler(db *gorm.DB, store *session.Store, config *serverConfig.AdminConfig) *Handler {
 	return &Handler{
 		db:          db,
 		store:       store,
+		config:      config,
 		connections: services.NewConnectionService(db),
 	}
 }
@@ -34,6 +37,14 @@ type CreateConnectionInput struct {
 	SecretKey      string  `json:"secret_key" validate:"required"`
 	ConnectionType string  `json:"connection_type" validate:"required,oneof=http tcp"`
 	Subdomain      *string `json:"subdomain"`
+}
+
+// createConnectionResponse tells the client where its tunnel will be. The port
+// of a tcp tunnel is only known once the client connects.
+type createConnectionResponse struct {
+	ConnectionID string `json:"connection_id"`
+	TunnelURL    string `json:"tunnel_url,omitempty"`
+	TunnelHost   string `json:"tunnel_host,omitempty"`
 }
 
 type ConnectionResponse struct {
@@ -226,9 +237,13 @@ func (h *Handler) CreateConnection(c *fiber.Ctx) error {
 		return handleCreateConnectionError(c, err)
 	}
 
-	return c.JSON(fiber.Map{
-		"connection_id": connection.ID,
-	})
+	response := createConnectionResponse{ConnectionID: connection.ID}
+	if connection.Subdomain != nil {
+		response.TunnelURL = h.config.HTTPTunnelURL(*connection.Subdomain)
+	} else {
+		response.TunnelHost = h.config.TCPTunnelHost()
+	}
+	return c.JSON(response)
 }
 
 func handleCreateConnectionError(c *fiber.Ctx, err error) error {

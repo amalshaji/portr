@@ -42,12 +42,12 @@ func TestCreateNewConnection_Success(t *testing.T) {
 		},
 	}
 
-	id, err := CreateNewConnection(cfg)
+	created, err := CreateNewConnection(cfg)
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
-	if id != "abc123" {
-		t.Fatalf("expected connection id 'abc123', got '%s'", id)
+	if created.ConnectionID != "abc123" {
+		t.Fatalf("expected connection id 'abc123', got '%s'", created.ConnectionID)
 	}
 }
 
@@ -158,12 +158,12 @@ func TestCreateNewConnection_StubUsesHTTPPayload(t *testing.T) {
 		},
 	}
 
-	id, err := CreateNewConnection(cfg)
+	created, err := CreateNewConnection(cfg)
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
-	if id != "stub123" {
-		t.Fatalf("expected stub connection id, got %q", id)
+	if created.ConnectionID != "stub123" {
+		t.Fatalf("expected stub connection id, got %q", created.ConnectionID)
 	}
 }
 
@@ -298,11 +298,11 @@ func TestCreateNewConnection_StaticUsesHTTPPayload(t *testing.T) {
 		},
 	}
 
-	id, err := CreateNewConnection(cfg)
+	created, err := CreateNewConnection(cfg)
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
-	if id != "static123" {
-		t.Fatalf("expected static connection id, got %q", id)
+	if created.ConnectionID != "static123" {
+		t.Fatalf("expected static connection id, got %q", created.ConnectionID)
 	}
 }

@@ -65,6 +65,13 @@ func NewServer(cfg *serverConfig.AdminConfig, database *gorm.DB) *Server {
 		Format: "[${time}] ${status} - ${latency} ${method} ${path}\n",
 	}))
 
+	app.Use(func(c *fiber.Ctx) error {
+		if cfg.ServesOnlyTunnels(string(c.Context().Host())) {
+			return c.Status(fiber.StatusNotFound).SendString("Not found")
+		}
+		return c.Next()
+	})
+
 	app.Use(cors.New(cors.Config{
 		AllowOrigins:     cfg.DomainAddress(),
 		AllowMethods:     "GET,POST,HEAD,PUT,DELETE,PATCH",
@@ -183,7 +190,7 @@ func (s *Server) setupTeamRoutes(v1 fiber.Router) {
 }
 
 func (s *Server) setupConnectionRoutes(v1 fiber.Router) {
-	connHandler := connection.NewHandler(s.db.DB, s.store)
+	connHandler := connection.NewHandler(s.db.DB, s.store, s.config)
 	connGroup := v1.Group("/connections")
 
 	connGroup.Get("/", s.auth.RequireTeamUser, connHandler.GetConnections)

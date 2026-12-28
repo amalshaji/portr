@@ -87,7 +87,7 @@ func sendUpgrade(t *testing.T, addr, host string) {
 }
 
 func newTestProxy(sub, backend string) *Proxy {
-	cfg := &serverConfig.Config{Domain: "example.com"}
+	cfg := &serverConfig.Config{TunnelDomain: "example.com"}
 	p := New(cfg)
 	_ = p.AddBackend(sub, backend)
 	return p

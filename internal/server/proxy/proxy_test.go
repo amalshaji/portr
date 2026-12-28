@@ -31,7 +31,7 @@ func (b *fakeTunnelBackend) ServeHTTPStream(_ string, writer http.ResponseWriter
 
 func TestProxyDelegatesTunnelEndpointAndHTTPStreams(t *testing.T) {
 	backend := &fakeTunnelBackend{}
-	proxyServer := New(&config.Config{Domain: "example.com"})
+	proxyServer := New(&config.Config{TunnelDomain: "example.com"})
 	proxyServer.SetTunnelBackend(backend)
 
 	endpointResponse := httptest.NewRecorder()

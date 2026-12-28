@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/amalshaji/portr/internal/server/admin/models"
+	serverConfig "github.com/amalshaji/portr/internal/server/config"
 )
 
 func TestGetConnections_NoTeamHeader_ReturnsBadRequest(t *testing.T) {
@@ -683,5 +684,50 @@ func TestCreateConnection_DatabaseOutageIsNotAnInvalidKey(t *testing.T) {
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusServiceUnavailable {
 		t.Fatalf("expected status 503, got %d", resp.StatusCode)
+	}
+}
+
+func TestCreateConnection_SendsTunnelAddress(t *testing.T) {
+	db, cleanup := NewTestDB(t)
+	defer cleanup()
+	_, member := CreateTeamAndTeamUser(t, db, "Acme", CreateTestUser(t, db, "dev@example.com", false), models.RoleAdmin)
+
+	for domain, wants := range map[string]map[string]string{
+		"example.net": {"http": `"tunnel_url":"https://shop.example.net"`, "tcp": `"tunnel_host":"example.net"`},
+		"example.org": {"http": `"tunnel_url":"https://shop.example.org"`, "tcp": `"tunnel_host":"example.org"`},
+	} {
+		srv := NewTestServerWithConfig(t, db, func(cfg *serverConfig.AdminConfig) { cfg.TunnelDomain = domain })
+		for connectionType, want := range wants {
+			body := fmt.Sprintf(`{"secret_key":%q,"connection_type":%q,"subdomain":"shop"}`, member.SecretKey, connectionType)
+			req := httptest.NewRequest("POST", "/api/v1/connections/", strings.NewReader(body))
+			req.Header.Set("Content-Type", "application/json")
+			resp := DoRequest(t, srv, req)
+			got, _ := io.ReadAll(resp.Body)
+			_ = resp.Body.Close()
+			if resp.StatusCode != http.StatusOK || !strings.Contains(string(got), want) {
+				t.Errorf("%s on %s: status %d, body %s, want %s", connectionType, domain, resp.StatusCode, got, want)
+			}
+		}
+	}
+}
+
+func TestDashboardDoesNotAnswerOnTunnelDomain(t *testing.T) {
+	db, cleanup := NewTestDB(t)
+	defer cleanup()
+	srv := NewTestServerWithConfig(t, db, func(cfg *serverConfig.AdminConfig) {
+		cfg.Domain = "app.example.com"
+		cfg.TunnelDomain = "example.net"
+	})
+	for host, want := range map[string]int{
+		"app.example.com":  http.StatusOK,
+		"localhost:8000":   http.StatusOK,
+		"example.net":      http.StatusNotFound,
+		"shop.example.net": http.StatusNotFound,
+	} {
+		resp := DoRequest(t, srv, httptest.NewRequest("GET", "http://"+host+"/api/v1/healthcheck", nil))
+		_ = resp.Body.Close()
+		if resp.StatusCode != want {
+			t.Errorf("%s: status %d, want %d", host, resp.StatusCode, want)
+		}
 	}
 }

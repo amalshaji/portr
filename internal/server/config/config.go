@@ -45,7 +45,8 @@ const (
 type AdminConfig struct {
 	Port                   int
 	Domain                 string
-	TunnelDomain           string
+	TunnelDomain           string // may include a port
+	TunnelsUseHTTP         bool   // only for local development
 	ReservedSubdomainLimit int
 	Debug                  bool
 	UseVite                bool
@@ -66,10 +67,41 @@ func (c *AdminConfig) DomainAddress() string {
 	return "https://" + c.Domain
 }
 
+// HTTPTunnelURL returns the public address of an http tunnel.
+func (c *AdminConfig) HTTPTunnelURL(subdomain string) string {
+	scheme := "https"
+	if c.TunnelsUseHTTP {
+		scheme = "http"
+	}
+	return scheme + "://" + subdomain + "." + c.TunnelDomain
+}
+
+// TCPTunnelHost returns the public host of tcp tunnels, without a port.
+func (c *AdminConfig) TCPTunnelHost() string {
+	host, _, _ := strings.Cut(c.TunnelDomain, ":")
+	return host
+}
+
+// ServesOnlyTunnels reports whether the dashboard must not answer on host. With
+// one domain for both, the web server in front of Portr separates them.
+func (c *AdminConfig) ServesOnlyTunnels(host string) bool {
+	if c.TunnelDomain == "" || c.TunnelDomain == c.Domain || strings.EqualFold(host, c.Domain) {
+		return false
+	}
+	_, isTunnel := cutDomain(host, c.TunnelDomain)
+	return isTunnel || strings.EqualFold(host, c.TunnelDomain)
+}
+
+// cutDomain returns the part of host before domain.
+func cutDomain(host, domain string) (string, bool) {
+	return strings.CutSuffix(strings.ToLower(host), "."+strings.ToLower(domain))
+}
+
 type Config struct {
 	Ssh          SshConfig
 	Proxy        ProxyConfig
-	Domain       string
+	Domain       string // serves the dashboard
+	TunnelDomain string // serves the tunnels; the same as Domain unless set
 	UseLocalHost bool
 	Debug        bool
 	Transport    TunnelTransport
@@ -148,7 +180,10 @@ func new() *Config {
 
 	sshHostKey := os.Getenv("PORTR_SSH_HOST_KEY")
 	useLocalHost := os.Getenv("PORTR_TUNNEL_USE_LOCALHOST") == "true"
-	tunnelDomain := domain
+	tunnelDomain := normalizeDomain(os.Getenv("PORTR_TUNNEL_DOMAIN"))
+	if tunnelDomain == "" {
+		tunnelDomain = domain
+	}
 	if useLocalHost {
 		tunnelDomain = fmt.Sprintf("localhost:%d", proxyPort)
 	}
@@ -172,7 +207,8 @@ func new() *Config {
 			Host: "localhost",
 			Port: proxyPort,
 		},
-		Domain:       domain,
+		Domain:       adminDomain,
+		TunnelDomain: tunnelDomain,
 		UseLocalHost: useLocalHost,
 		Debug:        os.Getenv("PORTR_TUNNEL_DEBUG") == "true",
 		Transport:    transport,
@@ -185,6 +221,7 @@ func new() *Config {
 			Port:                   adminPort,
 			Domain:                 adminDomain,
 			TunnelDomain:           tunnelDomain,
+			TunnelsUseHTTP:         useLocalHost,
 			ReservedSubdomainLimit: reservedSubdomainLimit,
 			Debug:                  os.Getenv("PORTR_ADMIN_DEBUG") == "true",
 			UseVite:                os.Getenv("PORTR_ADMIN_USE_VITE") == "true",
@@ -199,33 +236,24 @@ func new() *Config {
 	}
 }
 
-func (c *Config) HttpTunnelUrl(subdomain string) string {
-	if !c.UseLocalHost {
-		return "https://" + subdomain + "." + c.Domain
-	}
-	return "http://" + subdomain + "." + c.Proxy.Address()
+func normalizeDomain(domain string) string {
+	domain = strings.ToLower(strings.TrimSpace(domain))
+	domain = strings.TrimPrefix(strings.TrimPrefix(domain, "https://"), "http://")
+	return strings.TrimSuffix(domain, "/")
 }
 
-func (c *Config) TcpTunnelUrl(port uint32) string {
-	if !c.UseLocalHost {
-		return c.Domain + ":" + fmt.Sprint(port)
+// TunnelSubdomain returns the subdomain that a visitor asked for. It reports
+// false when host is not a tunnel address.
+func (c *Config) TunnelSubdomain(host string) (string, bool) {
+	// The dashboard may be on a subdomain of the tunnel domain.
+	if strings.EqualFold(host, c.Domain) {
+		return "", false
 	}
-	return "localhost:" + fmt.Sprint(port)
-}
-
-func (c Config) Protocol() string {
-	if !c.UseLocalHost {
-		return "https"
+	domain := c.TunnelDomain
+	if c.UseLocalHost {
+		domain = c.Proxy.Address()
 	}
-	return "http"
-}
-
-func (c Config) ExtractSubdomain(url string) string {
-	withoutProtocol := strings.ReplaceAll(url, c.Protocol()+"://", "")
-	if !c.UseLocalHost {
-		return strings.ReplaceAll(withoutProtocol, "."+c.Domain, "")
-	}
-	return strings.ReplaceAll(withoutProtocol, "."+c.Proxy.Address(), "")
+	return cutDomain(host, domain)
 }
 
 func Load(path string) *Config {
