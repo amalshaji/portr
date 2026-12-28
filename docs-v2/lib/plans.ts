@@ -7,7 +7,6 @@ export const PLANS = {
     people: 1,
     http: 3,
     tcp: 1,
-    subdomains: 3,
     gb: 10,
   },
   team: {
@@ -17,10 +16,12 @@ export const PLANS = {
     people: 10,
     http: 20,
     tcp: 5,
-    subdomains: 20,
     gb: 50,
   },
 } as const;
+
+/** Stops one team from taking every name. The server enforces it. */
+export const MAX_RESERVED_SUBDOMAINS = 100;
 
 export type PlanId = keyof typeof PLANS;
 
@@ -35,7 +36,7 @@ export function planFeatures(id: PlanId) {
     isTeam ? `Up to ${plan.people} people, one flat price` : "One person",
     `${count(plan.http, "HTTP or WebSocket tunnel")} at once`,
     `${count(plan.tcp, "TCP tunnel")} at once`,
-    count(plan.subdomains, "reserved subdomain"),
+    "As many reserved subdomains as you need",
     `${plan.gb} GB of data a month${isTeam ? ", shared" : ""}`,
     ...(isTeam ? ["Roles, invites and a shared client template"] : []),
   ];
