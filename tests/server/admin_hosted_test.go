@@ -246,7 +246,8 @@ func TestHosted_ChangesOnlyComeFromTheConfiguredAddress(t *testing.T) {
 		{newHostedServer(t, db), "http://other.example.com", http.StatusForbidden},
 		{NewTestServer(t, db), "http://other.example.com", http.StatusOK},
 	} {
-		req := httptest.NewRequest("PATCH", "http://other.example.com/api/v1/user/me/update", strings.NewReader(`{"first_name":"Ada"}`))
+		req := httptest.NewRequest("PATCH", "/api/v1/user/me/update", strings.NewReader(`{"first_name":"Ada"}`))
+		req.Host = "other.example.com"
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("Cookie", SessionCookieValue(session))
 		asDashboardPage(req)
