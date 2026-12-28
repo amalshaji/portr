@@ -10,7 +10,8 @@ export const COMPANY: Record<
   | "supportEmail"
   | "grievanceOfficer"
   | "emailProvider"
-  | "backupProvider",
+  | "backupProvider"
+  | "billingRecordsPeriod",
   string | null
 > = {
   legalName: null,
@@ -21,6 +22,8 @@ export const COMPANY: Record<
   grievanceOfficer: null,
   emailProvider: "Resend",
   backupProvider: null,
+  // A tax adviser has to confirm how long.
+  billingRecordsPeriod: null,
 };
 
 const labels: Record<keyof typeof COMPANY, string> = {
@@ -32,6 +35,7 @@ const labels: Record<keyof typeof COMPANY, string> = {
   grievanceOfficer: "grievance officer’s name",
   emailProvider: "email provider",
   backupProvider: "backup provider",
+  billingRecordsPeriod: "period to be confirmed",
 };
 
 export const companyFact = (key: keyof typeof COMPANY) =>

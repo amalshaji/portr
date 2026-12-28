@@ -102,8 +102,11 @@ export default function TermsPage() {
 
       <h2>Deleting a team</h2>
       <p>
-        Deleting a team stops its tunnels, keys and billing at once. We keep its
-        data for 30 days in case it was a mistake, then delete it.
+        Deleting a team stops its tunnels, keys and billing at once, and removes
+        its connection history and open invites. We delete its other data after
+        30 days. Until then, write to <SupportEmail /> if you want the team back.
+        We keep subscription and invoice records for longer, as the{" "}
+        <Link href="/privacy">privacy policy</Link> explains.
       </p>
 
       <h2>Suspension</h2>

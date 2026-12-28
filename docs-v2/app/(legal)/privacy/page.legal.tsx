@@ -112,11 +112,19 @@ export default function PrivacyPage() {
       <h2>How long we keep it</h2>
       <ul>
         <li>Your account: until you ask us to delete it.</li>
-        <li>A deleted team: 30 days.</li>
+        <li>
+          A deleted team: its connection history and open invites are removed at
+          once. The rest, except the payment records below, is removed after 30
+          days, so that we can restore the team if deleting it was a mistake.
+        </li>
         <li>Tunnel records: 90 days after the tunnel closes.</li>
         <li>Server logs: up to 30 days.</li>
         <li>Database backups: up to 30 days.</li>
-        <li>Invoices: as long as tax law requires.</li>
+        <li>
+          Subscription and invoice records: {companyFact("billingRecordsPeriod")},
+          even if the team is deleted. We keep them because payments have to stay
+          on record for tax and accounting.
+        </li>
       </ul>
 
       <h2>Your choices</h2>
