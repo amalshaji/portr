@@ -15,10 +15,10 @@ type Job struct {
 
 var crons = []Job{
 	{
-		Name:     "Ping active connections",
+		Name:     "Reconcile active connections",
 		Interval: 10 * time.Second,
 		Function: func(ctx context.Context, c *Cron) {
-			c.pingActiveConnections(ctx)
+			c.reconcileActiveConnections(ctx)
 		},
 	},
 }

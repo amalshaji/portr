@@ -189,6 +189,7 @@ func runAutoMigrations(cfg *configpkg.Config) error {
 type tunnelTransportProcess interface {
 	Start()
 	Shutdown(context.Context) error
+	cron.Reconciler
 }
 
 func configureTunnelTransport(cfg *configpkg.Config, svc *service.Service, proxyServer *proxy.Proxy) tunnelTransportProcess {
@@ -217,7 +218,7 @@ func startTunnel(configFilePath string) {
 	proxyServer := proxy.New(config)
 	transportProcess := configureTunnelTransport(config, service, proxyServer)
 	go transportProcess.Start()
-	cron := cron.New(config, service)
+	cron := cron.New(service, transportProcess)
 
 	go proxyServer.Start()
 	go cron.Start()
@@ -289,7 +290,7 @@ func startAll(configFilePath string) error {
 	reconcileTunnelConnections(service)
 	proxyServer := proxy.New(tunnelConfig)
 	transportProcess := configureTunnelTransport(tunnelConfig, service, proxyServer)
-	cronJob := cron.New(tunnelConfig, service)
+	cronJob := cron.New(service, transportProcess)
 	adminServer := admin.NewServer(adminCfg, _db.Conn)
 
 	// Use WaitGroup to track all servers

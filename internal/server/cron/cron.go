@@ -2,30 +2,37 @@ package cron
 
 import (
 	"context"
+	"sync"
 	"time"
 
-	"github.com/amalshaji/portr/internal/server/config"
 	"github.com/amalshaji/portr/internal/server/service"
 	"github.com/charmbracelet/log"
-	"github.com/go-resty/resty/v2"
 )
 
-type Cron struct {
-	config     *config.Config
-	service    *service.Service
-	cancelFunc context.CancelFunc
-	httpClient *resty.Client
+// Reconciler is the tunnel transport, which knows the connections it serves.
+type Reconciler interface {
+	// ReconcileConnection marks the connection closed unless it is being served.
+	ReconcileConnection(connectionID string)
 }
 
-func New(config *config.Config, service *service.Service) *Cron {
-	return &Cron{
-		config:     config,
-		service:    service,
-		httpClient: resty.New().SetTimeout(5 * time.Second),
-	}
+type Cron struct {
+	service    *service.Service
+	reconciler Reconciler
+	mu         sync.Mutex
+	stopped    bool
+	cancelFunc context.CancelFunc
+}
+
+func New(service *service.Service, reconciler Reconciler) *Cron {
+	return &Cron{service: service, reconciler: reconciler}
 }
 
 func (c *Cron) Start() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.stopped {
+		return
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	c.cancelFunc = cancel
 
@@ -48,6 +55,9 @@ func (c *Cron) Start() {
 }
 
 func (c *Cron) Shutdown() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.stopped = true
 	if c.cancelFunc != nil {
 		c.cancelFunc()
 	}

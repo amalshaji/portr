@@ -281,13 +281,17 @@ func (p *Proxy) Start() {
 	}
 }
 
-func (p *Proxy) Shutdown(_ context.Context) {
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+// drainTimeout leaves in-flight requests time to finish while the whole
+// shutdown stays under the 10 seconds Docker waits before killing the process.
+const drainTimeout = 5 * time.Second
+
+func (p *Proxy) Shutdown(ctx context.Context) {
+	ctx, cancel := context.WithTimeout(ctx, drainTimeout)
 	defer cancel()
 
 	if err := p.server.Shutdown(ctx); err != nil {
-		log.Error("Failed to stop proxy server", "error", err)
-		return
+		log.Warn("Closing requests that did not finish in time", "error", err)
+		_ = p.server.Close()
 	}
 	p.transport.CloseIdleConnections()
 
