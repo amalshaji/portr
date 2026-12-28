@@ -25,7 +25,7 @@ services:
       PORTR_TUNNEL_DOMAIN: portr.space
       PORTR_SERVER_URL: app.portr.dev
       PORTR_TRANSPORT: websocket
-      PORTR_WS_URL: connect.portr.space
+      PORTR_WS_URL: tunnel.portr.space
       PORTR_ADMIN_PORT: "8000"
       PORTR_PROXY_PORT: "8001"
       PORTR_AUTO_MIGRATE: "true"
