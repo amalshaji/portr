@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -38,6 +39,7 @@ const (
 	testSecretKey    = "ci-data-flow-secret"
 	testSubdomain    = "ci-data-flow"
 	testTimeout      = 10 * time.Second
+	testTunnelLimit  = 4
 )
 
 // dataFlowTransports is the transport axis of the integration matrix. Every
@@ -198,6 +200,9 @@ func startTunnelHarness(t *testing.T, transport clientconfig.Transport, tunnelTy
 			Domain:       "localhost",
 			UseLocalHost: true,
 			Debug:        true,
+
+			MaxTCPConnections: testTunnelLimit,
+			MaxHTTPRequests:   testTunnelLimit,
 		}
 		proxyServer := proxy.New(serverConfig)
 		proxyServer.SetTunnelBackend(wstunnel.New(serverConfig, serverService))
@@ -232,10 +237,12 @@ func startTunnelHarness(t *testing.T, transport clientconfig.Transport, tunnelTy
 
 	case clientconfig.TransportSSH:
 		serverConfig := &serverconfig.Config{
-			Ssh:    serverconfig.SshConfig{Host: "127.0.0.1"},
+			Ssh:    serverconfig.SshConfig{Host: "127.0.0.1", MaxTCPConnections: testTunnelLimit},
 			Proxy:  serverconfig.ProxyConfig{Host: "127.0.0.1"},
 			Domain: "example.test",
 			Debug:  true,
+
+			MaxHTTPRequests: testTunnelLimit,
 		}
 		proxyServer := proxy.New(serverConfig)
 		sshServer := sshd.New(&serverConfig.Ssh, proxyServer, serverService).Build()
@@ -441,6 +448,55 @@ func runTunnelDataFlowHTTP(t *testing.T, transport clientconfig.Transport) {
 	}
 	if response.Trailer.Get("X-Tunnel-Trailer") != "complete" {
 		t.Fatalf("response trailer was not preserved: %q", response.Trailer.Get("X-Tunnel-Trailer"))
+	}
+}
+
+// An answer that starts before the upload ends must not cut either one off.
+func TestTunnelDataFlowAnswersDuringUpload(t *testing.T) {
+	for _, transport := range dataFlowTransports {
+		t.Run(string(transport), func(t *testing.T) {
+			backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_ = http.NewResponseController(w).EnableFullDuplex()
+				w.WriteHeader(http.StatusOK)
+				_, _ = io.WriteString(w, "started,")
+				w.(http.Flusher).Flush()
+				body, err := io.ReadAll(r.Body)
+				_, _ = fmt.Fprintf(w, "%s,%v", body, err)
+			}))
+			defer backend.Close()
+
+			harness := startHTTPTunnelHarness(t, transport, backend.URL)
+			ctx, cancel := context.WithTimeout(context.Background(), testTimeout)
+			defer cancel()
+			upload, uploadWriter := io.Pipe()
+			defer uploadWriter.Close()
+			// Do waits for the upload to be readable even after ctx ends.
+			context.AfterFunc(ctx, func() { _ = uploadWriter.CloseWithError(ctx.Err()) })
+			request, err := http.NewRequestWithContext(ctx, http.MethodPost, harness.publicServer.URL, upload)
+			if err != nil {
+				t.Fatal(err)
+			}
+			request.Host = harness.tunnelHost
+			go func() { _, _ = io.WriteString(uploadWriter, "one ") }()
+
+			response, err := http.DefaultClient.Do(request)
+			if err != nil {
+				t.Fatalf("answer did not start during the upload: %v", err)
+			}
+			defer response.Body.Close()
+			started := make([]byte, len("started,"))
+			if _, err := io.ReadFull(response.Body, started); err != nil {
+				t.Fatalf("read start of answer: %v", err)
+			}
+			if _, err := io.WriteString(uploadWriter, "two"); err != nil {
+				t.Fatalf("finish upload: %v", err)
+			}
+			_ = uploadWriter.Close()
+			rest, err := io.ReadAll(response.Body)
+			if err != nil || string(rest) != "one two,<nil>" {
+				t.Fatalf("rest of answer = %q, error %v", rest, err)
+			}
+		})
 	}
 }
 
@@ -754,5 +810,158 @@ func runTunnelDataFlowTCP(t *testing.T, transport clientconfig.Transport) {
 	}
 	if string(response) != "tcp-response" {
 		t.Fatalf("unexpected tcp response %q", response)
+	}
+}
+
+func TestTCPTunnelConnectionLimit(t *testing.T) {
+	for _, transport := range dataFlowTransports {
+		t.Run(string(transport), func(t *testing.T) {
+			backend, err := net.Listen("tcp", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer backend.Close()
+			go func() {
+				for {
+					conn, err := backend.Accept()
+					if err != nil {
+						return
+					}
+					go func() {
+						defer conn.Close()
+						_, _ = io.Copy(conn, conn)
+					}()
+				}
+			}()
+			host, port := backendAddress(t, "http://"+backend.Addr().String())
+			address := startTunnelHarness(t, transport, constants.Tcp, host, port).waitForTCPPort(t)
+
+			// echo reports whether the tunnel carries data both ways.
+			echo := func(conn net.Conn) bool {
+				_ = conn.SetDeadline(time.Now().Add(testTimeout))
+				if _, err := io.WriteString(conn, "ping"); err != nil {
+					return false
+				}
+				answer := make([]byte, 4)
+				_, err := io.ReadFull(conn, answer)
+				if errors.Is(err, os.ErrDeadlineExceeded) {
+					t.Fatal("connection was neither served nor closed")
+				}
+				return err == nil && string(answer) == "ping"
+			}
+			dial := func() net.Conn {
+				conn, err := net.DialTimeout("tcp", address, testTimeout)
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { _ = conn.Close() })
+				return conn
+			}
+
+			var open []net.Conn
+			for range testTunnelLimit {
+				conn := dial()
+				if !echo(conn) {
+					t.Fatal("connection below the limit was refused")
+				}
+				open = append(open, conn)
+			}
+			if echo(dial()) {
+				t.Fatal("connection above the limit was served")
+			}
+			for _, conn := range open {
+				if !echo(conn) {
+					t.Fatal("reaching the limit broke an open connection")
+				}
+			}
+			_ = open[0].Close()
+			deadline := time.Now().Add(testTimeout)
+			for !echo(dial()) {
+				if time.Now().After(deadline) {
+					t.Fatal("closing a connection did not make room for another")
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+		})
+	}
+}
+
+func TestHTTPTunnelRequestLimit(t *testing.T) {
+	for _, transport := range dataFlowTransports {
+		t.Run(string(transport), func(t *testing.T) {
+			finish := make(chan struct{})
+			var once sync.Once
+			release := func() { once.Do(func() { close(finish) }) }
+			arrived := make(chan struct{}, testTunnelLimit)
+			backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/slow" {
+					arrived <- struct{}{}
+					<-finish
+				}
+				_, _ = io.WriteString(w, "done")
+			}))
+			defer backend.Close()
+			defer release()
+			harness := startHTTPTunnelHarness(t, transport, backend.URL)
+
+			get := func(path string) (*http.Response, string, error) {
+				request, err := http.NewRequest(http.MethodGet, harness.publicServer.URL+path, nil)
+				if err != nil {
+					return nil, "", err
+				}
+				request.Host = harness.tunnelHost
+				response, err := (&http.Client{Timeout: testTimeout}).Do(request)
+				if err != nil {
+					return nil, "", err
+				}
+				defer response.Body.Close()
+				body, err := io.ReadAll(response.Body)
+				return response, string(body), err
+			}
+
+			slow := make(chan error, testTunnelLimit)
+			for range testTunnelLimit {
+				go func() {
+					_, body, err := get("/slow")
+					if err == nil && body != "done" {
+						err = fmt.Errorf("body %q", body)
+					}
+					slow <- err
+				}()
+			}
+			for range testTunnelLimit {
+				select {
+				case <-arrived:
+				case <-time.After(testTimeout):
+					t.Fatal("request below the limit did not reach the app")
+				}
+			}
+			response, _, err := get("/fast")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if response.StatusCode != http.StatusServiceUnavailable || response.Header.Get("X-Portr-Error-Reason") != "tunnel-busy" {
+				t.Fatalf("request above the limit got %d %v", response.StatusCode, response.Header)
+			}
+
+			release()
+			for range testTunnelLimit {
+				if err := <-slow; err != nil {
+					t.Fatalf("reaching the limit broke an open request: %v", err)
+				}
+			}
+			// A visitor can have the whole answer just before its slot is free.
+			deadline := time.Now().Add(testTimeout)
+			for {
+				response, body, err := get("/fast")
+				if err == nil && response.StatusCode == http.StatusOK && body == "done" {
+					break
+				}
+				if time.Now().After(deadline) {
+					t.Fatalf("request after the limit cleared: %v %q", err, body)
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+		})
 	}
 }

@@ -78,6 +78,8 @@ POSTGRES_DB=postgres
 | `PORTR_RESERVED_SUBDOMAIN_LIMIT` | Maximum reserved subdomains per team membership; use `0` to disable new reservations | `3` |
 | `PORTR_CLIENT_IP_HEADER` | Header in which your proxy passes the visitor's IP address, used for [rate limits](/docs/server/custom-reverse-proxy#rate-limits) | `X-Forwarded-For`, or `Fly-Client-IP` on Fly.io |
 | `PORTR_DB_MAX_CONNECTIONS` | Most connections Portr opens to PostgreSQL; keep it below what the database allows | `15` |
+| `PORTR_MAX_TCP_CONNECTIONS_PER_TUNNEL` | Most open connections per TCP tunnel; more are closed at once, `0` means no limit | `0` |
+| `PORTR_MAX_HTTP_REQUESTS_PER_TUNNEL` | Most requests at once per HTTP tunnel, counting open WebSockets; more get a 503 answer, `0` means no limit | `0` |
 | `PORTR_AUTO_MIGRATE` | Auto-run database migrations | `false` |
 | `CLOUDFLARE_API_TOKEN` | Cloudflare API token for SSL | Required (bundled Caddy) |
 
