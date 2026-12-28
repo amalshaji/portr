@@ -127,6 +127,20 @@ func TestDeleteTeam_OnlyByTheOwnerWithItsName(t *testing.T) {
 	d.call(d.member.UserID, "GET", teamPath+"users", "", http.StatusOK)
 }
 
+func TestDeleteTeam_IgnoresASubscriptionNobodyPaidInTime(t *testing.T) {
+	d := newDeletionTest(t)
+	set := func(status string, age time.Duration) {
+		d.db.Model(&models.Subscription{}).Where("razorpay_id = 'sub_1'").
+			Updates(map[string]any{"status": status, "status_at": time.Now().UTC().Add(-age)})
+	}
+	set("active", 60*24*time.Hour)
+	d.call(d.owner.UserID, "DELETE", teamPath, `{"name":"Acme"}`, http.StatusConflict)
+	set("created", 24*time.Hour)
+	d.call(d.owner.UserID, "DELETE", teamPath, `{"name":"Acme"}`, http.StatusConflict)
+	set("created", 26*time.Hour)
+	d.call(d.owner.UserID, "DELETE", teamPath, `{"name":"Acme"}`, http.StatusOK)
+}
+
 func TestDeleteTeam_EndsAccessAndKeepsTheAddresses(t *testing.T) {
 	d := newDeletionTest(t)
 	tunnels := service.New(&serverdb.Db{Conn: d.db})

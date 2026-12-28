@@ -16,6 +16,10 @@ import (
 // nobody else gets its addresses. The privacy page promises this time.
 const deletedTeamRetention = 30 * 24 * time.Hour
 
+// unpaidSubscriptionLifetime is a little longer than the 24 hours in which a new
+// subscription can be paid. After that nobody can pay it any more.
+const unpaidSubscriptionLifetime = 25 * time.Hour
+
 var (
 	ErrOwnerRequired      = errors.New("only the owner can do this")
 	ErrTeamNameMismatch   = errors.New("typed name is not the team's name")
@@ -93,7 +97,11 @@ func stopBilling(tx *gorm.DB, teamID uint) error {
 		return err
 	}
 	for i := range subscriptions {
-		if canCharge(&subscriptions[i]) {
+		subscription := &subscriptions[i]
+		if subscription.Status == "created" && time.Since(subscription.StatusAt) > unpaidSubscriptionLifetime {
+			continue
+		}
+		if canCharge(subscription) {
 			return ErrSubscriptionActive
 		}
 	}
