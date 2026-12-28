@@ -187,6 +187,22 @@ func (s *Client) closeTransport() error {
 	return transport.Close()
 }
 
+// refusedError is an answer from the portr server that retrying is unlikely to
+// change, such as a revoked secret key. During an outage a load balancer may
+// answer with the same status codes, but without portr's error message.
+type refusedError struct{ error }
+
+func (e refusedError) Unwrap() error { return e.error }
+
+func isRefusal(status int) bool {
+	switch status {
+	case http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden, http.StatusConflict:
+		return true
+	default:
+		return false
+	}
+}
+
 func CreateNewConnection(cfg config.ClientConfig) (string, error) {
 	return CreateNewConnectionWithContext(context.Background(), cfg)
 }
@@ -222,12 +238,17 @@ func CreateNewConnectionWithContext(ctx context.Context, cfg config.ClientConfig
 
 	if resp.StatusCode() != 200 {
 		if reqErr.Code == "reserved_subdomain" {
-			return "", ErrReservedSubdomain
+			return "", refusedError{ErrReservedSubdomain}
 		}
+		refused := reqErr.Message != "" && isRefusal(resp.StatusCode())
 		if reqErr.Message == "" {
 			reqErr.Message = resp.Status()
 		}
-		return "", fmt.Errorf("server error: %s", reqErr.Message)
+		err := fmt.Errorf("server error: %s", reqErr.Message)
+		if refused {
+			return "", refusedError{err}
+		}
+		return "", err
 	}
 	return response.ConnectionId, nil
 }
