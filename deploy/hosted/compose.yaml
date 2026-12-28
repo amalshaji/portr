@@ -1,0 +1,71 @@
+# Hosted Portr: app.portr.dev and portr.space. For your own server, use
+# docker-compose.prod.yaml instead.
+name: portr
+
+x-hardening: &hardening
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  # journald keeps logs for 30 days, see host/journald.conf.
+  logging:
+    driver: journald
+
+services:
+  server:
+    <<: *hardening
+    image: amalshaji/portr:${PORTR_VERSION:?set PORTR_VERSION in .env to a released version}
+    command: ["start", "all"]
+    # The host network carries 10,000 TCP tunnel ports without a proxy process
+    # for each. The firewalls keep 8000, 8001 and other internal ports private.
+    network_mode: host
+    env_file: server.env
+    environment:
+      PORTR_HOSTED: "true"
+      PORTR_DOMAIN: app.portr.dev
+      PORTR_TUNNEL_DOMAIN: portr.space
+      PORTR_SERVER_URL: app.portr.dev
+      PORTR_TRANSPORT: websocket
+      PORTR_WS_URL: connect.portr.space
+      PORTR_ADMIN_PORT: "8000"
+      PORTR_PROXY_PORT: "8001"
+      PORTR_AUTO_MIGRATE: "true"
+    volumes:
+      - ./secrets/db-ca.crt:/etc/portr/db-ca.crt:ro
+    tmpfs: [/tmp]
+    # Portr closes its tunnels within about 10 seconds.
+    stop_grace_period: 20s
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/api/v1/healthcheck"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 40s
+
+  caddy:
+    <<: *hardening
+    build: ./caddy
+    network_mode: host
+    cap_add: [NET_BIND_SERVICE]
+    env_file: caddy.env
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    tmpfs: [/run/caddy]
+    restart: unless-stopped
+
+  # Started by host/portr-backup.timer, never by `docker compose up`.
+  backup:
+    <<: *hardening
+    build: ./backup
+    profiles: [backup]
+    env_file: backup.env
+    volumes:
+      - ./secrets/db-ca.crt:/etc/portr/db-ca.crt:ro
+      - backup_work:/work
+
+volumes:
+  caddy_data: {}
+  caddy_config: {}
+  backup_work: {}
