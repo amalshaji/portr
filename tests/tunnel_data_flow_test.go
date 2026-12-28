@@ -618,7 +618,6 @@ func TestTunnelDataFlowRoutesByPath(t *testing.T) {
 }
 
 func runTunnelDataFlowRoutesByPath(t *testing.T, transport clientconfig.Transport) {
-	// Every service answers requests and websocket upgrades with its name and path.
 	startService := func(name string) (string, int) {
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.Header.Get("Upgrade") == "websocket" {

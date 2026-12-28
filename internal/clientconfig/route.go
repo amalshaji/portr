@@ -10,8 +10,6 @@ import (
 	"github.com/amalshaji/portr/internal/constants"
 )
 
-// Route sends requests under Path to a different local service than the
-// tunnel's own port.
 type Route struct {
 	Path   string `yaml:"path"`
 	Host   string `yaml:"host"`
@@ -33,22 +31,15 @@ func (r *Route) GetLocalAddr() string {
 	return net.JoinHostPort(r.Host, strconv.Itoa(r.Port))
 }
 
-// LocalScheme returns the scheme used to reach the route's service. It does not
-// inherit the tunnel's scheme.
 func (r *Route) LocalScheme() string {
 	return localScheme(r.Scheme)
 }
 
-// matches reports whether requestPath is the route's path or below it. Only whole
-// segments match, so /api does not match /apiary.
 func (r *Route) matches(requestPath string) bool {
 	rest, ok := strings.CutPrefix(requestPath, r.Path)
 	return ok && (rest == "" || rest[0] == '/')
 }
 
-// RouteFor returns the most specific route for a request path, or nil when the
-// tunnel's own port should serve it. Dot segments are resolved first, so
-// /api/../admin cannot reach /admin on the service behind /api.
 func (t *Tunnel) RouteFor(requestPath string) *Route {
 	requestPath = path.Clean(requestPath)
 	var best *Route

@@ -27,13 +27,11 @@ type Tunnel struct {
 	ResponseTemplate     string                   `yaml:"response_tmpl"`
 	ResponseTemplateFile string                   `yaml:"response_tmpl_file"`
 	RemotePort           int
-	PoolSize             int    `yaml:"pool_size"`
-	HostHeader           string `yaml:"host_header"`
-	Scheme               string `yaml:"scheme"`
-	BasicAuth            string `yaml:"basic_auth"`
-	// Routes sends some paths to other local services. Everything else goes to
-	// Port.
-	Routes []Route `yaml:"routes"`
+	PoolSize             int     `yaml:"pool_size"`
+	HostHeader           string  `yaml:"host_header"`
+	Scheme               string  `yaml:"scheme"`
+	BasicAuth            string  `yaml:"basic_auth"`
+	Routes               []Route `yaml:"routes"`
 }
 
 // HostHeaderRewrite sets the outbound Host header to the local address.

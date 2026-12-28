@@ -414,8 +414,6 @@ func TestWebSocketTunnelProxiesTCPToLocalService(t *testing.T) {
 func newClientTestDB(t *testing.T) *clientdb.Db {
 	t.Helper()
 
-	// A file database, as in production: with a shared in-memory cache, reads
-	// from the test lock tables and make the client drop writes.
 	db, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "client.sqlite")), &gorm.Config{
 		Logger: logger.Default.LogMode(logger.Silent),
 	})

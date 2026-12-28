@@ -280,14 +280,11 @@ func isLocalTLSError(err error) bool {
 		(errors.As(err, &opErr) && opErr.Op == "remote error")
 }
 
-// localTarget is a local service that requests are forwarded to.
 type localTarget struct {
 	scheme   string
 	endpoint string
 }
 
-// localTargetFor picks the local service for a request path. Paths without a
-// matching route go to defaultEndpoint.
 func (s *Client) localTargetFor(path, defaultEndpoint string) localTarget {
 	if route := s.config.Tunnel.RouteFor(path); route != nil {
 		return localTarget{scheme: route.LocalScheme(), endpoint: route.GetLocalAddr()}
@@ -295,9 +292,8 @@ func (s *Client) localTargetFor(path, defaultEndpoint string) localTarget {
 	return localTarget{scheme: s.config.Tunnel.LocalScheme(), endpoint: defaultEndpoint}
 }
 
-// localHTTPTransport returns the target's transport, which is shared by every
-// tunnel stream so connections to the local server are reused across streams
-// and requests.
+// localHTTPTransport returns the transport shared by every tunnel stream, so
+// connections to the local server are reused across streams and requests.
 func (s *Client) localHTTPTransport(target localTarget) *http.Transport {
 	s.localMu.Lock()
 	defer s.localMu.Unlock()
@@ -348,7 +344,6 @@ func (s *Client) closeLocalTransport() {
 	}
 }
 
-// localReverseProxy forwards requests to target and captures the exchange.
 func (s *Client) localReverseProxy(target localTarget) *httputil.ReverseProxy {
 	proxy := httputil.NewSingleHostReverseProxy(&url.URL{Scheme: target.scheme, Host: target.endpoint})
 	proxy.Transport = s.localHTTPTransport(target)
@@ -415,8 +410,6 @@ func (s *Client) localReverseProxy(target localTarget) *httputil.ReverseProxy {
 	return proxy
 }
 
-// httpTunnelReverseProxy serves one tunnel stream. A stream carries many
-// requests, so the target is picked per request.
 func (s *Client) httpTunnelReverseProxy(src net.Conn, localEndpoint string) {
 	defer src.Close()
 

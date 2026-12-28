@@ -15,7 +15,6 @@ import (
 	clientcfg "github.com/amalshaji/portr/internal/clientconfig"
 )
 
-// startNamedBackend answers with its name and the path and Host it received.
 func startNamedBackend(t *testing.T, name string) (addr string, opened *atomic.Int32) {
 	t.Helper()
 	opened = &atomic.Int32{}

@@ -73,7 +73,6 @@ func httpTunnelFromContext(c *cli.Context) (*config.Tunnel, error) {
 	}, nil
 }
 
-// parseRoutes reads --route values of the form /path=port or /path=host:port.
 func parseRoutes(values []string) ([]config.Route, error) {
 	var routes []config.Route
 	for _, value := range values {
