@@ -13,10 +13,13 @@ export const updateQueryParam = (
 ) => {
   urlParams.set(key, value)
   const newUrl = `${window.location.pathname}?${urlParams.toString()}`
-  window.history.pushState({}, "", newUrl)
+  window.history.replaceState({}, "", newUrl)
 }
 
-export const copyCodeToClipboard = (code: string) => {
+export const copyCodeToClipboard = (
+  code: string,
+  message = "Code copied to clipboard"
+) => {
   navigator.clipboard.writeText(code)
-  toast.success("Code copied to clipboard")
+  toast.success(message)
 }

@@ -38,7 +38,7 @@ export default function SegmentedControl<T extends string>({
       role="radiogroup"
       aria-label={ariaLabel}
       className={cn(
-        "flex w-fit items-center gap-0.5 rounded-md border border-border bg-muted/60 p-0.5",
+        "inline-flex w-fit shrink-0 rounded-md border p-0.5",
         className,
       )}
     >
@@ -54,10 +54,10 @@ export default function SegmentedControl<T extends string>({
             title={option.label}
             onClick={() => onChange(option.value)}
             className={cn(
-              "flex items-center justify-center rounded-sm text-xs font-medium outline-none transition-colors duration-(--portr-duration-micro) ease-portr focus-visible:ring-2 focus-visible:ring-ring",
-              variant === "icon" ? "size-7" : "px-2.5 py-1",
+              "flex h-7 items-center justify-center rounded-sm text-sm whitespace-nowrap transition-colors pointer-coarse:h-9",
+              variant === "icon" ? "w-7 pointer-coarse:w-9" : "px-2.5",
               selected
-                ? "bg-background text-foreground shadow-xs"
+                ? "bg-muted font-medium text-foreground"
                 : "text-muted-foreground hover:text-foreground",
             )}
           >

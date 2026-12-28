@@ -42,7 +42,7 @@ describe("AutoSignupSettings", () => {
       await screen.findByText("Auto signup settings could not be loaded."),
     ).toBeInTheDocument()
     expect(
-      screen.queryByRole("button", { name: "Save Settings" }),
+      screen.queryByRole("button", { name: "Save settings" }),
     ).not.toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument()
   })

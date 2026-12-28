@@ -88,6 +88,7 @@ func (h *Handler) GetAuthConfig(c *fiber.Ctx) error {
 		"google_auth_enabled": h.googleService != nil,
 		"password_enabled":    !h.config.Hosted,
 		"hosted":              h.config.Hosted,
+		"billing_enabled":     h.config.BillingEnabled(),
 	})
 }
 

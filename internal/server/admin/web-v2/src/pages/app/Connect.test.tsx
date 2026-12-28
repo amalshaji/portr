@@ -34,10 +34,7 @@ describe("Connect", () => {
     expect(
       screen.getByText("curl -sSf https://install.portr.dev | sh"),
     ).toBeInTheDocument()
-    // The commands are already numbered, so the step rail is left out here.
-    expect(
-      screen.queryByRole("heading", { name: "Install the client" }),
-    ).not.toBeInTheDocument()
+    expect(screen.getByText("portr http 3000")).toBeInTheDocument()
     expect(fetchMock).toHaveBeenCalledWith(
       "/api/v1/config/setup-script",
       expect.objectContaining({ headers: { "x-team-slug": "acme" } }),

@@ -11,6 +11,7 @@ import (
 
 	"github.com/amalshaji/portr/internal/server/admin/api/auth"
 	"github.com/amalshaji/portr/internal/server/admin/api/autosignup"
+	"github.com/amalshaji/portr/internal/server/admin/api/billing"
 	"github.com/amalshaji/portr/internal/server/admin/api/cli"
 	"github.com/amalshaji/portr/internal/server/admin/api/config"
 	"github.com/amalshaji/portr/internal/server/admin/api/connection"
@@ -71,7 +72,7 @@ func NewServer(cfg *serverConfig.AdminConfig, database *gorm.DB) *Server {
 	}))
 
 	https := strings.HasPrefix(cfg.DomainAddress(), "https://")
-	app.Use(middleware.SecurityHeaders(https, cfg.UseVite))
+	app.Use(middleware.SecurityHeaders(https, cfg.UseVite, cfg.BillingEnabled()))
 
 	app.Use(cors.New(cors.Config{
 		AllowOrigins:     cfg.DomainAddress(),
@@ -154,6 +155,9 @@ func (s *Server) setupRoutes() {
 	}
 	s.setupCLIRoutes(v1)
 	s.setupAdminRoutes(v1)
+	if s.config.BillingEnabled() {
+		s.setupBillingRoutes(v1)
+	}
 
 	s.app.Use("/static", filesystem.New(filesystem.Config{
 		Root:       http.FS(staticFS),
@@ -330,6 +334,15 @@ func (s *Server) setupAdminRoutes(v1 fiber.Router) {
 	adminGroup := v1.Group("/admin", s.auth.RequireAPIAuth)
 
 	adminGroup.Post("/users", teamHandler.AddUserWithAPIKey)
+}
+
+func (s *Server) setupBillingRoutes(v1 fiber.Router) {
+	handler := billing.NewHandler(s.config)
+	group := v1.Group("/billing", s.auth.RequireTeamUser, handler.RequireOwner)
+
+	group.Get("/plans", handler.ListPlans)
+	group.Post("/create-order", handler.CreateOrder)
+	group.Post("/verify-payment", handler.VerifyPayment)
 }
 
 func (s *Server) handleIndex(c *fiber.Ctx) error {
