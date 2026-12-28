@@ -283,20 +283,45 @@ func TestEmailCode_LimitsSendingAndGuessing(t *testing.T) {
 	}
 	b.mustSend("other@example.com")
 
-	// Wrong codes add up over new codes and other networks.
-	var last string
-	for i := range 6 {
-		guesser := c.browser(fmt.Sprintf("198.51.100.%d", i))
-		last = guesser.mustSend("target@example.com")
-		if i == 5 {
-			guesser.expect(last, http.StatusTooManyRequests, "rate_limited")
-			break
-		}
+	// Wrong codes add up over new codes.
+	guesser := c.browser("198.51.100.1")
+	for range 5 {
+		wrong := otherCode(guesser.mustSend("target@example.com"))
 		for range 5 {
-			if status, _ := guesser.verify(otherCode(last)); status != http.StatusBadRequest {
+			if status, _ := guesser.verify(wrong); status != http.StatusBadRequest {
 				t.Fatalf("guess: %d", status)
 			}
 		}
+	}
+	// They do not count against the owner of the address on another network.
+	owner := c.browser("192.0.2.7")
+	owner.expect(owner.mustSend("target@example.com"), http.StatusOK, "")
+
+	// Guesses from many networks run into a limit too.
+	limit := newCodeLimit()
+	for i := range 100 {
+		if _, ok := limit.allowTry(fmt.Sprintf("network %d", i), "target@example.com"); !ok {
+			t.Fatalf("try %d was refused", i)
+		}
+	}
+	if _, ok := limit.allowTry("one more network", "target@example.com"); ok {
+		t.Error("guesses from many networks are not limited")
+	}
+}
+
+func TestEmailCode_LimitsGuessingFromOneNetwork(t *testing.T) {
+	limit := newCodeLimit()
+	for range 25 {
+		if _, ok := limit.allowTry("network", "target@example.com"); !ok {
+			t.Fatal("refused too early")
+		}
+	}
+	if _, ok := limit.allowTry("network", "target@example.com"); ok {
+		t.Error("guesses are not limited")
+	}
+	limit.returnTry("network", "target@example.com")
+	if _, ok := limit.allowTry("network", "target@example.com"); !ok {
+		t.Error("a right code must not count")
 	}
 }
 
