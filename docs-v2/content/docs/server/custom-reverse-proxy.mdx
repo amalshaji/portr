@@ -132,6 +132,18 @@ Whatever proxy you use, on the wildcard vhost:
 
 The admin dashboard must be served from the root of the apex domain — it cannot be mounted under a path prefix.
 
+## Rate limits
+
+Portr limits failed logins, new tunnels and new subdomain reservations. A person who goes over a limit sees `Too many attempts` and how long to wait. The limits are per person and per network, and they start again when the server restarts.
+
+To tell networks apart, Portr reads the visitor's address from `X-Forwarded-For` on the dashboard's vhost, so your proxy must set it. If your proxy uses another header, name it:
+
+```bash
+PORTR_CLIENT_IP_HEADER=X-Real-IP
+```
+
+Portr only reads the header when the request comes from a local or private address. Without the header, only the per-person limits apply. If another service such as Cloudflare proxies your dashboard, use the header in which it passes the visitor's address, for example `CF-Connecting-IP`, and only accept traffic from that service. Otherwise, people behind the same edge server share one limit.
+
 ## Certificates
 
 - The certificates must cover both `example.com` and `*.example.com` (a single cert with both SANs, or one per vhost).

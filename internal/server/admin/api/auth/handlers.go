@@ -8,6 +8,7 @@ import (
 	"net/mail"
 	"strings"
 
+	"github.com/amalshaji/portr/internal/server/admin/middleware"
 	"github.com/amalshaji/portr/internal/server/admin/models"
 	"github.com/amalshaji/portr/internal/server/admin/services"
 	serverConfig "github.com/amalshaji/portr/internal/server/config"
@@ -31,6 +32,7 @@ type Handler struct {
 	store         *session.Store
 	githubService githubOAuthService
 	config        *serverConfig.AdminConfig
+	loginLimit    *loginLimit
 }
 
 func NewHandler(db *gorm.DB, store *session.Store, cfg *serverConfig.AdminConfig) *Handler {
@@ -44,6 +46,7 @@ func NewHandler(db *gorm.DB, store *session.Store, cfg *serverConfig.AdminConfig
 		store:         store,
 		githubService: githubService,
 		config:        cfg,
+		loginLimit:    newLoginLimit(),
 	}
 }
 
@@ -94,7 +97,7 @@ func (h *Handler) Login(c *fiber.Ctx) error {
 
 	input.Email = strings.TrimSpace(input.Email)
 	parsedEmail, parseErr := mail.ParseAddress(input.Email)
-	if input.Email == "" || parseErr != nil || parsedEmail.Address != input.Email {
+	if input.Email == "" || len(input.Email) > maxEmailLength || parseErr != nil || parsedEmail.Address != input.Email {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
 			"email": "Enter a valid email address",
 		})
@@ -104,6 +107,11 @@ func (h *Handler) Login(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
 			"password": "Password is required",
 		})
+	}
+
+	network := middleware.ClientNetwork(c, h.config.ClientIPHeader)
+	if wait, ok := h.loginLimit.start(network, input.Email); !ok {
+		return c.JSON(fiber.Map{"password": middleware.TooManyRequests(c, wait)})
 	}
 
 	// Check if this is the first user. A failed count must never be treated as
@@ -167,19 +175,23 @@ func (h *Handler) Login(c *fiber.Ctx) error {
 	} else {
 		// Find existing user
 		err = h.db.Where("email = ?", input.Email).First(&user).Error
-		if err != nil {
-			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
-				"email": "User does not exist",
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			user = nil
+		} else if err != nil {
+			log.Error("Failed to load user", "error", err)
+			return c.Status(fiber.StatusServiceUnavailable).JSON(fiber.Map{
+				"email": "Service unavailable, please try again later",
 			})
 		}
 
-		// Check password
+		// The answer is the same whether the account or the password is wrong.
 		if !user.CheckPassword(input.Password) {
 			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
-				"password": "Password is incorrect",
+				"password": "Email or password is incorrect",
 			})
 		}
 	}
+	h.loginLimit.succeeded(network, input.Email)
 
 	// Create session
 	session := models.NewSession(user.ID)

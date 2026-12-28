@@ -65,13 +65,22 @@ const (
 	threads    = 4
 )
 
+// Each hash uses 64 MB, so only a few run at the same time.
+var hashSlots = make(chan struct{}, 4)
+
+func hashPassword(password string, salt []byte) []byte {
+	hashSlots <- struct{}{}
+	defer func() { <-hashSlots }()
+	return argon2.IDKey([]byte(password), salt, timeParam, memory, threads, keyLength)
+}
+
 func (u *User) SetPassword(password string) error {
 	salt := make([]byte, saltLength)
 	if _, err := rand.Read(salt); err != nil {
 		return err
 	}
 
-	hash := argon2.IDKey([]byte(password), salt, timeParam, memory, threads, keyLength)
+	hash := hashPassword(password, salt)
 
 	// Generate PHC format: $argon2id$v=19$m=65536,t=3,p=4$base64salt$base64hash
 	saltB64 := base64.RawStdEncoding.EncodeToString(salt)
@@ -82,8 +91,11 @@ func (u *User) SetPassword(password string) error {
 	return nil
 }
 
+// CheckPassword takes the same time when u is nil or has no password, so the
+// response time does not tell whether an account exists.
 func (u *User) CheckPassword(password string) bool {
-	if u.Password == nil {
+	if u == nil || u.Password == nil {
+		hashPassword(password, make([]byte, saltLength))
 		return false
 	}
 
@@ -126,7 +138,7 @@ func (u *User) checkPasswordPHC(password string) bool {
 		return false
 	}
 
-	hash := argon2.IDKey([]byte(password), salt, timeParam, memory, threads, keyLength)
+	hash := hashPassword(password, salt)
 
 	if len(hash) != len(storedHash) {
 		return false
@@ -154,7 +166,7 @@ func (u *User) checkPasswordOldFormat(password string) bool {
 	salt := decoded[:saltLength]
 	storedHash := decoded[saltLength:]
 
-	hash := argon2.IDKey([]byte(password), salt, timeParam, memory, threads, keyLength)
+	hash := hashPassword(password, salt)
 
 	if len(hash) != len(storedHash) {
 		return false

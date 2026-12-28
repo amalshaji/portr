@@ -47,6 +47,8 @@ type AdminConfig struct {
 	Domain                 string
 	TunnelDomain           string
 	ReservedSubdomainLimit int
+	// ClientIPHeader is where the reverse proxy puts the visitor's address.
+	ClientIPHeader         string
 	Debug                  bool
 	UseVite                bool
 	GithubClientID         string
@@ -186,6 +188,7 @@ func new() *Config {
 			Domain:                 adminDomain,
 			TunnelDomain:           tunnelDomain,
 			ReservedSubdomainLimit: reservedSubdomainLimit,
+			ClientIPHeader:         clientIPHeader(),
 			Debug:                  os.Getenv("PORTR_ADMIN_DEBUG") == "true",
 			UseVite:                os.Getenv("PORTR_ADMIN_USE_VITE") == "true",
 			GithubClientID:         os.Getenv("PORTR_ADMIN_GITHUB_CLIENT_ID"),
@@ -197,6 +200,18 @@ func new() *Config {
 			SshHostKeyVerification: sshHostKey != "",
 		},
 	}
+}
+
+// clientIPHeader defaults to Fly-Client-IP on Fly.io, which ends X-Forwarded-For
+// with the app's own address.
+func clientIPHeader() string {
+	if header := strings.TrimSpace(os.Getenv("PORTR_CLIENT_IP_HEADER")); header != "" {
+		return header
+	}
+	if os.Getenv("FLY_APP_NAME") != "" {
+		return "Fly-Client-IP"
+	}
+	return "X-Forwarded-For"
 }
 
 func (c *Config) HttpTunnelUrl(subdomain string) string {

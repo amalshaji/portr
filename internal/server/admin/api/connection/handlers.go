@@ -8,7 +8,9 @@ import (
 
 	"github.com/amalshaji/portr/internal/server/admin/middleware"
 	"github.com/amalshaji/portr/internal/server/admin/models"
+	"github.com/amalshaji/portr/internal/server/admin/ratelimit"
 	"github.com/amalshaji/portr/internal/server/admin/services"
+	serverConfig "github.com/amalshaji/portr/internal/server/config"
 	"github.com/amalshaji/portr/internal/utils"
 	"github.com/gofiber/fiber/v2"
 	"github.com/gofiber/fiber/v2/middleware/session"
@@ -19,13 +21,17 @@ type Handler struct {
 	db          *gorm.DB
 	store       *session.Store
 	connections *services.ConnectionService
+	limit       *middleware.RequestLimit
 }
 
-func NewHandler(db *gorm.DB, store *session.Store) *Handler {
+func NewHandler(db *gorm.DB, store *session.Store, cfg *serverConfig.AdminConfig) *Handler {
 	return &Handler{
 		db:          db,
 		store:       store,
 		connections: services.NewConnectionService(db),
+		limit: middleware.NewRequestLimit(cfg.ClientIPHeader,
+			ratelimit.Rule{Burst: 100, Every: 2 * time.Second},
+			ratelimit.Rule{Burst: 300, Every: 500 * time.Millisecond}),
 	}
 }
 
@@ -203,6 +209,10 @@ func (h *Handler) CreateConnection(c *fiber.Ctx) error {
 		input.Subdomain = &subdomain
 	}
 
+	if wait, ok := h.limit.AllowNetwork(c); !ok {
+		return tooManyTunnels(c, wait)
+	}
+
 	// Find team user by secret key
 	var teamUser models.TeamUser
 	err := h.db.Preload("Team").Where("secret_key = ?", secretKey).First(&teamUser).Error
@@ -210,6 +220,10 @@ func (h *Handler) CreateConnection(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{
 			"message": "Invalid secret key",
 		})
+	}
+
+	if wait, ok := h.limit.AllowPerson(teamUser.ID); !ok {
+		return tooManyTunnels(c, wait)
 	}
 
 	connection, err := h.connections.Create(c.UserContext(), &teamUser, input.ConnectionType, input.Subdomain)
@@ -220,6 +234,11 @@ func (h *Handler) CreateConnection(c *fiber.Ctx) error {
 	return c.JSON(fiber.Map{
 		"connection_id": connection.ID,
 	})
+}
+
+func tooManyTunnels(c *fiber.Ctx, wait time.Duration) error {
+	message := middleware.TooManyRequests(c, wait)
+	return c.JSON(fiber.Map{"code": "rate_limited", "message": message})
 }
 
 func handleCreateConnectionError(c *fiber.Ctx, err error) error {
