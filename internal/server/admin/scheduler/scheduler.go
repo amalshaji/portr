@@ -62,6 +62,12 @@ func New(db *gorm.DB, hosted bool) *Scheduler {
 			Function: func(s *Scheduler) error {
 				return services.NewTeamDomainService(s.db).Recheck(context.Background())
 			},
+		}, Job{
+			Name:     "Remove deleted teams",
+			Interval: 1 * time.Hour,
+			Function: func(s *Scheduler) error {
+				return services.NewTeamService(s.db, true).RemoveDeleted(context.Background())
+			},
 		})
 	}
 	return s

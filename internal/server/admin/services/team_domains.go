@@ -209,7 +209,7 @@ func openTeams(db *gorm.DB, user *models.User) *gorm.DB {
 		Joins("JOIN team_domain ON team_domain.team_id = team.id").
 		Where("team.auto_signup = ? AND team_domain.domain = ? AND team_domain.found_at > ?", true, domain, models.DomainTrustedSince()).
 		Where("NOT EXISTS (SELECT 1 FROM team_users WHERE team_users.team_id = team.id AND team_users.user_id = ?)", user.ID).
-		Where("NOT EXISTS (SELECT 1 FROM team_removal WHERE team_removal.team_id = team.id AND team_removal.user_id = ?)", user.ID)
+		Where("NOT EXISTS (?)", removalsOf(db.Session(&gorm.Session{NewDB: true}).Model(&models.TeamRemoval{}).Select("1").Where("team_removal.team_id = team.id"), user.ID))
 }
 
 // Join adds the user to a team as a member. An address that was theirs once is
@@ -231,7 +231,11 @@ func (s *TeamDomainService) Join(ctx context.Context, user *models.User, session
 		if !session.Proves(user.Email) {
 			return ErrEmailNotProved
 		}
-		return addMember(tx, team.ID, user.ID, models.RoleMember)
+		err = addMember(tx, team.ID, user.ID, models.RoleMember)
+		if errors.Is(err, ErrTeamNotFound) {
+			return ErrCannotJoin
+		}
+		return err
 	})
 	if err != nil {
 		return nil, err
