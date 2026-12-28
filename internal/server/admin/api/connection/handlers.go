@@ -215,7 +215,7 @@ func (h *Handler) CreateConnection(c *fiber.Ctx) error {
 
 	// Find team user by secret key
 	var teamUser models.TeamUser
-	err := h.db.Preload("Team").Where("secret_key = ?", secretKey).First(&teamUser).Error
+	err := h.db.Preload("Team").Preload("User").Where("secret_key = ?", secretKey).First(&teamUser).Error
 	if err != nil {
 		return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{
 			"message": "Invalid secret key",

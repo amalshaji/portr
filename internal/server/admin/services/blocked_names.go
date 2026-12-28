@@ -4,6 +4,8 @@ import (
 	"errors"
 	"slices"
 	"strings"
+
+	"github.com/amalshaji/portr/internal/server/admin/models"
 )
 
 var ErrSubdomainBlocked = errors.New("subdomain is blocked")
@@ -19,7 +21,7 @@ var blockedNames = []string{
 	"mail", "mx", "ns", "ns1", "ns2", "oauth", "password", "pay", "payment",
 	"payments", "pop", "pop3", "postmaster", "proxy", "register", "root",
 	"secure", "sign-in", "sign-up", "signin", "smtp", "ssh", "sso", "system",
-	"tunnel", "tunnels", "verify", "vpn", "webmail", "webmaster", "wpad", "ws",
+	"tunnel", "tunnels", "uptime", "verify", "vpn", "webmail", "webmaster", "wpad", "ws",
 }
 
 // blockedBrands are often imitated to steal passwords. They are blocked on
@@ -57,6 +59,12 @@ func IsBlockedSubdomain(name string) bool {
 		strings.HasPrefix(name, "xn--") || // shows as other letters in a browser
 		imitatesBrand(name) ||
 		imitatesBrand(lookalikeDigits.Replace(name))
+}
+
+// mayNotUse reports whether the member is refused a blocked name. Staff may use
+// them, for example for a tunnel that monitoring checks.
+func mayNotUse(teamUser *models.TeamUser, subdomain string) bool {
+	return IsBlockedSubdomain(subdomain) && !teamUser.User.IsSuperuser
 }
 
 func imitatesBrand(name string) bool {

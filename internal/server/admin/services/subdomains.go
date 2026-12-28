@@ -133,7 +133,7 @@ func (s *SubdomainService) List(ctx context.Context, teamUser *models.TeamUser) 
 }
 
 func (s *SubdomainService) Reserve(ctx context.Context, member *models.TeamUser, subdomain string, limit int) (*ReservedSubdomain, error) {
-	if s.hosted && IsBlockedSubdomain(subdomain) {
+	if s.hosted && mayNotUse(member, subdomain) {
 		return nil, ErrSubdomainBlocked
 	}
 
