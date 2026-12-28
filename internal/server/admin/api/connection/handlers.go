@@ -16,16 +16,18 @@ import (
 )
 
 type Handler struct {
-	db          *gorm.DB
-	store       *session.Store
-	connections *services.ConnectionService
+	db           *gorm.DB
+	store        *session.Store
+	connections  *services.ConnectionService
+	tunnelDomain string
 }
 
-func NewHandler(db *gorm.DB, store *session.Store) *Handler {
+func NewHandler(db *gorm.DB, store *session.Store, tunnelDomain string) *Handler {
 	return &Handler{
-		db:          db,
-		store:       store,
-		connections: services.NewConnectionService(db),
+		db:           db,
+		store:        store,
+		connections:  services.NewConnectionService(db),
+		tunnelDomain: tunnelDomain,
 	}
 }
 
@@ -162,8 +164,9 @@ func (h *Handler) GetConnections(c *fiber.Ctx) error {
 	}
 
 	return c.JSON(fiber.Map{
-		"count": total,
-		"data":  items,
+		"count":       total,
+		"data":        items,
+		"base_domain": h.tunnelDomain,
 	})
 }
 

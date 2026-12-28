@@ -13,7 +13,7 @@ export const updateQueryParam = (
 ) => {
   urlParams.set(key, value)
   const newUrl = `${window.location.pathname}?${urlParams.toString()}`
-  window.history.pushState({}, "", newUrl)
+  window.history.replaceState({}, "", newUrl)
 }
 
 export const copyCodeToClipboard = (code: string) => {

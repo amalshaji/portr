@@ -183,7 +183,7 @@ func (s *Server) setupTeamRoutes(v1 fiber.Router) {
 }
 
 func (s *Server) setupConnectionRoutes(v1 fiber.Router) {
-	connHandler := connection.NewHandler(s.db.DB, s.store)
+	connHandler := connection.NewHandler(s.db.DB, s.store, s.config.TunnelDomain)
 	connGroup := v1.Group("/connections")
 
 	connGroup.Get("/", s.auth.RequireTeamUser, connHandler.GetConnections)
