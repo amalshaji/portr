@@ -1,8 +1,7 @@
 import { useEffect, useState } from "react"
 import { useParams } from "react-router-dom"
-import { LoaderCircle } from "lucide-react"
+import { Check, LoaderCircle } from "lucide-react"
 import { toast } from "sonner"
-import Panel from "@/components/Panel"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { openCheckout, type CheckoutOrder } from "@/lib/razorpay"
@@ -11,7 +10,7 @@ import { useUserStore } from "@/lib/store"
 interface Plan {
   id: string
   name: string
-  people: string
+  features: string[]
   amount: number
 }
 
@@ -72,53 +71,70 @@ export default function Billing() {
 
   if (currentUser && !isOwner) {
     return (
-      <p className="text-muted-foreground">
-        Only the team owner can see billing.
+      <p className="rounded-xl border border-dashed px-6 py-12 text-center text-muted-foreground">
+        Only the team’s owner can see billing.
       </p>
     )
   }
 
   return (
-    <Panel
-      title="Plans"
-      description="Payments are in test mode. No money moves, and paying does not turn a plan on yet."
-      flush
-    >
+    <>
+      <p className="text-muted-foreground">
+        Payments are in test mode. No money moves, and paying does not turn a
+        plan on yet.
+      </p>
       {error && (
-        <p role="alert" className="border-b px-5 py-3 text-sm text-destructive">
+        <p
+          role="alert"
+          className="rounded-xl border border-destructive p-5 font-medium"
+        >
           {error}
         </p>
       )}
-      {!plans && !error && (
-        <div className="p-5">
-          <Skeleton className="h-4 w-full max-w-60" />
+      {!plans && !error && <Skeleton className="h-96 w-full rounded-xl" />}
+      {plans && (
+        <div className="grid rounded-xl border max-md:divide-y md:grid-cols-2 md:divide-x">
+          {plans.map((plan) => (
+            <section
+              key={plan.id}
+              aria-label={plan.name}
+              className="flex flex-col p-6 sm:p-7"
+            >
+              <h2 className="text-lg font-semibold tracking-tight">
+                {plan.name}
+              </h2>
+              <p className="mt-4">
+                <span className="text-[52px] leading-none font-semibold tracking-[-0.03em] tabular-nums">
+                  {rupees(plan.amount)}
+                </span>
+                <span className="ml-2 text-muted-foreground">a month</span>
+              </p>
+              <ul className="mt-6 mb-7 space-y-2.5 text-[15px]">
+                {plan.features.map((feature) => (
+                  <li key={feature} className="flex gap-3">
+                    <Check
+                      className="mt-1 size-4 shrink-0 text-live-ink"
+                      aria-hidden="true"
+                    />
+                    {feature}
+                  </li>
+                ))}
+              </ul>
+              <Button
+                size="lg"
+                variant={plan.id === "team" ? "default" : "outline"}
+                className="mt-auto w-full"
+                disabled={paying !== null}
+                onClick={() => void pay(plan)}
+              >
+                {paying === plan.id && <LoaderCircle className="animate-spin" />}
+                Choose {plan.name}
+              </Button>
+            </section>
+          ))}
         </div>
       )}
-      <ul className="divide-y">
-        {plans?.map((plan) => (
-          <li
-            key={plan.id}
-            className="flex items-center justify-between gap-4 px-5 py-4"
-          >
-            <div>
-              <p className="font-medium">{plan.name}</p>
-              <p className="text-sm text-muted-foreground">
-                {rupees(plan.amount)} a month · {plan.people}
-              </p>
-            </div>
-            <Button
-              variant="outline"
-              disabled={paying !== null}
-              aria-label={`Pay ${rupees(plan.amount)} for ${plan.name}`}
-              onClick={() => void pay(plan)}
-            >
-              {paying === plan.id && <LoaderCircle className="animate-spin" />}
-              Pay {rupees(plan.amount)}
-            </Button>
-          </li>
-        ))}
-      </ul>
-    </Panel>
+    </>
   )
 }
 

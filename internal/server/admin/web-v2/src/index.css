@@ -38,6 +38,7 @@
   --color-ring: var(--ring);
   --color-chart-1: var(--foreground);
   --color-live: var(--live);
+  --color-live-ink: var(--live-ink);
   --color-code-key: var(--code-key);
   --color-code-string: var(--code-string);
   --color-code-number: var(--code-number);
@@ -69,6 +70,7 @@
   --destructive: #c8102e;
   --destructive-foreground: #fff;
   --live: #39cbd1;
+  --live-ink: #0b7d83;
   --code-key: #0b5cc4;
   --code-string: #1a7431;
   --code-number: #8a3ffc;
@@ -90,6 +92,7 @@
   --ring: #39cbd1;
   --destructive: #ff6166;
   --destructive-foreground: #000;
+  --live-ink: #5fdfe4;
   --code-key: #6cb2ff;
   --code-string: #6fce82;
   --code-number: #c39bff;

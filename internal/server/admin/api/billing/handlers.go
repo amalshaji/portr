@@ -16,17 +16,30 @@ import (
 const currency = "INR"
 
 type plan struct {
-	ID     string `json:"id"`
-	Name   string `json:"name"`
-	People string `json:"people"`
+	ID       string   `json:"id"`
+	Name     string   `json:"name"`
+	Features []string `json:"features"`
 	// Amount is the monthly price in paise.
 	Amount int `json:"amount"`
 }
 
 // The server owns the prices: the browser only says which plan it wants.
 var plans = []plan{
-	{ID: "solo", Name: "Solo", People: "1 person", Amount: 9900},
-	{ID: "team", Name: "Team", People: "Up to 10 people", Amount: 49900},
+	{ID: "solo", Name: "Solo", Amount: 9900, Features: []string{
+		"One person",
+		"3 HTTP or WebSocket tunnels at once",
+		"1 TCP tunnel at once",
+		"3 reserved subdomains",
+		"10 GB of data a month",
+	}},
+	{ID: "team", Name: "Team", Amount: 49900, Features: []string{
+		"Up to 10 people, one flat price",
+		"20 HTTP or WebSocket tunnels at once",
+		"5 TCP tunnels at once",
+		"20 reserved subdomains",
+		"50 GB of data a month, shared",
+		"Roles, invites and a shared client template",
+	}},
 }
 
 type Handler struct {

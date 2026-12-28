@@ -54,7 +54,7 @@ function stubServer(verify = new Response('{"verified":true}')) {
         ? new Response(
             JSON.stringify({
               plans: [
-                { id: "team", name: "Team", people: "Up to 10", amount: 49900 },
+                { id: "team", name: "Team", features: ["Up to 10 people"], amount: 49900 },
               ],
             }),
           )
@@ -82,7 +82,7 @@ async function pay() {
       </Routes>
     </MemoryRouter>,
   )
-  fireEvent.click(await screen.findByRole("button", { name: /Pay ₹499/ }))
+  fireEvent.click(await screen.findByRole("button", { name: "Choose Team" }))
 }
 
 const setRole = (role: string) =>
@@ -144,7 +144,7 @@ describe("Billing", () => {
     await waitFor(() => expect(toast.info).toHaveBeenCalled())
     expect(toast.error).toHaveBeenCalledWith("Card declined")
     expect(fetchMock).toHaveBeenCalledTimes(2)
-    expect(screen.getByRole("button", { name: /Pay ₹499/ })).toBeEnabled()
+    expect(screen.getByRole("button", { name: "Choose Team" })).toBeEnabled()
   })
 
   it("asks the server nothing for people who are not the owner", () => {
@@ -156,7 +156,7 @@ describe("Billing", () => {
       </MemoryRouter>,
     )
 
-    expect(screen.getByText(/Only the team owner/)).toBeInTheDocument()
+    expect(screen.getByText(/Only the team’s owner/)).toBeInTheDocument()
     expect(fetchMock).not.toHaveBeenCalled()
   })
 })
