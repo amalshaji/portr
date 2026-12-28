@@ -35,6 +35,8 @@ type Team struct {
 	GivenPlanUntil *time.Time `json:"-"`
 	// SuspendedReason is a note for staff. The team never sees it.
 	SuspendedReason string `gorm:"type:text;not null;default:''" json:"-"`
+	// ReservedSubdomainLimit replaces the hosted server's limit for this team.
+	ReservedSubdomainLimit *int `json:"-"`
 }
 
 func (Team) TableName() string {

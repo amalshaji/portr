@@ -59,6 +59,7 @@ type connectionService interface {
 type session struct {
 	id         string
 	connection *db.Connection
+	openedAt   time.Time
 	conn       io.Closer
 	// mux carries v2 sessions; v1 sessions use writer and streams instead.
 	mux     *yamux.Session
@@ -259,6 +260,7 @@ func (m *Manager) handle(conn *websocket.Conn) {
 	sess := &session{
 		id:         ulid.Make().String(),
 		connection: reserved,
+		openedAt:   time.Now(),
 		conn:       conn,
 		writer:     writer,
 		ready:      make(chan struct{}),
@@ -398,6 +400,9 @@ func (m *Manager) checkRoutableLocked(sess *session) error {
 	if m.shuttingDown {
 		return fmt.Errorf("websocket tunnel manager is shutting down")
 	}
+	if err := m.checkLimitsLocked(sess.connection); err != nil {
+		return err
+	}
 	if sess.connection.Type != string(constants.Http) {
 		return nil
 	}
@@ -409,6 +414,28 @@ func (m *Manager) checkRoutableLocked(sess *session) error {
 		}
 	}
 	return nil
+}
+
+// checkLimitsLocked refuses a tunnel over the team's plan, and a client over
+// the most that one tunnel may have. All of a team's tunnels are on this
+// server, so the open sessions are the count.
+func (m *Manager) checkLimitsLocked(conn *db.Connection) error {
+	if clients := m.liveByID[conn.ID]; clients > 0 {
+		if limit := m.config.MaxClientsPerTunnel; limit > 0 && clients >= limit {
+			return fmt.Errorf("a tunnel can have %d client connections at once. Lower pool_size, or close another client", limit)
+		}
+		return nil
+	}
+	if conn.Team.MaxTunnels(conn.Type) == 0 {
+		return nil
+	}
+	open := make(map[string]bool)
+	for _, other := range m.sessions {
+		if other.connection.CreatedBy.TeamID == conn.CreatedBy.TeamID && other.connection.Type == conn.Type {
+			open[other.connection.ID] = true
+		}
+	}
+	return conn.Team.RefuseTunnel(conn.Type, len(open))
 }
 
 func (m *Manager) unregisterSession(sess *session) {

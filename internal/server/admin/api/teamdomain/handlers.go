@@ -9,6 +9,8 @@ import (
 	"github.com/amalshaji/portr/internal/server/admin/middleware"
 	"github.com/amalshaji/portr/internal/server/admin/models"
 	"github.com/amalshaji/portr/internal/server/admin/services"
+	serverConfig "github.com/amalshaji/portr/internal/server/config"
+	"github.com/amalshaji/portr/internal/server/teamrules"
 	"github.com/charmbracelet/log"
 	"github.com/gofiber/fiber/v2"
 	"gorm.io/gorm"
@@ -18,8 +20,8 @@ type Handler struct {
 	domains *services.TeamDomainService
 }
 
-func NewHandler(db *gorm.DB) *Handler {
-	return &Handler{domains: services.NewTeamDomainService(db)}
+func NewHandler(db *gorm.DB, cfg *serverConfig.AdminConfig) *Handler {
+	return &Handler{domains: services.NewTeamDomainService(db, services.NewMailer(cfg))}
 }
 
 type domainResponse struct {
@@ -136,7 +138,10 @@ func (h *Handler) Join(c *fiber.Ctx) error {
 
 func domainError(c *fiber.Ctx, err error) error {
 	var limited *services.RateLimitError
+	var refusal *teamrules.Refusal
 	switch {
+	case errors.As(err, &refusal):
+		return codeError(c, fiber.StatusForbidden, refusal.Code, refusal.Message)
 	case errors.As(err, &limited):
 		message := middleware.TooManyRequests(c, limited.Wait)
 		return c.JSON(fiber.Map{"code": "rate_limited", "message": message})

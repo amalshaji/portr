@@ -21,10 +21,13 @@ type teamDomainTest struct {
 
 func newTeamDomainTest(t *testing.T) *teamDomainTest {
 	db := newAutoSignupServiceTestDB(t)
-	if err := db.AutoMigrate(&models.TeamDomain{}, &models.TeamRemoval{}); err != nil {
+	if err := db.AutoMigrate(&models.TeamDomain{}, &models.TeamRemoval{}, &models.Plan{}, &models.Subscription{}); err != nil {
 		t.Fatal(err)
 	}
-	d := &teamDomainTest{TeamDomainService: NewTeamDomainService(db), t: t, records: map[string][]string{}}
+	if err := db.Create(&models.Plan{ID: models.PlanTeam, Name: "Team", MaxPeople: 10}).Error; err != nil {
+		t.Fatal(err)
+	}
+	d := &teamDomainTest{TeamDomainService: NewTeamDomainService(db, nil), t: t, records: map[string][]string{}}
 	d.lookupTXT = func(_ context.Context, name string) ([]string, error) {
 		if d.dnsErr != nil {
 			return nil, d.dnsErr

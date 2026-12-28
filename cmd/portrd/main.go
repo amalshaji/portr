@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -109,6 +110,20 @@ func newApp() *cli.App {
 				},
 			},
 			{
+				Name:      "set-subdomain-limit",
+				Usage:     "Change how many subdomains a hosted team can reserve",
+				ArgsUsage: "<team> <number|default>",
+				Action: func(c *cli.Context) error {
+					if c.NArg() != 2 {
+						return errors.New("usage: portrd set-subdomain-limit <team> <number|default>")
+					}
+					cfg := configpkg.Load("")
+					database := db.New(&cfg.Database)
+					database.Connect()
+					return setSubdomainLimit(c.Context, database.Conn, c.Args().Get(0), c.Args().Get(1))
+				},
+			},
+			{
 				Name:      "send-test-email",
 				Usage:     "Check the mail settings by sending an email",
 				ArgsUsage: "<address>",
@@ -156,15 +171,43 @@ func makeSuperuser(database *gorm.DB, email string) error {
 	return nil
 }
 
-// givePlan finds the team by its slug, the name in its dashboard address.
-func givePlan(ctx context.Context, database *gorm.DB, slug, plan, lastDay string) error {
+// findTeam finds a team by its slug, the name in its dashboard address.
+func findTeam(ctx context.Context, database *gorm.DB, slug string) (*models.Team, error) {
 	var team models.Team
 	err := database.WithContext(ctx).Where("slug = ?", slug).First(&team).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return fmt.Errorf("no team is called %s, use the name in its dashboard address", slug)
+		return nil, fmt.Errorf("no team is called %s, use the name in its dashboard address", slug)
 	}
 	if err != nil {
-		return fmt.Errorf("failed to find the team: %w", err)
+		return nil, fmt.Errorf("failed to find the team: %w", err)
+	}
+	return &team, nil
+}
+
+func setSubdomainLimit(ctx context.Context, database *gorm.DB, slug, value string) error {
+	team, err := findTeam(ctx, database, slug)
+	if err != nil {
+		return err
+	}
+	var limit *int
+	if value != "default" {
+		number, err := strconv.Atoi(value)
+		if err != nil || number < 0 {
+			return fmt.Errorf("%s is not a number or \"default\"", value)
+		}
+		limit = &number
+	}
+	if err := database.WithContext(ctx).Model(team).Update("reserved_subdomain_limit", limit).Error; err != nil {
+		return fmt.Errorf("failed to change the limit: %w", err)
+	}
+	log.Info("Changed how many subdomains the team can reserve", "team", team.Slug, "limit", value)
+	return nil
+}
+
+func givePlan(ctx context.Context, database *gorm.DB, slug, plan, lastDay string) error {
+	team, err := findTeam(ctx, database, slug)
+	if err != nil {
+		return err
 	}
 	if plan == "none" {
 		plan = ""

@@ -10,6 +10,7 @@ import (
 
 	"github.com/amalshaji/portr/internal/server/admin/models"
 	"github.com/amalshaji/portr/internal/server/admin/ratelimit"
+	"github.com/amalshaji/portr/internal/server/teamrules"
 	"github.com/charmbracelet/log"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -43,6 +44,7 @@ type InviteService struct {
 	// person can cause and one address can get.
 	sentBy *ratelimit.Limiter
 	sentTo *ratelimit.Limiter
+	full   *fullTeamNotice
 }
 
 func NewInviteService(db *gorm.DB, mailer Mailer, baseURL string) *InviteService {
@@ -52,6 +54,7 @@ func NewInviteService(db *gorm.DB, mailer Mailer, baseURL string) *InviteService
 		baseURL: baseURL,
 		sentBy:  ratelimit.New(ratelimit.Rule{Burst: 30, Every: 2 * time.Minute}),
 		sentTo:  ratelimit.New(ratelimit.Rule{Burst: 5, Every: 10 * time.Minute}),
+		full:    newFullTeamNotice(db, mailer),
 	}
 }
 
@@ -99,6 +102,9 @@ func (s *InviteService) Create(ctx context.Context, actor *models.TeamUser, emai
 		ExpiresAt:   time.Now().UTC().Add(inviteLifetime),
 	}
 	err := db.Transaction(func(tx *gorm.DB) error {
+		if err := checkRoomForInvite(tx, actor.TeamID, email); err != nil {
+			return err
+		}
 		// An expired invite is replaced.
 		if err := tx.Where("team_id = ? AND email = ? AND expires_at <= ?", actor.TeamID, email, time.Now().UTC()).
 			Delete(&models.TeamInvite{}).Error; err != nil {
@@ -127,6 +133,27 @@ func (s *InviteService) Create(ctx context.Context, actor *models.TeamUser, emai
 	return &invite, nil
 }
 
+// checkRoomForInvite counts an open invite as a person, so that everyone who
+// gets one can join.
+func checkRoomForInvite(tx *gorm.DB, teamID uint, email string) error {
+	if err := lockTeam(tx, teamID); err != nil {
+		return err
+	}
+	var members, invites int64
+	if err := tx.Model(&models.TeamUser{}).Where("team_id = ?", teamID).Count(&members).Error; err != nil {
+		return err
+	}
+	if err := tx.Model(&models.TeamInvite{}).
+		Where("team_id = ? AND email <> ? AND expires_at > ?", teamID, email, time.Now().UTC()).Count(&invites).Error; err != nil {
+		return err
+	}
+	rules, err := teamrules.LoadOne(tx.Statement.Context, tx, teamID)
+	if err != nil {
+		return err
+	}
+	return rules.RefusePerson(members + invites)
+}
+
 // Resend sends a new link, which replaces the old one, and starts the 7 days
 // again.
 func (s *InviteService) Resend(ctx context.Context, actor *models.TeamUser, inviteID uint) (*models.TeamInvite, error) {
@@ -137,6 +164,13 @@ func (s *InviteService) Resend(ctx context.Context, actor *models.TeamUser, invi
 		return nil, ErrInviteNotFound
 	}
 	if err != nil {
+		return nil, err
+	}
+
+	// An expired invite no longer holds its place.
+	if err := db.Transaction(func(tx *gorm.DB) error {
+		return checkRoomForInvite(tx, actor.TeamID, invite.Email)
+	}); err != nil {
 		return nil, err
 	}
 
@@ -240,6 +274,7 @@ func (s *InviteService) Accept(ctx context.Context, token string, user *models.U
 		return err
 	})
 	if err != nil {
+		s.full.send(ctx, invite.TeamID, user, err)
 		return nil, err
 	}
 	return &invite.Team, nil
