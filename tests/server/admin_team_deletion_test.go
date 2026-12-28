@@ -56,6 +56,8 @@ func newDeletionTest(t *testing.T) *deletionTest {
 		&models.TeamDomain{TeamID: d.team.ID, Domain: "acme.com", Token: "t", FoundAt: &now},
 		&models.TeamRemoval{TeamID: d.team.ID, UserID: CreateTestUser(t, db, "gone@example.com", false).ID},
 		&models.AutoSignupDomain{TeamID: d.team.ID, Domain: "acme.com"},
+		&models.UsageDaily{TeamID: d.team.ID, Day: "2026-01-02", Address: "acme", UserID: d.member.UserID},
+		&models.UsageHourly{TeamID: d.team.ID, Hour: now, Address: "acme", UserID: d.member.UserID},
 		&models.CLILoginCode{CodeHash: "c", SecretHash: "s", TeamUserID: d.member.ID, ExpiresAt: now.Add(time.Hour)},
 		&models.Subscription{TeamID: d.team.ID, RazorpayID: "sub_1", Plan: models.PlanTeam, Status: "cancelled", StatusAt: now},
 		&models.Invoice{TeamID: d.team.ID, SubscriptionID: 1, RazorpayPaymentID: "pay_1", Plan: models.PlanTeam, Amount: 49900, Currency: "INR", PaidAt: now},

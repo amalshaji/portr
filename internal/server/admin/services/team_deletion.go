@@ -145,6 +145,7 @@ func (s *TeamService) Restore(ctx context.Context, slug string) (*models.Team, e
 var teamData = []any{
 	&models.Connection{}, &models.CustomDomain{}, &models.SubdomainReservation{}, &models.TeamInvite{},
 	&models.TeamDomain{}, &models.TeamRemoval{}, &models.AutoSignupDomain{}, &models.DeletedTeamMember{}, &models.TeamUser{},
+	&models.UsageDaily{}, &models.UsageHourly{},
 }
 
 // RemoveDeleted removes the data of teams that were deleted long enough ago.

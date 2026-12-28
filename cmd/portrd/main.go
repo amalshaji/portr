@@ -23,6 +23,7 @@ import (
 	"github.com/amalshaji/portr/internal/server/proxy"
 	"github.com/amalshaji/portr/internal/server/service"
 	sshd "github.com/amalshaji/portr/internal/server/ssh"
+	"github.com/amalshaji/portr/internal/server/usage"
 	"github.com/amalshaji/portr/internal/server/wstunnel"
 	"github.com/charmbracelet/log"
 	_ "github.com/lib/pq"
@@ -336,9 +337,10 @@ type tunnelTransportProcess interface {
 	cron.Reconciler
 }
 
-func configureTunnelTransport(cfg *configpkg.Config, svc *service.Service, proxyServer *proxy.Proxy) tunnelTransportProcess {
+func configureTunnelTransport(cfg *configpkg.Config, svc *service.Service, proxyServer *proxy.Proxy, counter *usage.Counter) tunnelTransportProcess {
 	if cfg.Transport == configpkg.TransportWebSocket {
 		manager := wstunnel.New(cfg, svc)
+		manager.Usage = counter
 		proxyServer.SetTunnelBackend(manager)
 		return manager
 	}
@@ -361,7 +363,8 @@ func startTunnel(configFilePath string) {
 	reconcileTunnelConnections(service)
 
 	proxyServer := proxy.New(config)
-	transportProcess := configureTunnelTransport(config, service, proxyServer)
+	counter := usage.NewCounter(_db.Conn, config.Admin.Hosted)
+	transportProcess := configureTunnelTransport(config, service, proxyServer, counter)
 	go transportProcess.Start()
 	cron := cron.New(service, transportProcess)
 
@@ -371,6 +374,7 @@ func startTunnel(configFilePath string) {
 	accessCtx, stopAccessChecks := context.WithCancel(context.Background())
 	defer stopAccessChecks()
 	go access.Watch(accessCtx, transportProcess, service, access.CheckInterval)
+	go counter.Run(accessCtx)
 
 	done := make(chan os.Signal, 1)
 	signal.Notify(done, os.Interrupt, syscall.SIGINT, syscall.SIGTERM)
@@ -386,6 +390,7 @@ func startTunnel(configFilePath string) {
 	if err := transportProcess.Shutdown(shutdownCtx); err != nil {
 		log.Error("Failed to stop tunnel transport", "error", err)
 	}
+	counter.Save(shutdownCtx)
 	cron.Shutdown()
 }
 
@@ -439,7 +444,8 @@ func startAll(configFilePath string) error {
 	service.Hosted = tunnelConfig.Admin.Hosted
 	reconcileTunnelConnections(service)
 	proxyServer := proxy.New(tunnelConfig)
-	transportProcess := configureTunnelTransport(tunnelConfig, service, proxyServer)
+	counter := usage.NewCounter(_db.Conn, tunnelConfig.Admin.Hosted)
+	transportProcess := configureTunnelTransport(tunnelConfig, service, proxyServer, counter)
 	cronJob := cron.New(service, transportProcess)
 	adminServer := admin.NewServer(adminCfg, _db.Conn)
 
@@ -460,6 +466,7 @@ func startAll(configFilePath string) error {
 		transportProcess.Start()
 	}()
 	go access.Watch(ctx, transportProcess, service, access.CheckInterval)
+	go counter.Run(ctx)
 
 	go func() {
 		defer wg.Done()
@@ -506,6 +513,7 @@ func startAll(configFilePath string) error {
 		log.Error("Error shutting down tunnel transport", "error", err)
 		shutdownErr = err
 	}
+	counter.Save(shutdownCtx)
 	cronJob.Shutdown()
 
 	// Wait for all goroutines to finish

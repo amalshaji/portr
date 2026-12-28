@@ -17,11 +17,13 @@ import (
 	"time"
 
 	"github.com/amalshaji/portr/internal/constants"
+	"github.com/amalshaji/portr/internal/server/admin/models"
 	"github.com/amalshaji/portr/internal/server/config"
 	"github.com/amalshaji/portr/internal/server/db"
 	"github.com/amalshaji/portr/internal/server/keylock"
 	"github.com/amalshaji/portr/internal/server/netutil"
 	"github.com/amalshaji/portr/internal/server/teamrules"
+	"github.com/amalshaji/portr/internal/server/usage"
 	"github.com/amalshaji/portr/internal/tunnel/wsproto"
 	"github.com/amalshaji/portr/internal/utils"
 	"github.com/charmbracelet/log"
@@ -47,6 +49,8 @@ type Manager struct {
 	shutdownOnce sync.Once
 	shutdownDone chan struct{}
 	shuttingDown bool
+	// Usage counts traffic, if it is set before the first tunnel opens.
+	Usage *usage.Counter
 }
 
 type connectionService interface {
@@ -60,6 +64,7 @@ type session struct {
 	id         string
 	connection *db.Connection
 	openedAt   time.Time
+	meter      *usage.Meter
 	conn       io.Closer
 	// mux carries v2 sessions; v1 sessions use writer and streams instead.
 	mux     *yamux.Session
@@ -164,6 +169,7 @@ func (m *Manager) ServeHTTPStream(subdomain string, writer http.ResponseWriter, 
 		return
 	}
 	// v1 sessions carry raw bytes, so the visitor connection is handed over.
+	sess.meter.Request()
 	conn, initial, err := hijackRequest(writer, request)
 	if err != nil {
 		log.Error("Failed to hijack proxied request", "error", err, "subdomain", subdomain)
@@ -237,6 +243,12 @@ func (m *Manager) handle(conn *websocket.Conn) {
 		_ = conn.Close()
 		return
 	}
+	if version == wsproto.LegacyProtocolVersion && m.config.Admin.Hosted {
+		// It hides the answers to requests, so they could not be counted.
+		_ = wsproto.NewWriter(conn).Send(wsproto.Frame{Type: wsproto.TypeError, Message: "this server needs a newer portr client; upgrade it and try again"})
+		_ = conn.Close()
+		return
+	}
 	connectionID := req.Header.Get(wsproto.ConnectionIDHeader)
 	secretKey := req.Header.Get(wsproto.SecretKeyHeader)
 	if connectionID == "" || secretKey == "" {
@@ -256,8 +268,16 @@ func (m *Manager) handle(conn *websocket.Conn) {
 		return
 	}
 
+	key := usage.Key{TeamID: uint(reserved.CreatedBy.TeamID), UserID: uint(reserved.CreatedBy.UserID), Address: models.UsageTCP}
+	if reserved.Type == string(constants.Http) && reserved.Subdomain != nil {
+		key.Address = strings.ToLower(*reserved.Subdomain)
+	}
+	meter, closeMeter := m.Usage.Open(key)
+	defer closeMeter()
+
 	writer := wsproto.NewWriter(conn)
 	sess := &session{
+		meter:      meter,
 		id:         ulid.Make().String(),
 		connection: reserved,
 		openedAt:   time.Now(),
@@ -612,7 +632,11 @@ func (s *session) newHTTPProxy() {
 			case <-ctx.Done():
 				return nil, ctx.Err()
 			}
-			return s.mux.OpenStream()
+			stream, err := s.mux.OpenStream()
+			if err != nil {
+				return nil, err
+			}
+			return s.meter.Conn(stream), nil
 		},
 		DisableCompression:  true,
 		MaxIdleConnsPerHost: 64,
@@ -630,7 +654,7 @@ func (s *session) newHTTPProxy() {
 				}
 			}
 		},
-		Transport:     s.transport,
+		Transport:     s.meter.Transport(s.transport),
 		FlushInterval: -1,
 		ErrorHandler: func(writer http.ResponseWriter, request *http.Request, err error) {
 			if request.Context().Err() == nil {
@@ -663,10 +687,11 @@ func (m *Manager) pipeStream(sess *session, conn net.Conn, initial []byte) {
 	case <-sess.closed:
 		return
 	}
-	stream, err := sess.mux.OpenStream()
+	opened, err := sess.mux.OpenStream()
 	if err != nil {
 		return
 	}
+	stream := sess.meter.Conn(opened)
 	defer stream.Close()
 	if len(initial) > 0 {
 		if _, err := stream.Write(initial); err != nil {

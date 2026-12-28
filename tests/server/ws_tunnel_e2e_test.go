@@ -21,6 +21,7 @@ import (
 	serverconfig "github.com/amalshaji/portr/internal/server/config"
 	serverdb "github.com/amalshaji/portr/internal/server/db"
 	"github.com/amalshaji/portr/internal/server/service"
+	"github.com/amalshaji/portr/internal/server/usage"
 	"github.com/amalshaji/portr/internal/server/wstunnel"
 	netwebsocket "golang.org/x/net/websocket"
 	"gorm.io/driver/sqlite"
@@ -329,6 +330,7 @@ func TestWebSocketTunnelProxiesTCPToLocalService(t *testing.T) {
 	}
 
 	manager := wstunnel.New(&serverconfig.Config{}, service.New(&serverdb.Db{Conn: db}))
+	manager.Usage = usage.NewCounter(db, false)
 	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == manager.Endpoint() {
 			manager.Handler().ServeHTTP(w, r)
@@ -408,6 +410,16 @@ func TestWebSocketTunnelProxiesTCPToLocalService(t *testing.T) {
 	}
 	if string(response) != "tcp-response" {
 		t.Fatalf("expected tcp response, got %q", response)
+	}
+
+	manager.Usage.Save(context.Background())
+	var counted adminmodels.UsageDaily
+	if err := db.First(&counted).Error; err != nil {
+		t.Fatalf("load traffic counts: %v", err)
+	}
+	want := adminmodels.UsageCounts{Bytes: int64(len("tcp-request") + len("tcp-response"))}
+	if counted.TeamID != teamUser.TeamID || counted.UserID != user.ID || counted.Address != adminmodels.UsageTCP || counted.UsageCounts != want {
+		t.Fatalf("traffic counts: %+v", counted)
 	}
 }
 
