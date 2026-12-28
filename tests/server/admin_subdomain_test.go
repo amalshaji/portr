@@ -209,10 +209,10 @@ func TestReservedSubdomainDatabaseUniquenessIsCaseInsensitive(t *testing.T) {
 
 	user := CreateTestUser(t, db, "reserve-db@example.com", false)
 	_, membership := CreateTeamAndTeamUser(t, db, "Reservation DB Team", user, models.RoleAdmin)
-	if err := db.Create(&models.SubdomainReservation{Subdomain: "Case-Test", TeamUserID: membership.ID}).Error; err != nil {
+	if err := db.Create(&models.SubdomainReservation{Subdomain: "Case-Test", TeamID: membership.TeamID, TeamUserID: &membership.ID}).Error; err != nil {
 		t.Fatalf("create first reservation: %v", err)
 	}
-	if err := db.Create(&models.SubdomainReservation{Subdomain: "case-test", TeamUserID: membership.ID}).Error; err == nil {
+	if err := db.Create(&models.SubdomainReservation{Subdomain: "case-test", TeamID: membership.TeamID, TeamUserID: &membership.ID}).Error; err == nil {
 		t.Fatal("expected case-insensitive duplicate reservation to fail")
 	}
 }
@@ -224,7 +224,7 @@ func TestReservedSubdomainListUsesBoundedQueries(t *testing.T) {
 	user := CreateTestUser(t, db, "reserve-query-count@example.com", false)
 	_, membership := CreateTeamAndTeamUser(t, db, "Reservation Query Team", user, models.RoleAdmin)
 	for _, subdomain := range []string{"query-one", "query-two", "query-three"} {
-		if err := db.Create(&models.SubdomainReservation{Subdomain: subdomain, TeamUserID: membership.ID}).Error; err != nil {
+		if err := db.Create(&models.SubdomainReservation{Subdomain: subdomain, TeamID: membership.TeamID, TeamUserID: &membership.ID}).Error; err != nil {
 			t.Fatalf("create reservation %s: %v", subdomain, err)
 		}
 	}
@@ -244,7 +244,7 @@ func TestReservedSubdomainListUsesBoundedQueries(t *testing.T) {
 	}
 	defer db.Callback().Query().Remove(callbackName)
 
-	items, err := services.NewSubdomainService(db).List(context.Background(), membership.ID)
+	items, err := services.NewSubdomainService(db, false).List(context.Background(), membership)
 	if err != nil {
 		t.Fatalf("list reservations: %v", err)
 	}

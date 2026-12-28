@@ -73,12 +73,15 @@ export interface ReservedSubdomain {
   subdomain: string
   created_at: string
   claim_status: SubdomainClaimStatus
+  reserved_by: string
+  can_release: boolean
 }
 
 export interface ReservedSubdomainsResponse {
   data: ReservedSubdomain[]
   count: number
   limit: number
+  shared: boolean
   base_domain: string
 }
 

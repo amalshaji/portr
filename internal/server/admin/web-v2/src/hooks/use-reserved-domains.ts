@@ -9,6 +9,7 @@ import type { ReservedSubdomain } from "@/types"
 interface ReservationsState {
   reservations: ReservedSubdomain[]
   limit: number
+  shared: boolean
   baseDomain: string
   loading: boolean
   loadError: string
@@ -17,6 +18,7 @@ interface ReservationsState {
 const initialState: ReservationsState = {
   reservations: [],
   limit: 0,
+  shared: false,
   baseDomain: "",
   loading: true,
   loadError: "",
@@ -37,6 +39,7 @@ export function useReservedDomains(team?: string) {
         setState({
           reservations: response.data,
           limit: response.limit,
+          shared: response.shared,
           baseDomain: response.base_domain,
           loading: false,
           loadError: "",

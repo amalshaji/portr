@@ -9,6 +9,7 @@ import (
 	"github.com/amalshaji/portr/internal/server/admin/middleware"
 	"github.com/amalshaji/portr/internal/server/admin/models"
 	"github.com/amalshaji/portr/internal/server/admin/services"
+	serverConfig "github.com/amalshaji/portr/internal/server/config"
 	"github.com/amalshaji/portr/internal/utils"
 	"github.com/gofiber/fiber/v2"
 	"github.com/gofiber/fiber/v2/middleware/session"
@@ -21,11 +22,11 @@ type Handler struct {
 	connections *services.ConnectionService
 }
 
-func NewHandler(db *gorm.DB, store *session.Store) *Handler {
+func NewHandler(db *gorm.DB, store *session.Store, cfg *serverConfig.AdminConfig) *Handler {
 	return &Handler{
 		db:          db,
 		store:       store,
-		connections: services.NewConnectionService(db),
+		connections: services.NewConnectionService(db, cfg.Hosted),
 	}
 }
 

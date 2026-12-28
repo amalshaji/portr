@@ -7,6 +7,7 @@ import type { ReservedSubdomain, SubdomainClaimStatus } from "@/types"
 interface ReservationListProps {
   reservations: ReservedSubdomain[]
   baseDomain: string
+  shared: boolean
   loading: boolean
   loadError: string
   onRetry: () => void
@@ -34,6 +35,7 @@ function statusClasses(status: SubdomainClaimStatus) {
 export function ReservationList({
   reservations,
   baseDomain,
+  shared,
   loading,
   loadError,
   onRetry,
@@ -42,7 +44,9 @@ export function ReservationList({
   return (
     <div className="border-t">
       <div className="flex items-center justify-between px-5 py-3 sm:px-6">
-        <h2 className="text-sm font-medium">Your reserved domains</h2>
+        <h2 className="text-sm font-medium">
+          {shared ? "Team reserved domains" : "Your reserved domains"}
+        </h2>
         {!loading && !loadError && (
           <span className="text-xs text-muted-foreground">
             {reservations.length === 1
@@ -99,6 +103,9 @@ export function ReservationList({
                 </p>
                 <p className="mt-1 text-xs text-muted-foreground">
                   Reserved {dateFormatter.format(new Date(reservation.created_at))}
+                  {shared && reservation.reserved_by
+                    ? ` by ${reservation.reserved_by}`
+                    : ""}
                 </p>
               </div>
               <div className="flex items-center justify-between gap-5 sm:justify-end">
@@ -113,6 +120,7 @@ export function ReservationList({
                   variant="ghost"
                   size="sm"
                   className="text-muted-foreground hover:text-destructive"
+                  disabled={!reservation.can_release}
                   onClick={() => onRelease(reservation)}
                 >
                   <Trash2 />

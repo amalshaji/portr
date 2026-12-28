@@ -14,6 +14,7 @@ export default function ReservedDomains() {
   const {
     reservations,
     limit,
+    shared,
     baseDomain,
     loading,
     loadError,
@@ -75,6 +76,7 @@ export default function ReservedDomains() {
         <ReservationList
           reservations={reservations}
           baseDomain={baseDomain}
+          shared={shared}
           loading={loading}
           loadError={loadError}
           onRetry={() => void loadReservations()}
@@ -85,8 +87,9 @@ export default function ReservedDomains() {
       <div className="flex items-start gap-2 text-xs text-muted-foreground">
         <Check className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
         <p>
-          Reservations are unique across this Portr deployment. Other credentials
-          cannot claim them.
+          {shared
+            ? "Anyone in your team can use these names. No other team can claim them."
+            : "Reservations are unique across this Portr deployment. Other credentials cannot claim them."}
         </p>
       </div>
 
