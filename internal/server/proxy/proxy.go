@@ -160,6 +160,7 @@ func (p *Proxy) handleRequest(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if p.tunnel != nil && p.tunnel.HasHTTPBackend(subdomain) {
+		enableFullDuplex(w)
 		p.tunnel.ServeHTTPStream(subdomain, w, r)
 		return
 	}
@@ -185,7 +186,16 @@ func (p *Proxy) handleRequest(w http.ResponseWriter, r *http.Request) {
 		}
 		connectionLostError(res)
 	}
+	enableFullDuplex(w)
 	proxy.ServeHTTP(w, r)
+}
+
+// enableFullDuplex keeps the request body open after the response starts.
+// Otherwise net/http closes it, and if the proxy has not seen the end of the
+// body yet, it drops the backend connection and the response is cut off.
+func enableFullDuplex(w http.ResponseWriter) {
+	// Writers without support keep the default behavior.
+	_ = http.NewResponseController(w).EnableFullDuplex()
 }
 
 func (p *Proxy) hasHTTPBackend(subdomain string) bool {

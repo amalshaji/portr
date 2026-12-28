@@ -31,7 +31,7 @@ type deadlineConn struct {
 	readMu     sync.Mutex
 	pending    []byte
 	pendingBuf []byte
-	pendingErr error
+	readErr    error // the pump has stopped; every later read returns this
 
 	deadlineMu      sync.Mutex
 	readDeadline    time.Time
@@ -94,10 +94,8 @@ func (c *deadlineConn) Read(payload []byte) (int, error) {
 			}
 			return read, nil
 		}
-		if c.pendingErr != nil {
-			err := c.pendingErr
-			c.pendingErr = nil
-			return 0, err
+		if c.readErr != nil {
+			return 0, c.readErr
 		}
 
 		result, err := c.nextReadResult()
@@ -108,7 +106,7 @@ func (c *deadlineConn) Read(payload []byte) (int, error) {
 			c.pendingBuf = result.buffer
 			c.pending = result.buffer[:result.read]
 		}
-		c.pendingErr = result.err
+		c.readErr = result.err
 	}
 }
 

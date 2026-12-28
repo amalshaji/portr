@@ -475,6 +475,10 @@ func (s *Client) httpTunnelReverseProxy(src net.Conn, localEndpoint string) {
 			startTime: time.Now(),
 		})
 
+		// Without this, net/http closes the request body once the response
+		// starts. If the proxy has not seen the end of the body yet, it drops
+		// the local connection and the response is cut off.
+		_ = http.NewResponseController(writer).EnableFullDuplex()
 		s.localReverseProxy(target).ServeHTTP(writer, request.WithContext(logCtx))
 	})
 
