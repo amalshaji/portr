@@ -19,7 +19,7 @@ export const COMPANY: Record<
   phone: null,
   supportEmail: null,
   grievanceOfficer: null,
-  emailProvider: null,
+  emailProvider: "Resend",
   backupProvider: null,
 };
 
