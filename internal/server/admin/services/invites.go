@@ -257,6 +257,13 @@ func (s *InviteService) Accept(ctx context.Context, token string, user *models.U
 	}
 
 	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// Everything that changes a team's invites or people locks the team first.
+		if err := lockTeam(tx, invite.TeamID); err != nil {
+			if errors.Is(err, ErrTeamNotFound) {
+				return ErrInviteNotFound
+			}
+			return err
+		}
 		// Only one request deletes the invite. The link must still be the latest
 		// one.
 		used := tx.Where("id = ? AND token_hash = ?", invite.ID, invite.TokenHash).Delete(&models.TeamInvite{})
@@ -267,11 +274,7 @@ func (s *InviteService) Accept(ctx context.Context, token string, user *models.U
 			return ErrInviteNotFound
 		}
 		// Someone who joined another way meanwhile keeps the role they have.
-		err := addMember(tx, invite.TeamID, user.ID, invite.Role)
-		if errors.Is(err, ErrTeamNotFound) {
-			return ErrInviteNotFound
-		}
-		return err
+		return addMember(tx, invite.TeamID, user.ID, invite.Role)
 	})
 	if err != nil {
 		s.full.send(ctx, invite.TeamID, user, err)

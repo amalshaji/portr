@@ -5,10 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"math/rand/v2"
+	"strings"
 	"sync/atomic"
 	"time"
 
 	"github.com/amalshaji/portr/internal/client/tui"
+	"github.com/amalshaji/portr/internal/client/tunnel"
 	"github.com/charmbracelet/log"
 )
 
@@ -83,6 +85,17 @@ func (p *reconnectPolicy) giveUp(attempt int, err error) bool {
 	return p.refusals >= maxRefusals
 }
 
+// refusalReason is why the server refused the tunnel. It is empty for an
+// outage, which says nothing that the person can act on.
+func refusalReason(err error) string {
+	var refused refusedError
+	var refusedTunnel *tunnel.RefusedError
+	if errors.As(err, &refused) || errors.As(err, &refusedTunnel) {
+		return strings.TrimPrefix(err.Error(), "server error: ")
+	}
+	return ""
+}
+
 func (s *Client) startError(err error) error {
 	return fmt.Errorf("failed to start tunnel '%s': %w", s.config.Tunnel.DisplayName(), err)
 }
@@ -138,6 +151,7 @@ func (s *Client) Start(ctx context.Context) error {
 		s.announceTransportLost(err)
 
 		policy := reconnectPolicy{maxRetries: s.config.HealthCheckMaxRetries}
+		var reported string
 		for attempt := 1; ; attempt++ {
 			transport, err = s.establishWithTimeout(lifecycleCtx)
 			if err == nil && s.installTransport(lifecycleCtx, transport) {
@@ -149,6 +163,10 @@ func (s *Client) Start(ctx context.Context) error {
 			}
 			if s.config.Debug {
 				s.logDebug(fmt.Sprintf("Failed to reconnect tunnel transport (attempt %d)", attempt), err)
+			}
+			if reason := refusalReason(err); reason != "" && reason != reported {
+				reported = reason
+				s.announceRefusal(err, reason)
 			}
 			if policy.giveUp(attempt, err) {
 				return fmt.Errorf("failed to reconnect tunnel '%s' after %d attempts: %w", s.config.Tunnel.DisplayName(), attempt, err)
@@ -245,6 +263,17 @@ func (s *Client) announceTransportLost(err error) {
 		s.tui.Send(tui.UpdateHealthMsg{Port: cfg.Tunnel.StatusKey(), Healthy: false})
 	} else if !cfg.DisableTerminalLogs {
 		fmt.Printf("❌ Tunnel unhealthy: %s (attempting reconnect)\n", cfg.GetTunnelAddr())
+	}
+	s.emitEvent(EventUnhealthy, err)
+}
+
+// announceRefusal says why a tunnel does not come back. The client keeps
+// trying, because the reason can go away, such as a plan that is full.
+func (s *Client) announceRefusal(err error, reason string) {
+	if s.tui != nil {
+		s.tui.Send(tui.UpdateHealthMsg{Port: s.config.Tunnel.StatusKey(), Healthy: false, Reason: reason})
+	} else if !s.config.DisableTerminalLogs {
+		fmt.Printf("❌ %s: %s\n", s.config.Tunnel.DisplayName(), reason)
 	}
 	s.emitEvent(EventUnhealthy, err)
 }

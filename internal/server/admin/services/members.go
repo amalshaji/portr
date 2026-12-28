@@ -71,7 +71,8 @@ func (s *TeamUserService) ChangeRole(ctx context.Context, actorID, memberID uint
 
 // lockTeam makes changes to one team's people and domains wait for each other,
 // so that a limit counted after it holds. It also waits for a deletion of the
-// team that is under way.
+// team that is under way. A transaction has to take it before it locks any
+// invite or member, or two of them can wait for each other.
 func lockTeam(tx *gorm.DB, teamID uint) error {
 	err := tx.Clauses(clause.Locking{Strength: "NO KEY UPDATE"}).Select("id").First(&models.Team{}, teamID).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
