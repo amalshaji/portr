@@ -166,12 +166,8 @@ func TestHosted_SignedInPersonCreatesAndOwnsATeam(t *testing.T) {
 	if _, _, resp := callJSON(t, srv, "GET", "/", "", session, ""); resp.Header.Get("Location") != "/new-team" {
 		t.Fatalf("expected a person without a team to be sent to /new-team, got %q", resp.Header.Get("Location"))
 	}
-	status, body, _ := callJSON(t, srv, "POST", "/api/v1/auth/login", `{"email":"dev@example.com","password":"password123"}`, nil, "")
-	if status != http.StatusOK || body["redirect_to"] != "/new-team" {
-		t.Fatalf("login without a team: status %d, body %v", status, body)
-	}
-
-	if status, body, _ = callJSON(t, srv, "POST", "/api/v1/team/", `{"name":"Acme"}`, session, ""); status != http.StatusOK || body["slug"] != "acme" {
+	status, body, _ := callJSON(t, srv, "POST", "/api/v1/team/", `{"name":"Acme"}`, session, "")
+	if status != http.StatusOK || body["slug"] != "acme" {
 		t.Fatalf("create team: status %d, body %v", status, body)
 	}
 	if status, body, _ = callJSON(t, srv, "GET", "/api/v1/user/me", "", session, "acme"); status != http.StatusOK || body["role"] != models.RoleOwner {
@@ -196,7 +192,7 @@ func TestHosted_FirstVisitorDoesNotGetTheServer(t *testing.T) {
 		t.Fatalf("unexpected hosted config: %v", config)
 	}
 	status, _, _ := callJSON(t, srv, "POST", "/api/v1/auth/login", `{"email":"first@example.com","password":"password123"}`, nil, "")
-	if status != http.StatusBadRequest || countUsers(t, db) != 0 {
+	if status != http.StatusForbidden || countUsers(t, db) != 0 {
 		t.Fatalf("expected no account to be created, got status %d", status)
 	}
 }
@@ -379,6 +375,44 @@ func TestBlockedNames_OnlyOnHostedServers(t *testing.T) {
 		}
 		if status, body := open(name); status != http.StatusOK {
 			t.Errorf("hosted = %v: example name does not open: %d %v", hosted, status, body)
+		}
+		cleanup()
+	}
+}
+
+func TestPasswords_OnlyOnSelfHostedServers(t *testing.T) {
+	for _, hosted := range []bool{true, false} {
+		db, cleanup := NewTestDB(t)
+		srv := NewTestServer(t, db)
+		if hosted {
+			srv = newHostedServer(t, db)
+		}
+		user := CreateTestUser(t, db, "staff@example.com", true)
+		team, membership := CreateTeamAndTeamUser(t, db, "Acme", user, models.RoleAdmin)
+		session := CreateSessionForUser(t, db, user)
+
+		_, config, _ := callJSON(t, srv, "GET", "/api/v1/auth/auth-config", "", nil, "")
+		if config["password_enabled"] == hosted || config["email_code_enabled"] != hosted {
+			t.Errorf("hosted = %v: unexpected config %v", hosted, config)
+		}
+
+		for _, action := range []struct{ method, path, body string }{
+			{"POST", "/api/v1/auth/login", `{"email":"staff@example.com","password":"password123"}`},
+			{"PATCH", "/api/v1/user/me/change-password", `{"current_password":"password123","password":"password456"}`},
+			{"POST", fmt.Sprintf("/api/v1/team/users/%d/reset-password", membership.ID), `{}`},
+		} {
+			status, body, _ := callJSON(t, srv, action.method, action.path, action.body, session, team.Slug)
+			if hosted && (status != http.StatusForbidden || body["code"] != "passwords_disabled") {
+				t.Errorf("%s: expected a hosted server to refuse, got %d %v", action.path, status, body)
+			}
+			if !hosted && body["code"] == "passwords_disabled" {
+				t.Errorf("%s: expected a self-hosted server to keep passwords", action.path)
+			}
+		}
+
+		status, _, _ := callJSON(t, srv, "POST", "/api/v1/auth/code", `{"email":"dev@example.com"}`, nil, "")
+		if hosted && status != http.StatusOK || !hosted && status == http.StatusOK {
+			t.Errorf("hosted = %v: sending a code answered %d", hosted, status)
 		}
 		cleanup()
 	}

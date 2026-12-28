@@ -457,6 +457,7 @@ func newAuthTestDB(t *testing.T) (*gorm.DB, func()) {
 		&models.Team{},
 		&models.TeamUser{},
 		&models.Session{},
+		&models.LoginCode{},
 		&models.AutoSignupSettings{},
 		&models.AutoSignupDomain{},
 	); err != nil {

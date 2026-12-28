@@ -1,0 +1,308 @@
+package auth
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"regexp"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/amalshaji/portr/internal/server/admin/middleware"
+	"github.com/amalshaji/portr/internal/server/admin/models"
+	"github.com/amalshaji/portr/internal/server/admin/services"
+	serverConfig "github.com/amalshaji/portr/internal/server/config"
+	"github.com/gofiber/fiber/v2"
+	"gorm.io/gorm"
+)
+
+type fakeMailer struct {
+	to, body string
+	err      error
+}
+
+func (m *fakeMailer) Send(_ context.Context, to, _, body string) error {
+	m.to, m.body = to, body
+	return m.err
+}
+
+func (m *fakeMailer) code() string {
+	return regexp.MustCompile(`(?m)^\d{6}$`).FindString(m.body)
+}
+
+type codeTest struct {
+	t      *testing.T
+	db     *gorm.DB
+	app    *fiber.App
+	mailer *fakeMailer
+}
+
+func newCodeTest(t *testing.T) *codeTest {
+	db, cleanup := newAuthTestDB(t)
+	t.Cleanup(cleanup)
+	handler := NewHandler(db, nil, &serverConfig.AdminConfig{Hosted: true, Debug: true, ClientIPHeader: "X-Test-IP"})
+	mailer := &fakeMailer{}
+	handler.mailer = mailer
+	app := fiber.New()
+	app.Post("/code", handler.SendCode)
+	app.Post("/code/verify", handler.VerifyCode)
+	return &codeTest{t: t, db: db, app: app, mailer: mailer}
+}
+
+// browser keeps cookies the way a real one does.
+type browser struct {
+	*codeTest
+	ip      string
+	cookies map[string]string
+}
+
+func (c *codeTest) browser(ip string) *browser {
+	return &browser{codeTest: c, ip: ip, cookies: map[string]string{}}
+}
+
+func (b *browser) post(path, body string) (int, map[string]any) {
+	b.t.Helper()
+	req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Test-IP", b.ip)
+	for name, value := range b.cookies {
+		req.AddCookie(&http.Cookie{Name: name, Value: value})
+	}
+	resp, err := b.app.Test(req, -1)
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	for _, cookie := range resp.Cookies() {
+		b.cookies[cookie.Name] = cookie.Value
+	}
+	var decoded map[string]any
+	_ = json.NewDecoder(resp.Body).Decode(&decoded)
+	return resp.StatusCode, decoded
+}
+
+func (b *browser) send(email string) (int, map[string]any) {
+	b.t.Helper()
+	return b.post("/code", fmt.Sprintf(`{"email":%q}`, email))
+}
+
+func (b *browser) verify(code string) (int, map[string]any) {
+	b.t.Helper()
+	return b.post("/code/verify", fmt.Sprintf(`{"code":%q}`, code))
+}
+
+func (b *browser) mustSend(email string) string {
+	b.t.Helper()
+	if status, body := b.send(email); status != http.StatusOK {
+		b.t.Fatalf("send: %d %v", status, body)
+	}
+	return b.mailer.code()
+}
+
+func (b *browser) expect(code string, wantStatus int, wantCode string) {
+	b.t.Helper()
+	if status, body := b.verify(code); status != wantStatus || (wantCode != "" && body["code"] != wantCode) {
+		b.t.Fatalf("verify: got %d %v, want %d %s", status, body, wantStatus, wantCode)
+	}
+}
+
+func otherCode(code string) string {
+	if code == "000000" {
+		return "000001"
+	}
+	return "000000"
+}
+
+func (c *codeTest) users() int64 {
+	var count int64
+	c.db.Model(&models.User{}).Count(&count)
+	return count
+}
+
+func TestEmailCode_CreatesOneAccountAndSignsIn(t *testing.T) {
+	c := newCodeTest(t)
+	first := c.browser("192.0.2.1")
+
+	code := first.mustSend(" Dev@Example.com ")
+	if c.mailer.to != "dev@example.com" || c.users() != 0 {
+		t.Fatalf("sent to %q with %d users, want no account before the code is entered", c.mailer.to, c.users())
+	}
+	var stored models.LoginCode
+	c.db.First(&stored)
+	if strings.Contains(fmt.Sprintf("%+v", stored), code) || strings.Contains(fmt.Sprintf("%+v", stored), first.cookies["__Host-portr_login"]) {
+		t.Fatal("the code and the browser's secret must not be stored as they are")
+	}
+
+	status, body := first.verify(code[:3] + " " + code[3:])
+	if status != http.StatusOK || body["redirect_to"] != "/new-team" {
+		t.Fatalf("verify: %d %v", status, body)
+	}
+	var session models.Session
+	if err := c.db.Preload("User").Where("token = ?", first.cookies[middleware.SessionCookie]).First(&session).Error; err != nil {
+		t.Fatalf("no session: %v", err)
+	}
+	if session.User.Email != "dev@example.com" || session.User.IsSuperuser || first.cookies["__Host-portr_login"] != "" {
+		t.Fatalf("unexpected result: %+v, cookies %v", session.User, first.cookies)
+	}
+
+	second := c.browser("192.0.2.2")
+	second.expect(second.mustSend("DEV@example.com"), http.StatusOK, "")
+	if c.users() != 1 {
+		t.Fatalf("got %d accounts for one address", c.users())
+	}
+}
+
+func TestEmailCode_ReturnsToTheRequestedPage(t *testing.T) {
+	c := newCodeTest(t)
+	b := c.browser("192.0.2.1")
+	for next, want := range map[string]string{"/acme/users": "/acme/users", "https://example.invalid": "/new-team", `/\\example.invalid`: "/new-team"} {
+		code := b.mustSend("dev@example.com")
+		if status, body := b.post("/code/verify", fmt.Sprintf(`{"code":%q,"next":"%s"}`, code, next)); status != http.StatusOK || body["redirect_to"] != want {
+			t.Errorf("next %s: got %d %v", next, status, body)
+		}
+	}
+}
+
+func TestEmailCode_RefusesUsedReplacedAndExpiredCodes(t *testing.T) {
+	c := newCodeTest(t)
+	b := c.browser("192.0.2.1")
+
+	code := b.mustSend("used@example.com")
+	attempt := b.cookies["__Host-portr_login"]
+	b.expect(code, http.StatusOK, "")
+	b.cookies["__Host-portr_login"] = attempt
+	b.expect(code, http.StatusBadRequest, "code_expired")
+
+	code = b.mustSend("replaced@example.com")
+	attempt = b.cookies["__Host-portr_login"]
+	b.mustSend("replaced@example.com")
+	b.cookies["__Host-portr_login"] = attempt
+	b.expect(code, http.StatusBadRequest, "code_expired")
+
+	code = b.mustSend("expired@example.com")
+	c.db.Model(&models.LoginCode{}).Where("email = ?", "expired@example.com").Update("expires_at", time.Now().UTC().Add(-time.Second))
+	b.expect(code, http.StatusBadRequest, "code_expired")
+
+	if c.users() != 1 {
+		t.Fatalf("a refused code created an account: %d", c.users())
+	}
+}
+
+func TestEmailCode_AllowsFiveTries(t *testing.T) {
+	c := newCodeTest(t)
+	b := c.browser("192.0.2.1")
+
+	code := b.mustSend("dev@example.com")
+	for range 4 {
+		b.expect(otherCode(code), http.StatusBadRequest, "code_wrong")
+	}
+	b.expect(code, http.StatusOK, "")
+
+	code = b.mustSend("dev@example.com")
+	for range 4 {
+		b.expect(otherCode(code), http.StatusBadRequest, "code_wrong")
+	}
+	b.expect(otherCode(code), http.StatusBadRequest, "code_expired")
+	b.expect(code, http.StatusBadRequest, "code_expired")
+}
+
+func TestEmailCode_OnlyWorksInTheBrowserThatAsked(t *testing.T) {
+	c := newCodeTest(t)
+	victim, stranger := c.browser("192.0.2.1"), c.browser("203.0.113.1")
+
+	victimCode := victim.mustSend("victim@example.com")
+	strangerCode := stranger.mustSend("stranger@example.com")
+	if victimCode != strangerCode {
+		stranger.expect(victimCode, http.StatusBadRequest, "code_wrong")
+	}
+	c.browser("203.0.113.2").expect(victimCode, http.StatusBadRequest, "code_expired")
+
+	// Neither the guesses nor a stranger asking for a code for the same
+	// address touch the victim's own code.
+	c.browser("203.0.113.3").mustSend("victim@example.com")
+	var waiting models.LoginCode
+	c.db.Where("email = ?", "victim@example.com").First(&waiting)
+	if waiting.Tries != 0 {
+		t.Fatalf("a stranger used up %d tries", waiting.Tries)
+	}
+	victim.expect(victimCode, http.StatusOK, "")
+}
+
+func TestEmailCode_ParallelRequestsUseItOnce(t *testing.T) {
+	c := newCodeTest(t)
+	attempt, code, err := services.NewLoginCodeService(c.db).Create(context.Background(), "dev@example.com", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var signedIn sync.Map
+	var wg sync.WaitGroup
+	for i := range 5 {
+		wg.Go(func() {
+			if _, err := services.NewLoginCodeService(c.db).SignIn(context.Background(), attempt, code); err == nil {
+				signedIn.Store(i, true)
+			}
+		})
+	}
+	wg.Wait()
+	count := 0
+	signedIn.Range(func(_, _ any) bool { count++; return true })
+	if count > 1 {
+		t.Fatalf("one code signed in %d times", count)
+	}
+}
+
+func TestEmailCode_LimitsSendingAndGuessing(t *testing.T) {
+	c := newCodeTest(t)
+	b := c.browser("192.0.2.1")
+	for range 5 {
+		b.mustSend("dev@example.com")
+	}
+	if status, body := b.send("dev@example.com"); status != http.StatusTooManyRequests || body["code"] != "rate_limited" {
+		t.Fatalf("sixth code: %d %v", status, body)
+	}
+	b.mustSend("other@example.com")
+
+	// Wrong codes add up over new codes and other networks.
+	var last string
+	for i := range 6 {
+		guesser := c.browser(fmt.Sprintf("198.51.100.%d", i))
+		last = guesser.mustSend("target@example.com")
+		if i == 5 {
+			guesser.expect(last, http.StatusTooManyRequests, "rate_limited")
+			break
+		}
+		for range 5 {
+			if status, _ := guesser.verify(otherCode(last)); status != http.StatusBadRequest {
+				t.Fatalf("guess: %d", status)
+			}
+		}
+	}
+}
+
+func TestEmailCode_RefusesBadInputAndFailedMail(t *testing.T) {
+	c := newCodeTest(t)
+	b := c.browser("192.0.2.1")
+	for _, email := range []string{"", "dev", "dev@example", "a@example.com\\r\\nBcc: b@example.com", strings.Repeat("a", 250) + "@example.com"} {
+		if status, body := b.post("/code", fmt.Sprintf(`{"email":"%s"}`, email)); status != http.StatusBadRequest || body["code"] != "invalid_email" {
+			t.Errorf("%q: %d %v", email, status, body)
+		}
+	}
+	for _, code := range []string{"", "12345", "1234567", "abcdef"} {
+		b.expect(code, http.StatusBadRequest, "code_wrong")
+	}
+
+	c.mailer.err = errors.New("mail server is down")
+	if status, body := b.send("dev@example.com"); status != http.StatusBadGateway || body["code"] != "email_not_sent" {
+		t.Fatalf("failed mail: %d %v", status, body)
+	}
+	var codes int64
+	c.db.Model(&models.LoginCode{}).Count(&codes)
+	if codes != 0 {
+		t.Fatal("a code that was never sent must not stay")
+	}
+}

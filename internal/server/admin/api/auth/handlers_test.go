@@ -16,6 +16,7 @@ func TestSafeNextPath(t *testing.T) {
 		{name: "https url", raw: "https://example.invalid/path", ok: false},
 		{name: "http url", raw: "http://example.invalid/path", ok: false},
 		{name: "protocol relative", raw: "//example.invalid/path", ok: false},
+		{name: "backslash", raw: `/\example.invalid/path`, ok: false},
 		{name: "javascript", raw: "javascript:alert(1)", ok: false},
 		{name: "newline", raw: "/team/overview\nLocation: https://example.invalid", ok: false},
 		{name: "carriage return", raw: "/team/overview\rLocation: https://example.invalid", ok: false},

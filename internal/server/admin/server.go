@@ -161,7 +161,15 @@ func (s *Server) setupAuthRoutes(v1 fiber.Router) {
 	authGroup := v1.Group("/auth")
 
 	authGroup.Get("/auth-config", authHandler.GetAuthConfig)
-	authGroup.Post("/login", authHandler.Login)
+	if s.config.Hosted {
+		authGroup.Post("/login", middleware.NoPasswords)
+		if s.config.EmailEnabled() {
+			authGroup.Post("/code", authHandler.SendCode)
+			authGroup.Post("/code/verify", authHandler.VerifyCode)
+		}
+	} else {
+		authGroup.Post("/login", authHandler.Login)
+	}
 	authGroup.Post("/logout", s.auth.RequireAuth, authHandler.Logout)
 
 	authGroup.Get("/github", authHandler.GitHubLogin)
@@ -175,7 +183,11 @@ func (s *Server) setupUserRoutes(v1 fiber.Router) {
 	userGroup.Get("/me", s.auth.RequireTeamUser, userHandler.GetCurrentUser)
 	userGroup.Get("/me/teams", s.auth.RequireAuth, userHandler.GetUserTeams)
 	userGroup.Patch("/me/update", s.auth.RequireAuth, userHandler.UpdateUser)
-	userGroup.Patch("/me/change-password", s.auth.RequireAuth, userHandler.ChangePassword)
+	if s.config.Hosted {
+		userGroup.Patch("/me/change-password", s.auth.RequireAuth, middleware.NoPasswords)
+	} else {
+		userGroup.Patch("/me/change-password", s.auth.RequireAuth, userHandler.ChangePassword)
+	}
 	userGroup.Patch("/me/rotate-secret-key", s.auth.RequireTeamUser, userHandler.RotateSecretKey)
 }
 
@@ -193,7 +205,11 @@ func (s *Server) setupTeamRoutes(v1 fiber.Router) {
 	teamGroup.Get("/users", s.auth.RequireTeamUser, teamHandler.GetTeamUsers)
 	teamGroup.Post("/add", s.auth.RequireAdmin, teamHandler.AddUser)
 	teamGroup.Delete("/users/:id", s.auth.RequireAdmin, teamHandler.RemoveUser)
-	teamGroup.Post("/users/:id/reset-password", s.auth.RequireAdmin, teamHandler.ResetUserPassword)
+	if s.config.Hosted {
+		teamGroup.Post("/users/:id/reset-password", s.auth.RequireAdmin, middleware.NoPasswords)
+	} else {
+		teamGroup.Post("/users/:id/reset-password", s.auth.RequireAdmin, teamHandler.ResetUserPassword)
+	}
 }
 
 func (s *Server) setupConnectionRoutes(v1 fiber.Router) {

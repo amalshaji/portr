@@ -33,6 +33,9 @@ type Handler struct {
 	githubService githubOAuthService
 	config        *serverConfig.AdminConfig
 	loginLimit    *loginLimit
+	mailer        services.Mailer
+	codes         *services.LoginCodeService
+	codeLimit     *codeLimit
 }
 
 func NewHandler(db *gorm.DB, store *session.Store, cfg *serverConfig.AdminConfig) *Handler {
@@ -47,6 +50,9 @@ func NewHandler(db *gorm.DB, store *session.Store, cfg *serverConfig.AdminConfig
 		githubService: githubService,
 		config:        cfg,
 		loginLimit:    newLoginLimit(),
+		mailer:        services.NewMailer(cfg),
+		codes:         services.NewLoginCodeService(db),
+		codeLimit:     newCodeLimit(),
 	}
 }
 
@@ -57,7 +63,7 @@ type LoginInput struct {
 
 func safeNextPath(raw string) (string, bool) {
 	path := strings.TrimSpace(raw)
-	if path == "" || !strings.HasPrefix(path, "/") || strings.HasPrefix(path, "//") {
+	if path == "" || !strings.HasPrefix(path, "/") || strings.HasPrefix(path, "//") || strings.Contains(path, "\\") {
 		return "", false
 	}
 
@@ -84,6 +90,8 @@ func (h *Handler) GetAuthConfig(c *fiber.Ctx) error {
 	return c.JSON(fiber.Map{
 		"is_first_signup":     userCount == 0 && !h.config.Hosted,
 		"github_auth_enabled": githubEnabled,
+		"password_enabled":    !h.config.Hosted,
+		"email_code_enabled":  h.config.Hosted && h.config.EmailEnabled(),
 		"hosted":              h.config.Hosted,
 	})
 }

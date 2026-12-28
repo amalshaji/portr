@@ -38,6 +38,11 @@ func New(db *gorm.DB, hosted bool) *Scheduler {
 				Function: (*Scheduler).clearExpiredSessions,
 			},
 			{
+				Name:     "Clear expired login codes",
+				Interval: 1 * time.Hour,
+				Function: (*Scheduler).clearExpiredLoginCodes,
+			},
+			{
 				Name:     "Clear unclaimed connections",
 				Interval: 10 * time.Second,
 				Function: (*Scheduler).clearUnclaimedConnections,
@@ -104,6 +109,10 @@ func (s *Scheduler) clearExpiredSessions() error {
 	}
 
 	return nil
+}
+
+func (s *Scheduler) clearExpiredLoginCodes() error {
+	return s.db.Where("expires_at < ?", time.Now().UTC()).Delete(&models.LoginCode{}).Error
 }
 
 func (s *Scheduler) clearUnclaimedConnections() error {
