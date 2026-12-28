@@ -32,7 +32,7 @@ func (s *ConnectionService) Create(ctx context.Context, teamUser *models.TeamUse
 }
 
 func (s *ConnectionService) createHTTP(ctx context.Context, teamUser *models.TeamUser, subdomain string) (*models.Connection, error) {
-	if s.hosted && IsBlockedSubdomain(subdomain) {
+	if s.hosted && mayNotUse(teamUser, subdomain) {
 		return nil, ErrSubdomainBlocked
 	}
 

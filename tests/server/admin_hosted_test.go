@@ -364,6 +364,20 @@ func TestBlockedNames_OnlyOnHostedServers(t *testing.T) {
 			}
 		}
 
+		// Staff can use a blocked name, for example for a monitoring tunnel.
+		if hosted {
+			db.Model(user).Update("is_superuser", true)
+			for path, call := range map[string]func(string) (int, map[string]any){"reserve": reserve, "open": open} {
+				if status, body := call("uptime"); status >= 300 {
+					t.Errorf("%s: expected staff to use a blocked name, got %d %v", path, status, body)
+				}
+			}
+			db.Model(user).Update("is_superuser", false)
+			if status, _ := open("uptime"); status != http.StatusBadRequest {
+				t.Errorf("expected uptime to be blocked for customers, got %d", status)
+			}
+		}
+
 		// The config that new users download has to work as it is.
 		_, body, _ := callJSON(t, srv, "POST", "/api/v1/config/download", fmt.Sprintf(`{"secret_key":%q}`, member.SecretKey), nil, "")
 		name := "portr"
