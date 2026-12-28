@@ -15,6 +15,22 @@ yarn dev
 
 Open http://localhost:3000 with your browser to see the result.
 
+## Hosted site
+
+The landing and pricing pages for hosted Portr are not published until launch.
+Build with `PORTR_HOSTED_SITE=true` to include them. Without it, the site keeps
+the self-hosted landing page and has no pricing page.
+
+```bash
+PORTR_HOSTED_SITE=true bun run dev
+
+# Check both versions of the built site
+bun run build && bun run test:site
+PORTR_HOSTED_SITE=true bun run build && PORTR_HOSTED_SITE=true bun run test:site
+```
+
+Plan prices and limits live in `lib/plans.ts`.
+
 ## Explore
 
 In the project, you can see:

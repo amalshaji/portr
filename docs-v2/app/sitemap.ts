@@ -20,6 +20,16 @@ export default function sitemap(): MetadataRoute.Sitemap {
       changeFrequency: 'weekly' as const,
       priority: 0.9,
     },
+    ...(process.env.PORTR_HOSTED_SITE === 'true'
+      ? [
+          {
+            url: `${baseUrl}/pricing`,
+            lastModified: new Date(),
+            changeFrequency: 'weekly' as const,
+            priority: 0.9,
+          },
+        ]
+      : []),
   ];
 
   // Dynamic documentation pages from Fumadocs source
