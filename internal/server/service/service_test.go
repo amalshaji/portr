@@ -59,7 +59,7 @@ func newAccessTestService(t *testing.T) (*Service, *gorm.DB) {
 	if err := database.AutoMigrate(&serverdb.Connection{}, &serverdb.TeamUser{}); err != nil {
 		t.Fatalf("migrate database: %v", err)
 	}
-	if err := database.Exec(`CREATE TABLE subdomain_reservation (id INTEGER PRIMARY KEY, subdomain TEXT, team_user_id INTEGER)`).Error; err != nil {
+	if err := database.Exec(`CREATE TABLE subdomain_reservation (id INTEGER PRIMARY KEY, subdomain TEXT, team_id INTEGER, team_user_id INTEGER)`).Error; err != nil {
 		t.Fatalf("create reservations: %v", err)
 	}
 	return New(&serverdb.Db{Conn: database}), database
@@ -76,12 +76,12 @@ func TestGetReservedConnectionChecksClosedConnectionsAgain(t *testing.T) {
 	if err := database.Omit("CreatedBy").Create(&connection).Error; err != nil {
 		t.Fatalf("create connection: %v", err)
 	}
-	reserveFor := func(teamUserID uint) {
+	reserveFor := func(teamID uint, teamUserID any) {
 		t.Helper()
 		if err := database.Exec("DELETE FROM subdomain_reservation").Error; err != nil {
 			t.Fatalf("clear reservations: %v", err)
 		}
-		if err := database.Exec("INSERT INTO subdomain_reservation (subdomain, team_user_id) VALUES ('Shop', ?)", teamUserID).Error; err != nil {
+		if err := database.Exec("INSERT INTO subdomain_reservation (subdomain, team_id, team_user_id) VALUES ('Shop', ?, ?)", teamID, teamUserID).Error; err != nil {
 			t.Fatalf("reserve: %v", err)
 		}
 	}
@@ -93,10 +93,19 @@ func TestGetReservedConnectionChecksClosedConnectionsAgain(t *testing.T) {
 	}
 
 	check("reconnect while the name is free", true)
-	reserveFor(member.ID)
+	reserveFor(1, member.ID)
 	check("own reservation", true)
-	reserveFor(member.ID + 1)
-	check("someone else's reservation", false)
+	reserveFor(1, member.ID+1)
+	check("a teammate's reservation", false)
+	reserveFor(1, nil)
+	check("a reservation without a member", false)
+
+	service.TeamReservations = true
+	check("the team's reservation after its member left", true)
+	reserveFor(1, member.ID+1)
+	check("a teammate's reservation in a shared team", true)
+	reserveFor(2, nil)
+	check("another team's reservation after its member left", false)
 }
 
 func TestGetReservedConnectionRefusesRemovedOwner(t *testing.T) {

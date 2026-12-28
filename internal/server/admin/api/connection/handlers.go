@@ -28,7 +28,7 @@ func NewHandler(db *gorm.DB, store *session.Store, cfg *serverConfig.AdminConfig
 	return &Handler{
 		db:          db,
 		store:       store,
-		connections: services.NewConnectionService(db),
+		connections: services.NewConnectionService(db, cfg.Hosted),
 		limit: middleware.NewRequestLimit(cfg.ClientIPHeader,
 			ratelimit.Rule{Burst: 100, Every: 2 * time.Second},
 			ratelimit.Rule{Burst: 300, Every: 500 * time.Millisecond}),

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/amalshaji/portr/internal/server/admin/middleware"
+	"github.com/amalshaji/portr/internal/server/admin/models"
 	"github.com/amalshaji/portr/internal/server/admin/ratelimit"
 	"github.com/amalshaji/portr/internal/server/admin/services"
 	serverConfig "github.com/amalshaji/portr/internal/server/config"
@@ -30,11 +31,15 @@ type reservationResponse struct {
 	Subdomain   string                        `json:"subdomain"`
 	CreatedAt   string                        `json:"created_at"`
 	ClaimStatus services.SubdomainClaimStatus `json:"claim_status"`
+	// ReservedBy is only set when the team shares its names, and is empty once
+	// the member who reserved it has left.
+	ReservedBy string `json:"reserved_by"`
+	CanRelease bool   `json:"can_release"`
 }
 
 func NewHandler(db *gorm.DB, config *serverConfig.AdminConfig) *Handler {
 	return &Handler{
-		service: services.NewSubdomainService(db),
+		service: services.NewSubdomainService(db, config.Hosted),
 		config:  config,
 		limit: middleware.NewRequestLimit(config.ClientIPHeader,
 			ratelimit.Rule{Burst: 30, Every: time.Minute},
@@ -48,7 +53,7 @@ func (h *Handler) List(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Team context required"})
 	}
 
-	reservations, err := h.service.List(c.UserContext(), teamUser.ID)
+	reservations, err := h.service.List(c.UserContext(), teamUser)
 	if err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
 			"code":    "reservation_load_failed",
@@ -58,13 +63,14 @@ func (h *Handler) List(c *fiber.Ctx) error {
 
 	data := make([]reservationResponse, 0, len(reservations))
 	for _, item := range reservations {
-		data = append(data, responseFor(item))
+		data = append(data, responseFor(teamUser, item))
 	}
 
 	return c.JSON(fiber.Map{
 		"data":        data,
 		"count":       len(data),
 		"limit":       h.config.ReservedSubdomainLimit,
+		"shared":      h.config.Hosted,
 		"base_domain": h.config.TunnelDomain,
 	})
 }
@@ -94,12 +100,13 @@ func (h *Handler) Create(c *fiber.Ctx) error {
 		return apiError(c, fiber.StatusTooManyRequests, "rate_limited", message)
 	}
 
-	reservation, err := h.service.Reserve(c.UserContext(), teamUser.ID, subdomain, h.config.ReservedSubdomainLimit)
+	reservation, err := h.service.Reserve(c.UserContext(), teamUser, subdomain, h.config.ReservedSubdomainLimit)
 	if err != nil {
 		return h.handleServiceError(c, err)
 	}
 
-	return c.Status(fiber.StatusCreated).JSON(responseFor(*reservation))
+	reservation.Reservation.TeamUser = teamUser
+	return c.Status(fiber.StatusCreated).JSON(responseFor(teamUser, *reservation))
 }
 
 func (h *Handler) Delete(c *fiber.Ctx) error {
@@ -113,7 +120,7 @@ func (h *Handler) Delete(c *fiber.Ctx) error {
 		return apiError(c, fiber.StatusBadRequest, "invalid_subdomain", invalidSubdomainMessage)
 	}
 
-	if err := h.service.Release(c.UserContext(), teamUser.ID, subdomain); err != nil {
+	if err := h.service.Release(c.UserContext(), teamUser, subdomain); err != nil {
 		return h.handleServiceError(c, err)
 	}
 	return c.SendStatus(fiber.StatusNoContent)
@@ -122,13 +129,15 @@ func (h *Handler) Delete(c *fiber.Ctx) error {
 func (h *Handler) handleServiceError(c *fiber.Ctx, err error) error {
 	switch {
 	case errors.Is(err, services.ErrReservationExists):
-		return apiError(c, fiber.StatusConflict, "already_reserved", "You already reserved this subdomain")
+		return apiError(c, fiber.StatusConflict, "already_reserved", h.forHolder("You already reserved this subdomain", "Your team already reserved this subdomain"))
 	case errors.Is(err, services.ErrReservationLimit):
-		return apiError(c, fiber.StatusConflict, "reservation_limit_reached", fmt.Sprintf("You can reserve up to %d subdomains", h.config.ReservedSubdomainLimit))
+		return apiError(c, fiber.StatusConflict, "reservation_limit_reached", fmt.Sprintf(h.forHolder("You can reserve up to %d subdomains", "Your team can reserve up to %d subdomains"), h.config.ReservedSubdomainLimit))
 	case errors.Is(err, services.ErrSubdomainUnavailable):
 		return apiError(c, fiber.StatusConflict, "subdomain_unavailable", "This subdomain is unavailable")
 	case errors.Is(err, services.ErrReservationNotFound):
 		return apiError(c, fiber.StatusNotFound, "reservation_not_found", "Reserved subdomain not found")
+	case errors.Is(err, services.ErrReservationNotYours):
+		return apiError(c, fiber.StatusForbidden, "reservation_not_yours", "Ask a team admin to release this subdomain")
 	case errors.Is(err, services.ErrReservationUnavailable):
 		return apiError(c, fiber.StatusServiceUnavailable, "reservation_busy", "Reservations are busy; try again")
 	default:
@@ -136,8 +145,22 @@ func (h *Handler) handleServiceError(c *fiber.Ctx, err error) error {
 	}
 }
 
-func responseFor(reservation services.ReservedSubdomain) reservationResponse {
+// forHolder picks the wording for who holds reservations on this server.
+func (h *Handler) forHolder(member, team string) string {
+	if h.config.Hosted {
+		return team
+	}
+	return member
+}
+
+func responseFor(teamUser *models.TeamUser, reservation services.ReservedSubdomain) reservationResponse {
+	reservedBy := ""
+	if member := reservation.Reservation.TeamUser; member != nil {
+		reservedBy = member.User.Email
+	}
 	return reservationResponse{
+		ReservedBy:  reservedBy,
+		CanRelease:  services.CanRelease(teamUser, &reservation.Reservation),
 		Subdomain:   reservation.Reservation.Subdomain,
 		CreatedAt:   reservation.Reservation.CreatedAt.UTC().Format("2006-01-02T15:04:05Z"),
 		ClaimStatus: reservation.ClaimStatus,

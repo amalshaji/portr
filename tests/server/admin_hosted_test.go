@@ -20,6 +20,7 @@ func newHostedServer(t *testing.T, db *gorm.DB) *serverAdmin.Server {
 	t.Helper()
 	return NewTestServerWithConfig(t, db, func(cfg *serverConfig.AdminConfig) {
 		cfg.Hosted = true
+		cfg.ReservedSubdomainLimit = 3
 		cfg.Transport = serverConfig.TransportWebSocket
 	})
 }
@@ -259,5 +260,77 @@ func TestHosted_ChangesOnlyComeFromTheConfiguredAddress(t *testing.T) {
 		if resp.StatusCode != tt.want {
 			t.Errorf("origin %s: got %d, want %d", tt.origin, resp.StatusCode, tt.want)
 		}
+	}
+}
+
+func TestHostedReservations_BelongToTheTeam(t *testing.T) {
+	db, cleanup := NewTestDB(t)
+	defer cleanup()
+	srv := newHostedServer(t, db)
+	const path = "/api/v1/reserved-subdomains/"
+
+	owner := CreateTestUser(t, db, "owner@example.com", false)
+	team, ownerMembership := CreateTeamAndTeamUser(t, db, "Acme", owner, models.RoleOwner)
+	ownerSession := CreateSessionForUser(t, db, owner)
+	addMember := func(email string) (*models.TeamUser, *models.Session) {
+		user := CreateTestUser(t, db, email, false)
+		membership := createTeamMembership(t, db, user, team, models.RoleMember)
+		return membership, CreateSessionForUser(t, db, user)
+	}
+	leaver, leaverSession := addMember("leaver@example.com")
+	teammate, teammateSession := addMember("teammate@example.com")
+	outsider := CreateTestUser(t, db, "outsider@example.com", false)
+	_, outsiderMembership := CreateTeamAndTeamUser(t, db, "Other", outsider, models.RoleOwner)
+
+	if status, body, _ := callJSON(t, srv, "POST", path, `{"subdomain":"shop"}`, leaverSession, team.Slug); status != http.StatusCreated {
+		t.Fatalf("reserve: status %d, body %v", status, body)
+	}
+	if status, _, _ := callJSON(t, srv, "DELETE", path+"shop", "", teammateSession, team.Slug); status != http.StatusForbidden {
+		t.Errorf("expected a member not to release a teammate's name, got %d", status)
+	}
+
+	leaver.Team = *team
+	if status := removeTeamUser(t, srv, ownerSession, leaver); status != http.StatusOK {
+		t.Fatalf("remove member: status %d", status)
+	}
+	_, list, _ := callJSON(t, srv, "GET", path, "", teammateSession, team.Slug)
+	if list["count"] != float64(1) {
+		t.Fatalf("expected the team to keep the name after its member left: %v", list)
+	}
+
+	blocked := createHTTPConnectionRequest(t, srv, outsiderMembership.SecretKey, "shop")
+	defer blocked.Body.Close()
+	if blocked.StatusCode != http.StatusConflict {
+		t.Errorf("expected another team to be refused, got %d", blocked.StatusCode)
+	}
+	allowed := createHTTPConnectionRequest(t, srv, teammate.SecretKey, "shop")
+	defer allowed.Body.Close()
+	if allowed.StatusCode != http.StatusOK {
+		t.Errorf("expected a teammate to use the name, got %d", allowed.StatusCode)
+	}
+
+	if status, _, _ := callJSON(t, srv, "DELETE", path+"shop", "", ownerSession, ownerMembership.Team.Slug); status != http.StatusNoContent {
+		t.Errorf("expected the owner to release the name, got %d", status)
+	}
+}
+
+func TestSelfHostedReservations_AreReleasedWhenTheMemberLeaves(t *testing.T) {
+	db, cleanup := NewTestDB(t)
+	defer cleanup()
+	srv := NewTestServer(t, db)
+	admin := CreateTestUser(t, db, "admin@example.com", false)
+	team, _ := CreateTeamAndTeamUser(t, db, "Acme", admin, models.RoleAdmin)
+	member := createTeamMembership(t, db, CreateTestUser(t, db, "member@example.com", false), team, models.RoleMember)
+	if err := db.Create(&models.SubdomainReservation{Subdomain: "shop", TeamID: team.ID, TeamUserID: &member.ID}).Error; err != nil {
+		t.Fatalf("reserve: %v", err)
+	}
+
+	member.Team = *team
+	if status := removeTeamUser(t, srv, CreateSessionForUser(t, db, admin), member); status != http.StatusOK {
+		t.Fatalf("remove member: status %d", status)
+	}
+	var count int64
+	if err := db.Model(&models.SubdomainReservation{}).Count(&count).Error; err != nil || count != 0 {
+		t.Fatalf("expected the name to be free, got %d reservations, error %v", count, err)
 	}
 }

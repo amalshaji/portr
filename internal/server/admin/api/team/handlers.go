@@ -391,6 +391,21 @@ func (h *Handler) RemoveUser(c *fiber.Ctx) error {
 		}
 	}
 
+	// On a hosted server the team keeps the names its members reserved.
+	reservations := tx.Model(&models.SubdomainReservation{}).Where("team_user_id = ?", teamUserToDelete.ID)
+	var reservationErr error
+	if h.hosted {
+		reservationErr = reservations.Update("team_user_id", nil).Error
+	} else {
+		reservationErr = reservations.Delete(&models.SubdomainReservation{}).Error
+	}
+	if reservationErr != nil {
+		tx.Rollback()
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
+			"error": "Failed to update reserved subdomains",
+		})
+	}
+
 	// Delete team user
 	if err := tx.Delete(&teamUserToDelete).Error; err != nil {
 		tx.Rollback()
