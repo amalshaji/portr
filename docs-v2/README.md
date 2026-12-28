@@ -31,6 +31,11 @@ PORTR_HOSTED_SITE=true bun run build && PORTR_HOSTED_SITE=true bun run test:site
 
 Plan prices and limits live in `lib/plans.ts`.
 
+The terms, privacy, refund, acceptable use and contact pages are part of the
+hosted site. To publish them earlier, without the landing and pricing pages,
+build with `PORTR_LEGAL_PAGES=true`. A production build of these pages fails
+until every value in `lib/company.ts` is filled in.
+
 ## Explore
 
 In the project, you can see:

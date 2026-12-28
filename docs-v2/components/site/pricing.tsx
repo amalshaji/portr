@@ -32,6 +32,10 @@ const questions = [
     "Tunnels pause until your next month starts. We never charge extra for going over.",
   ],
   [
+    "Can I get a refund?",
+    "Yes. Ask within 7 days of your team’s first payment and we’ll refund all of it.",
+  ],
+  [
     "Can I be in more than one team?",
     "Yes. Each team has its own people, subdomains and plan, and you switch between them in the sidebar.",
   ],

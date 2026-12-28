@@ -8,10 +8,18 @@ const withMDX = createMDX();
 // with it on, and *.selfhosted.tsx only with it off.
 const hostedSite = process.env.PORTR_HOSTED_SITE === "true";
 
+// The legal pages (*.legal.tsx) can go live before the hosted site.
+const legalPages = hostedSite || process.env.PORTR_LEGAL_PAGES === "true";
+
 /** @type {import('next').NextConfig} */
 const config = {
   output: 'export',
-  pageExtensions: [hostedSite ? "hosted.tsx" : "selfhosted.tsx", "tsx", "ts"],
+  pageExtensions: [
+    hostedSite ? "hosted.tsx" : "selfhosted.tsx",
+    ...(legalPages ? ["legal.tsx"] : []),
+    "tsx",
+    "ts",
+  ],
   reactStrictMode: true,
   experimental: {
     optimizePackageImports: ["fumadocs-ui", "geist"],
