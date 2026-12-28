@@ -22,9 +22,22 @@ import (
 	"gorm.io/gorm"
 )
 
+// useOneConnection suits tests in which a tunnel and the test use the database
+// at the same time. Connections to the shared in-memory database fail at once on
+// a table that another one uses, instead of waiting as they do on a file.
+func useOneConnection(t *testing.T, db *gorm.DB) {
+	t.Helper()
+	pool, err := db.DB()
+	if err != nil {
+		t.Fatalf("get database pool: %v", err)
+	}
+	pool.SetMaxOpenConns(1)
+}
+
 func newReuseTest(t *testing.T, connectionType string, subdomain *string) (*gorm.DB, *adminmodels.Connection, string) {
 	t.Helper()
 	db, cleanup := NewTestDB(t)
+	useOneConnection(t, db)
 	t.Cleanup(cleanup)
 	_, member := CreateTeamAndTeamUser(t, db, "Acme", CreateTestUser(t, db, "dev@example.com", false), adminmodels.RoleAdmin)
 	reserved := adminmodels.NewConnection(connectionType, subdomain, member)
