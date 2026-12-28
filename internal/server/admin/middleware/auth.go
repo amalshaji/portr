@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -11,12 +12,14 @@ import (
 )
 
 type AuthMiddleware struct {
-	db *gorm.DB
+	db     *gorm.DB
+	hosted bool
 }
 
-func NewAuthMiddleware(db *gorm.DB) *AuthMiddleware {
+func NewAuthMiddleware(db *gorm.DB, hosted bool) *AuthMiddleware {
 	return &AuthMiddleware{
-		db: db,
+		db:     db,
+		hosted: hosted,
 	}
 }
 
@@ -68,6 +71,10 @@ func (m *AuthMiddleware) RequireAuthRedirect(c *fiber.Ctx) error {
 
 		if err == nil && teamUser.Team.Slug != "" {
 			return c.Redirect("/"+teamUser.Team.Slug+"/overview", fiber.StatusFound)
+		}
+		// Someone who has signed up but has no team yet
+		if m.hosted && errors.Is(err, gorm.ErrRecordNotFound) {
+			return c.Redirect("/new-team", fiber.StatusFound)
 		}
 	}
 

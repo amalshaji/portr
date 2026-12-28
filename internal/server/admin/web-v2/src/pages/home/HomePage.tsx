@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { Github, LoaderCircle, Eye, EyeOff, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -7,12 +7,14 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import ThemeToggle from '@/components/ThemeToggle'
 import TunnelMap from '@/components/TunnelMap'
-import type { AuthConfig } from '@/types'
+import { useAuthConfig } from '@/hooks/use-auth-config'
 import { getResponseMessage } from './auth-errors'
 
 export default function HomePage() {
-  const [isSuperUserSignup, setIsSuperUserSignup] = useState(false)
-  const [githubAuthEnabled, setGithubAuthEnabled] = useState(false)
+  const authConfig = useAuthConfig()
+  const isSuperUserSignup = authConfig?.is_first_signup ?? false
+  const githubAuthEnabled = authConfig?.github_auth_enabled ?? false
+  const hosted = authConfig?.hosted ?? false
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [emailError, setEmailError] = useState('')
@@ -30,19 +32,6 @@ export default function HomePage() {
     if (code) {
       setMessage(getResponseMessage(code))
     }
-
-    const getAuthConfig = async () => {
-      try {
-        const resp = await fetch('/api/v1/auth/auth-config')
-        const data: AuthConfig = await resp.json()
-        setIsSuperUserSignup(data.is_first_signup)
-        setGithubAuthEnabled(data.github_auth_enabled)
-      } catch (err) {
-        console.error('Failed to get auth config:', err)
-      }
-    }
-
-    getAuthConfig()
   }, [])
 
   const handleLogin = async (e: React.FormEvent) => {
@@ -116,7 +105,7 @@ export default function HomePage() {
               Portr
             </span>
             <span className="block text-xs text-muted-foreground">
-              Admin console
+              {hosted ? 'Console' : 'Admin console'}
             </span>
           </span>
           <span className="sr-only">Portr home</span>
@@ -143,7 +132,7 @@ export default function HomePage() {
         </div>
 
         <p className="hidden text-xs text-muted-foreground lg:block">
-          Self-hosted · {new Date().getFullYear()}
+          {hosted ? 'Portr' : 'Self-hosted'} · {new Date().getFullYear()}
         </p>
       </aside>
 
@@ -309,11 +298,23 @@ export default function HomePage() {
                 </>
               )}
 
-              {/* There is no self-serve reset: the only reset endpoint is
-                  POST /team/users/:id/reset-password, behind RequireAdmin. */}
-              <p className="mt-6 text-center text-xs text-muted-foreground">
-                Lost your password? A team admin can reset it for you.
-              </p>
+              {hosted ? (
+                <p className="mt-6 text-center text-sm text-muted-foreground">
+                  New to Portr?{' '}
+                  <Link
+                    to="/signup"
+                    className="font-medium text-foreground underline underline-offset-4"
+                  >
+                    Create an account
+                  </Link>
+                </p>
+              ) : (
+                /* There is no self-serve reset: the only reset endpoint is
+                   POST /team/users/:id/reset-password, behind RequireAdmin. */
+                <p className="mt-6 text-center text-xs text-muted-foreground">
+                  Lost your password? A team admin can reset it for you.
+                </p>
+              )}
             </>
           )}
         </div>

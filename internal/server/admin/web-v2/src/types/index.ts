@@ -29,7 +29,7 @@ export interface TeamUser {
   deleted_at: string | null
   team: Team
   user: User
-  role: "admin" | "member"
+  role: "owner" | "admin" | "member"
 }
 
 export interface AutoSignupSettings {
@@ -48,6 +48,8 @@ export interface AutoSignupDomain {
 export interface AuthConfig {
   is_first_signup: boolean
   github_auth_enabled: boolean
+  hosted: boolean
+  email_signup_enabled: boolean
 }
 
 export type ConnectionStatus = "reserved" | "active" | "closed"

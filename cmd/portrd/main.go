@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"os"
 	"os/signal"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/amalshaji/portr/internal/server/admin"
+	"github.com/amalshaji/portr/internal/server/admin/models"
 	configpkg "github.com/amalshaji/portr/internal/server/config"
 	"github.com/amalshaji/portr/internal/server/cron"
 	"github.com/amalshaji/portr/internal/server/db"
@@ -24,6 +26,7 @@ import (
 	_ "github.com/mattn/go-sqlite3"
 	"github.com/pressly/goose/v3"
 	"github.com/urfave/cli/v2"
+	"gorm.io/gorm"
 )
 
 // Set at build time
@@ -76,6 +79,20 @@ func newApp() *cli.App {
 				},
 			},
 			{
+				Name:      "make-superuser",
+				Usage:     "Give an existing account full control of this server",
+				ArgsUsage: "<email>",
+				Action: func(c *cli.Context) error {
+					if c.NArg() != 1 {
+						return errors.New("usage: portrd make-superuser <email>")
+					}
+					cfg := configpkg.Load("")
+					database := db.New(&cfg.Database)
+					database.Connect()
+					return makeSuperuser(database.Conn, c.Args().First())
+				},
+			},
+			{
 				Name:  "migrate",
 				Usage: "Run database migrations",
 				Flags: []cli.Flag{
@@ -97,6 +114,19 @@ func main() {
 	if err := newApp().Run(os.Args); err != nil {
 		log.Fatal("Failed to run application", "error", err)
 	}
+}
+
+func makeSuperuser(database *gorm.DB, email string) error {
+	email = models.NormalizeEmail(email)
+	result := database.Model(&models.User{}).Where("LOWER(email) = ?", email).Update("is_superuser", true)
+	if result.Error != nil {
+		return fmt.Errorf("failed to update the account: %w", result.Error)
+	}
+	if result.RowsAffected == 0 {
+		return fmt.Errorf("no account uses %s, sign up first", email)
+	}
+	log.Info("Account is now a superuser", "email", email)
+	return nil
 }
 
 func runMigrations(dialect string) error {

@@ -32,6 +32,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import DateField from "@/components/DateField";
 import InviteUserDialog from "@/components/InviteUserDialog";
+import { useAuthConfig } from "@/hooks/use-auth-config";
 import { useUserStore } from "@/lib/store";
 import { toast } from "sonner";
 import { Pagination } from "@/components/ui/pagination";
@@ -40,6 +41,7 @@ import type { TeamUser } from "@/types";
 export default function UsersPage() {
   const { team } = useParams<{ team: string }>();
   const { currentUser } = useUserStore();
+  const hosted = useAuthConfig()?.hosted ?? false;
   const [users, setUsers] = useState<TeamUser[]>([]);
   const [usersLoading, setUsersLoading] = useState(true);
   const [inviteDialogOpen, setInviteDialogOpen] = useState(false);
@@ -119,6 +121,12 @@ export default function UsersPage() {
     if (!currentUser) return false;
     if (currentUser.role === "member") return false;
     if (user.id === currentUser.id) return false;
+    if (
+      user.role === "owner" &&
+      currentUser.role !== "owner" &&
+      !currentUser.user.is_superuser
+    )
+      return false;
     if (user.user.is_superuser && !currentUser.user.is_superuser) return false;
     return true;
   };
@@ -136,14 +144,17 @@ export default function UsersPage() {
             People with access to <span className="data">{team}</span> and what
             they can do.
           </p>
-          <Button
-            onClick={handleInviteUser}
-            disabled={currentUser?.role === "member"}
-            size="sm"
-          >
-            <Plus className="size-4" />
-            Invite user
-          </Button>
+          {/* Hosted servers refuse direct adds: emailed invites replace them. */}
+          {!hosted && (
+            <Button
+              onClick={handleInviteUser}
+              disabled={currentUser?.role === "member"}
+              size="sm"
+            >
+              <Plus className="size-4" />
+              Invite user
+            </Button>
+          )}
         </div>
 
         <Panel flush>
@@ -241,7 +252,7 @@ export default function UsersPage() {
                           variant={
                             teamUser.user.is_superuser
                               ? "destructive"
-                              : teamUser.role === "admin"
+                              : teamUser.role !== "member"
                               ? "default"
                               : "secondary"
                           }

@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"strconv"
@@ -42,6 +43,20 @@ const (
 	TransportWebSocket TunnelTransport = "websocket"
 )
 
+// SMTPConfig is the mail server used for signup links. Email is off without a
+// host and a sender.
+type SMTPConfig struct {
+	Host     string
+	Port     int
+	Username string
+	Password string
+	From     string
+}
+
+func (c SMTPConfig) IsConfigured() bool {
+	return c.Host != "" && c.From != ""
+}
+
 type AdminConfig struct {
 	Port                   int
 	Domain                 string
@@ -57,6 +72,20 @@ type AdminConfig struct {
 	Transport              TunnelTransport
 	SshHostKeyVerification bool
 	Version                string
+	// Hosted runs one server for many unrelated teams: anyone can sign up and
+	// create a team, and nothing in a team reaches the server itself.
+	Hosted bool
+	SMTP   SMTPConfig
+}
+
+func (c *AdminConfig) GithubEnabled() bool {
+	return c.GithubClientID != "" && c.GithubSecret != ""
+}
+
+// EmailEnabled reports whether signup links can be delivered. Debug servers
+// without a mail server write them to the log.
+func (c *AdminConfig) EmailEnabled() bool {
+	return c.SMTP.IsConfigured() || c.Debug
 }
 
 func (c *AdminConfig) DomainAddress() string {
@@ -75,6 +104,21 @@ type Config struct {
 	Transport    TunnelTransport
 	Database     DatabaseConfig
 	Admin        AdminConfig
+}
+
+// validateHosted rejects settings that are unsafe or unusable when strangers
+// share the server.
+func (c *Config) validateHosted() error {
+	if !c.Admin.Hosted {
+		return nil
+	}
+	if c.Transport != TransportWebSocket {
+		return errors.New("PORTR_HOSTED needs PORTR_TRANSPORT=websocket, because the ssh transport lets clients choose their public port")
+	}
+	if !c.Admin.GithubEnabled() && !c.Admin.EmailEnabled() {
+		return errors.New("PORTR_HOSTED needs a way to sign up: set PORTR_SMTP_HOST and PORTR_EMAIL_FROM, or the GitHub client id and secret")
+	}
+	return nil
 }
 
 func new() *Config {
@@ -162,7 +206,15 @@ func new() *Config {
 		log.Fatal("Invalid PORTR_RESERVED_SUBDOMAIN_LIMIT", "limit", reservedSubdomainLimitStr)
 	}
 
-	return &Config{
+	smtpPort := 587
+	if value := os.Getenv("PORTR_SMTP_PORT"); value != "" {
+		smtpPort, err = strconv.Atoi(value)
+		if err != nil {
+			log.Fatal("Invalid PORTR_SMTP_PORT", "port", value, "error", err)
+		}
+	}
+
+	config := &Config{
 		Ssh: SshConfig{
 			Host:    "localhost",
 			Port:    sshPort,
@@ -195,8 +247,20 @@ func new() *Config {
 			WsURL:                  wsURL,
 			Transport:              transport,
 			SshHostKeyVerification: sshHostKey != "",
+			Hosted:                 os.Getenv("PORTR_HOSTED") == "true",
+			SMTP: SMTPConfig{
+				Host:     os.Getenv("PORTR_SMTP_HOST"),
+				Port:     smtpPort,
+				Username: os.Getenv("PORTR_SMTP_USERNAME"),
+				Password: os.Getenv("PORTR_SMTP_PASSWORD"),
+				From:     os.Getenv("PORTR_EMAIL_FROM"),
+			},
 		},
 	}
+	if err := config.validateHosted(); err != nil {
+		log.Fatal("Invalid hosted configuration", "error", err)
+	}
+	return config
 }
 
 func (c *Config) HttpTunnelUrl(subdomain string) string {

@@ -31,6 +31,11 @@ func New(db *gorm.DB) *Scheduler {
 				Function: (*Scheduler).clearExpiredSessions,
 			},
 			{
+				Name:     "Clear expired email links",
+				Interval: 1 * time.Hour,
+				Function: (*Scheduler).clearExpiredEmailTokens,
+			},
+			{
 				Name:     "Clear unclaimed connections",
 				Interval: 10 * time.Second,
 				Function: (*Scheduler).clearUnclaimedConnections,
@@ -89,6 +94,10 @@ func (s *Scheduler) clearExpiredSessions() error {
 	}
 
 	return nil
+}
+
+func (s *Scheduler) clearExpiredEmailTokens() error {
+	return s.db.Where("expires_at < ?", time.Now()).Delete(&models.EmailToken{}).Error
 }
 
 func (s *Scheduler) clearUnclaimedConnections() error {

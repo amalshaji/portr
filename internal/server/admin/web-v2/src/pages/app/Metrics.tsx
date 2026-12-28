@@ -9,6 +9,8 @@ import { formatDuration } from "@/lib/humanize";
 
 export default function Metrics() {
   const { team } = useParams<{ team: string }>();
+  // Hosted servers only share machine details with staff.
+  const [showServer, setShowServer] = useState(true);
   const [statsLoading, setStatsLoading] = useState(true);
   const [serverStartTime, setServerStartTime] = useState<string | null>(null);
   const [uptimeDisplay, setUptimeDisplay] = useState("...");
@@ -52,7 +54,8 @@ export default function Metrics() {
       if (res.ok) {
         const data = await res.json();
         const teamStats = data.team_stats;
-        const sysStats = data.system_stats;
+        const sysStats = data.system_stats ?? {};
+        setShowServer(Boolean(data.system_stats));
 
         setDashboardStats({
           activeConnections: teamStats.active_connections,
@@ -155,7 +158,9 @@ export default function Metrics() {
       value: dashboardStats.totalUsers.toString(),
       Icon: Users,
     },
-    { label: "Server uptime", value: uptimeDisplay, Icon: Shield },
+    ...(showServer
+      ? [{ label: "Server uptime", value: uptimeDisplay, Icon: Shield }]
+      : []),
   ];
 
   const systemInfo = [
@@ -202,31 +207,35 @@ export default function Metrics() {
         ))}
       </div>
 
-      <MetricsChart chartData={chartData} isLoading={statsLoading} />
+      {showServer && (
+        <>
+          <MetricsChart chartData={chartData} isLoading={statsLoading} />
 
-      <Panel
-        title="System information"
-        description="Hardware and runtime details for the machine running Portr."
-        flush
-      >
-        <dl className="grid gap-x-8 gap-y-0 p-2 sm:grid-cols-2 lg:grid-cols-3">
-          {systemInfo.map(({ label, value }) => (
-            <div
-              key={label}
-              className="flex items-baseline justify-between gap-4 border-b border-border/60 px-2 py-2.5 last:border-b-0"
-            >
-              <dt className="text-xs text-muted-foreground">{label}</dt>
-              <dd className="data min-w-0 truncate text-xs font-medium">
-                {statsLoading ? (
-                  <Skeleton className="h-3.5 w-16" />
-                ) : (
-                  value
-                )}
-              </dd>
-            </div>
-          ))}
-        </dl>
-      </Panel>
+          <Panel
+            title="System information"
+            description="Hardware and runtime details for the machine running Portr."
+            flush
+          >
+            <dl className="grid gap-x-8 gap-y-0 p-2 sm:grid-cols-2 lg:grid-cols-3">
+              {systemInfo.map(({ label, value }) => (
+                <div
+                  key={label}
+                  className="flex items-baseline justify-between gap-4 border-b border-border/60 px-2 py-2.5 last:border-b-0"
+                >
+                  <dt className="text-xs text-muted-foreground">{label}</dt>
+                  <dd className="data min-w-0 truncate text-xs font-medium">
+                    {statsLoading ? (
+                      <Skeleton className="h-3.5 w-16" />
+                    ) : (
+                      value
+                    )}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </Panel>
+        </>
+      )}
     </div>
   );
 }

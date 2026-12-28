@@ -18,9 +18,14 @@ import { Label } from '@/components/ui/label'
 interface NewTeamDialogProps {
   isOpen: boolean
   setIsOpen: (open: boolean) => void
+  hosted?: boolean
 }
 
-export default function NewTeamDialog({ isOpen, setIsOpen }: NewTeamDialogProps) {
+export default function NewTeamDialog({
+  isOpen,
+  setIsOpen,
+  hosted = false,
+}: NewTeamDialogProps) {
   const [teamName, setTeamName] = useState('')
   const [teamSlug, setTeamSlug] = useState('')
   const [submitting, setSubmitting] = useState(false)
@@ -47,7 +52,8 @@ export default function NewTeamDialog({ isOpen, setIsOpen }: NewTeamDialogProps)
       return
     }
 
-    if (!teamSlug) {
+    // Hosted servers pick the slug, so any name works there.
+    if (!teamSlug && !hosted) {
       setError('Team slug is required')
       return
     }
@@ -62,7 +68,6 @@ export default function NewTeamDialog({ isOpen, setIsOpen }: NewTeamDialogProps)
         },
         body: JSON.stringify({
           name: teamName,
-          slug: teamSlug,
         }),
       })
 
@@ -70,9 +75,9 @@ export default function NewTeamDialog({ isOpen, setIsOpen }: NewTeamDialogProps)
 
       if (response.ok) {
         toast.success('Team created successfully!')
-        setIsOpen(false)
+        handleOpenChange(false)
         // Navigate to the new team
-        navigate(`/${teamSlug}/overview`)
+        navigate(`/${data.slug}/overview`)
       } else {
         setError(data.error || data.message || 'Failed to create team')
       }
@@ -116,19 +121,21 @@ export default function NewTeamDialog({ isOpen, setIsOpen }: NewTeamDialogProps)
             />
           </div>
 
-          <div className="space-y-2">
-            <Label htmlFor="team-slug">Team Slug</Label>
-            <Input
-              id="team-slug"
-              value={teamSlug}
-              placeholder="my-awesome-team"
-              className="font-mono"
-              readOnly
-            />
-            <p className="text-xs text-muted-foreground">
-              The slug will be used in URLs and is automatically generated from the team name
-            </p>
-          </div>
+          {!hosted && (
+            <div className="space-y-2">
+              <Label htmlFor="team-slug">Team Slug</Label>
+              <Input
+                id="team-slug"
+                value={teamSlug}
+                placeholder="my-awesome-team"
+                className="font-mono"
+                readOnly
+              />
+              <p className="text-xs text-muted-foreground">
+                The slug will be used in URLs and is automatically generated from the team name
+              </p>
+            </div>
+          )}
 
           {error && (
             <div className="rounded-md border border-destructive bg-destructive/10 p-3">
@@ -139,7 +146,7 @@ export default function NewTeamDialog({ isOpen, setIsOpen }: NewTeamDialogProps)
 
         <AlertDialogFooter>
           <AlertDialogCancel>Cancel</AlertDialogCancel>
-          <Button onClick={createTeam} disabled={submitting || !teamName || !teamSlug}>
+          <Button onClick={createTeam} disabled={submitting || !teamName || (!teamSlug && !hosted)}>
             {submitting && <LoaderCircle className="mr-2 h-4 w-4 animate-spin" />}
             Create Team
           </Button>

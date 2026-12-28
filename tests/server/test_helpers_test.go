@@ -48,6 +48,7 @@ func NewTestDB(t *testing.T) (*gorm.DB, func()) {
 		&models.Team{},
 		&models.TeamUser{},
 		&models.Session{},
+		&models.EmailToken{},
 		&models.Connection{},
 		&models.AutoSignupSettings{},
 		&models.AutoSignupDomain{},

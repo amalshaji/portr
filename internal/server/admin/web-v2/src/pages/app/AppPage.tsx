@@ -45,6 +45,7 @@ import {
   SidebarMenuItem,
   SidebarSeparator,
 } from "@/components/ui/sidebar"
+import { useAuthConfig } from "@/hooks/use-auth-config"
 import { useUserStore } from "@/lib/store"
 import AutoSignupSettings from "../auto-signup/AutoSignupSettings"
 import NotFound from "../NotFound"
@@ -75,6 +76,8 @@ export default function AppPage() {
   const { team } = useParams<{ team: string }>()
   const navigate = useNavigate()
   const { currentUser, setCurrentUser } = useUserStore()
+  const hosted = useAuthConfig()?.hosted ?? false
+  const isSuperuser = currentUser?.user?.is_superuser ?? false
   const [newTeamDialogOpen, setNewTeamDialogOpen] = useState(false)
 
   useEffect(() => {
@@ -177,10 +180,10 @@ export default function AppPage() {
         {renderNavGroup("Operate", operateNav)}
         {renderNavGroup("Manage", manageNav)}
 
-        {currentUser?.user?.is_superuser && (
+        {(isSuperuser || hosted) && (
           <SidebarGroup className="pt-1">
             <SidebarGroupLabel className="eyebrow h-6 px-2.5">
-              Admin
+              {isSuperuser ? "Admin" : "Teams"}
             </SidebarGroupLabel>
             <SidebarGroupContent>
               <SidebarMenu>
@@ -194,18 +197,21 @@ export default function AppPage() {
                     <span>New team</span>
                   </SidebarMenuButton>
                 </SidebarMenuItem>
-                <SidebarMenuItem>
-                  <SidebarMenuButton
-                    asChild
-                    tooltip="GitHub auto signup"
-                    className="h-9 rounded-md p-0 hover:bg-transparent active:bg-transparent"
-                  >
-                    <SidebarLink to={`/${team}/auto-signup`}>
-                      <Settings className="size-4" />
-                      <span>GitHub auto signup</span>
-                    </SidebarLink>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
+                {/* Hosted signup is open, so domain rules have no effect. */}
+                {isSuperuser && !hosted && (
+                  <SidebarMenuItem>
+                    <SidebarMenuButton
+                      asChild
+                      tooltip="GitHub auto signup"
+                      className="h-9 rounded-md p-0 hover:bg-transparent active:bg-transparent"
+                    >
+                      <SidebarLink to={`/${team}/auto-signup`}>
+                        <Settings className="size-4" />
+                        <span>GitHub auto signup</span>
+                      </SidebarLink>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                )}
               </SidebarMenu>
             </SidebarGroupContent>
           </SidebarGroup>
@@ -301,6 +307,7 @@ export default function AppPage() {
       <NewTeamDialog
         isOpen={newTeamDialogOpen}
         setIsOpen={setNewTeamDialogOpen}
+        hosted={hosted}
       />
       <AppLayout sidebar={sidebar}>
         <Routes>
