@@ -496,30 +496,16 @@ func (h *Handler) ResetUserPassword(c *fiber.Ctx) error {
 		})
 	}
 
-	// Start transaction
-	tx := h.db.Begin()
-	defer func() {
-		if r := recover(); r != nil {
-			tx.Rollback()
-		}
-	}()
-
-	// Update user's password
-	if err := targetTeamUser.User.SetPassword(newPassword); err != nil {
-		tx.Rollback()
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
-			"error": "Failed to hash password",
-		})
+	// Keep the superuser signed in when they reset their own password.
+	var keepSessionID uint
+	if session := middleware.GetCurrentSession(c); session != nil {
+		keepSessionID = session.ID
 	}
-
-	if err := tx.Save(&targetTeamUser.User).Error; err != nil {
-		tx.Rollback()
+	if err := services.ChangePassword(h.db, &targetTeamUser.User, newPassword, keepSessionID); err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
 			"error": "Failed to update user password",
 		})
 	}
-
-	tx.Commit()
 
 	return c.JSON(ResetPasswordResponse{
 		Password: newPassword,

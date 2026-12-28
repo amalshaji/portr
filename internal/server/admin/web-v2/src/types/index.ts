@@ -4,6 +4,7 @@ export interface User {
   first_name?: string
   last_name?: string
   is_superuser: boolean
+  has_password?: boolean
   github_user?: {
     github_avatar_url: string
   }

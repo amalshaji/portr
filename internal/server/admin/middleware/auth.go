@@ -86,6 +86,7 @@ func (m *AuthMiddleware) checkAuth(c *fiber.Ctx) error {
 	}
 
 	c.Locals("user", &session.User)
+	c.Locals("session", &session)
 	return nil
 }
 
@@ -201,6 +202,14 @@ func GetCurrentUser(c *fiber.Ctx) *models.User {
 		return nil
 	}
 	return user
+}
+
+func GetCurrentSession(c *fiber.Ctx) *models.Session {
+	session, ok := c.Locals("session").(*models.Session)
+	if !ok {
+		return nil
+	}
+	return session
 }
 
 func GetCurrentTeamUser(c *fiber.Ctx) *models.TeamUser {
