@@ -182,10 +182,15 @@ func (m *Meter) add(count models.UsageCounts) {
 	}
 	m.failures.Add(count.Failures)
 	m.bytes.Add(count.Bytes)
-	for i, number := range []int64{
+	for i, number := range timeCounts(&count) {
+		m.times[i].Add(number)
+	}
+}
+
+// timeCounts are the counts for each of timeLimits, and for longer times.
+func timeCounts(count *models.UsageCounts) [10]int64 {
+	return [10]int64{
 		count.Ms25, count.Ms50, count.Ms100, count.Ms200, count.Ms400,
 		count.Ms800, count.Ms1600, count.Ms3200, count.Ms6400, count.MsMore,
-	} {
-		m.times[i].Add(number)
 	}
 }
