@@ -23,7 +23,7 @@ fi
 echo "== compose.yaml"
 cp "$here/compose.yaml" "$work/"
 for name in server caddy backup; do cp "$here/$name.env.example" "$work/$name.env"; done
-PORTR_VERSION=1.0.0 docker compose -f "$work/compose.yaml" --profile backup --profile canary config --quiet
+DASHBOARD_VERSION=1.0.0 TUNNEL_VERSION=1.0.0 docker compose -f "$work/compose.yaml" --profile backup --profile canary config --quiet
 
 echo "== Caddyfile"
 docker run --rm -e CLOUDFLARE_API_TOKEN="$(printf 'x%.0s' {1..40})" \
@@ -121,7 +121,7 @@ heartbeats=$!
 until [ -s "$work/port" ]; do sleep 0.1; done
 cp "$here/monitor.sh" "$work/"
 # There is no Portr project in this folder, so its services are missing.
-if (cd "$work" && PORTR_VERSION=1.0.0 COMPOSE_PROJECT_NAME="$project" \
+if (cd "$work" && DASHBOARD_VERSION=1.0.0 TUNNEL_VERSION=1.0.0 COMPOSE_PROJECT_NAME="$project" \
 	HEARTBEAT_SERVER="http://127.0.0.1:$(cat port)/server" ./monitor.sh server 2>/dev/null); then
 	echo "monitor.sh passed without a running server" >&2
 	exit 1

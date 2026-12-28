@@ -8,7 +8,7 @@ It needs a Portr version that has `PORTR_HOSTED` and `PORTR_TUNNEL_DOMAIN`.
 
 | Part | Where |
 |---|---|
-| Portr and Caddy | One Ubuntu 24.04 server, 4 GB, DigitalOcean Bangalore |
+| Dashboard, tunnel server and Caddy | One Ubuntu 24.04 server, 4 GB, DigitalOcean Bangalore |
 | Database | Managed PostgreSQL, 1 GB, same region and private network |
 | Backup copies | A bucket at a different company |
 | DNS | Cloudflare, records only |
@@ -150,7 +150,7 @@ plan allows business use.
    `uptime` and copy its key:
 
    ```bash
-   docker compose exec server ./portrd make-superuser <the account's email>
+   docker compose exec dashboard ./portrd make-superuser <the account's email>
    cp monitor.env.example monitor.env
    cp canary.example.yaml secrets/canary.yaml    # add the key
    sed -i 's/^COMPOSE_PROFILES=.*/COMPOSE_PROFILES=canary/' .env
@@ -177,16 +177,26 @@ docker compose start canary
 
 ## Update
 
-Set the new version in `.env`, then:
+The dashboard and the tunnel server are the same program, started as two
+services. Updating the dashboard doesn't touch open tunnels. Set
+`DASHBOARD_VERSION` in `.env`, then:
 
 ```bash
 systemctl start portr-backup.service
-docker compose pull server && docker compose up -d
+docker compose pull dashboard && docker compose up -d dashboard
 ```
 
-Open tunnels drop for a few seconds, and clients reconnect by themselves. To go
-back, set the old version again. If the update changed the database, restore the
-backup too.
+If the release also changes the tunnel server, set `TUNNEL_VERSION` to the same
+version afterwards. Never make it newer than the dashboard, because the dashboard
+updates the database for both:
+
+```bash
+docker compose pull tunnel && docker compose up -d
+```
+
+This drops open tunnels for a few seconds, and clients reconnect by themselves.
+To go back, set the old version again. If the update changed the database,
+restore the backup too.
 
 After changing the Caddyfile, run `docker compose restart caddy`.
 

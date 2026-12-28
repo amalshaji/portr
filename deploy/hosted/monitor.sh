@@ -28,7 +28,7 @@ check_server() {
 	used=$((100 - available * 100 / total))
 	[ "$used" -lt "$MEMORY_LIMIT" ] || echo "memory is $used% used"
 
-	for service in server caddy; do
+	for service in dashboard tunnel caddy; do
 		state="$(docker compose ps --all --format '{{.State}} {{.Health}}' "$service" 2>/dev/null)"
 		case "$state" in
 		"running healthy" | "running starting" | "running ") ;;
@@ -56,7 +56,7 @@ check_certificates() {
 
 check_email() {
 	local output
-	if ! output="$(docker compose exec -T server ./portrd send-test-email "${MONITOR_EMAIL:?}" 2>&1)"; then
+	if ! output="$(docker compose exec -T dashboard ./portrd send-test-email "${MONITOR_EMAIL:?}" 2>&1)"; then
 		echo "could not send an email: $output"
 	fi
 }
