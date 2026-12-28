@@ -35,6 +35,10 @@ x-settings: &settings
   PORTR_WS_URL: tunnel.portr.space
   PORTR_ADMIN_PORT: "8000"
   PORTR_PROXY_PORT: "8001"
+  # TEMPORARY until a load test on the real server. Without these, one busy
+  # tunnel could use up the server for everyone. 0 means no limit.
+  PORTR_MAX_TCP_CONNECTIONS_PER_TUNNEL: "100"
+  PORTR_MAX_HTTP_REQUESTS_PER_TUNNEL: "100"
 
 services:
   dashboard:
