@@ -30,6 +30,12 @@ func (m *AuthMiddleware) RequireAuth(c *fiber.Ctx) error {
 	return c.Next()
 }
 
+// OptionalAuth loads the user when someone is signed in.
+func (m *AuthMiddleware) OptionalAuth(c *fiber.Ctx) error {
+	_ = m.checkAuth(c)
+	return c.Next()
+}
+
 func (m *AuthMiddleware) RequireAPIAuth(c *fiber.Ctx) error {
 	authorization := strings.Fields(c.Get("Authorization"))
 	if len(authorization) != 2 || !strings.EqualFold(authorization[0], "Bearer") || authorization[1] == "" {
@@ -50,10 +56,13 @@ func (m *AuthMiddleware) RequireAPIAuth(c *fiber.Ctx) error {
 // existing account is theirs.
 const ConnectPath = "/link-account"
 
+// InvitePath is the page that emailed team invites open.
+const InvitePath = "/invite"
+
 func (m *AuthMiddleware) RequireAuthRedirect(c *fiber.Ctx) error {
 	err := m.checkAuth(c)
 	if err != nil {
-		if c.Path() != "/" && !(m.hosted && c.Path() == ConnectPath) {
+		if c.Path() != "/" && !(m.hosted && (c.Path() == ConnectPath || c.Path() == InvitePath)) {
 			return c.Redirect("/", fiber.StatusFound)
 		}
 		return c.Next()

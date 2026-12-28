@@ -13,6 +13,7 @@ import (
 	"github.com/amalshaji/portr/internal/server/admin/api/autosignup"
 	"github.com/amalshaji/portr/internal/server/admin/api/config"
 	"github.com/amalshaji/portr/internal/server/admin/api/connection"
+	"github.com/amalshaji/portr/internal/server/admin/api/invite"
 	"github.com/amalshaji/portr/internal/server/admin/api/subdomain"
 	"github.com/amalshaji/portr/internal/server/admin/api/team"
 	"github.com/amalshaji/portr/internal/server/admin/api/user"
@@ -135,6 +136,9 @@ func (s *Server) setupRoutes() {
 	s.setupAuthRoutes(v1)
 	s.setupUserRoutes(v1)
 	s.setupTeamRoutes(v1)
+	if s.config.Hosted && s.config.EmailEnabled() {
+		s.setupInviteRoutes(v1)
+	}
 	s.setupConnectionRoutes(v1)
 	s.setupSubdomainRoutes(v1)
 	s.setupConfigRoutes(v1)
@@ -214,6 +218,19 @@ func (s *Server) setupTeamRoutes(v1 fiber.Router) {
 	} else {
 		teamGroup.Post("/users/:id/reset-password", s.auth.RequireAdmin, teamHandler.ResetUserPassword)
 	}
+}
+
+func (s *Server) setupInviteRoutes(v1 fiber.Router) {
+	handler := invite.NewHandler(s.db.DB, s.config)
+	teamInvites := v1.Group("/team/invites", s.auth.RequireAdmin)
+
+	teamInvites.Get("/", handler.List)
+	teamInvites.Post("/", handler.Create)
+	teamInvites.Post("/:id/resend", handler.Resend)
+	teamInvites.Delete("/:id", handler.Cancel)
+
+	v1.Post("/invite", s.auth.OptionalAuth, handler.Show)
+	v1.Post("/invite/accept", s.auth.RequireAuth, handler.Accept)
 }
 
 func (s *Server) setupConnectionRoutes(v1 fiber.Router) {

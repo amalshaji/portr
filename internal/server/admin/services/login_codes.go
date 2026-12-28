@@ -41,7 +41,7 @@ func NewLoginCodeService(db *gorm.DB) *LoginCodeService {
 func (s *LoginCodeService) BeginConnect(ctx context.Context, account models.ProviderAccount) (attempt string, err error) {
 	attempt = rand.Text()
 	return attempt, s.db.WithContext(ctx).Create(&models.LoginCode{
-		AttemptHash: hashAttempt(attempt),
+		AttemptHash: hashSecret(attempt),
 		Email:       account.Email,
 		ExpiresAt:   time.Now().UTC().Add(LoginCodeLifetime),
 		Account:     account,
@@ -52,7 +52,7 @@ func (s *LoginCodeService) BeginConnect(ctx context.Context, account models.Prov
 func (s *LoginCodeService) Find(ctx context.Context, attempt string) (*models.LoginCode, error) {
 	var loginCode models.LoginCode
 	err := s.db.WithContext(ctx).
-		Where("attempt_hash = ? AND expires_at > ?", hashAttempt(attempt), time.Now().UTC()).
+		Where("attempt_hash = ? AND expires_at > ?", hashSecret(attempt), time.Now().UTC()).
 		First(&loginCode).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, ErrLoginCodeGone
@@ -72,11 +72,11 @@ func (s *LoginCodeService) Create(ctx context.Context, email, previousAttempt st
 	attempt = rand.Text()
 
 	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Where("attempt_hash = ?", hashAttempt(previousAttempt)).Delete(&models.LoginCode{}).Error; err != nil {
+		if err := tx.Where("attempt_hash = ?", hashSecret(previousAttempt)).Delete(&models.LoginCode{}).Error; err != nil {
 			return err
 		}
 		return tx.Create(&models.LoginCode{
-			AttemptHash: hashAttempt(attempt),
+			AttemptHash: hashSecret(attempt),
 			Email:       models.NormalizeEmail(email),
 			CodeHash:    hashLoginCode(attempt, code),
 			ExpiresAt:   time.Now().UTC().Add(LoginCodeLifetime),
@@ -87,7 +87,7 @@ func (s *LoginCodeService) Create(ctx context.Context, email, previousAttempt st
 }
 
 func (s *LoginCodeService) Cancel(ctx context.Context, attempt string) error {
-	return s.db.WithContext(ctx).Where("attempt_hash = ?", hashAttempt(attempt)).Delete(&models.LoginCode{}).Error
+	return s.db.WithContext(ctx).Where("attempt_hash = ?", hashSecret(attempt)).Delete(&models.LoginCode{}).Error
 }
 
 // SignIn uses up the code and returns the account with its address, which it
@@ -104,7 +104,7 @@ func (s *LoginCodeService) SignIn(ctx context.Context, attempt, code string) (*m
 	}
 
 	var loginCode models.LoginCode
-	err := s.db.WithContext(ctx).Where("attempt_hash = ?", hashAttempt(attempt)).First(&loginCode).Error
+	err := s.db.WithContext(ctx).Where("attempt_hash = ?", hashSecret(attempt)).First(&loginCode).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, ErrLoginCodeGone
 	}
@@ -142,7 +142,7 @@ func (s *LoginCodeService) SignIn(ctx context.Context, attempt, code string) (*m
 
 func (s *LoginCodeService) usable(ctx context.Context, attempt string) *gorm.DB {
 	return s.db.WithContext(ctx).
-		Where("attempt_hash = ? AND code_hash <> '' AND tries < ? AND expires_at > ?", hashAttempt(attempt), loginCodeTries, time.Now().UTC())
+		Where("attempt_hash = ? AND code_hash <> '' AND tries < ? AND expires_at > ?", hashSecret(attempt), loginCodeTries, time.Now().UTC())
 }
 
 func findOrCreateUser(tx *gorm.DB, email string) (*models.User, error) {
@@ -158,7 +158,7 @@ func findOrCreateUser(tx *gorm.DB, email string) (*models.User, error) {
 	return &user, tx.Where("LOWER(email) = ?", email).First(&user).Error
 }
 
-func hashAttempt(attempt string) string {
+func hashSecret(attempt string) string {
 	sum := sha256.Sum256([]byte(attempt))
 	return hex.EncodeToString(sum[:])
 }
