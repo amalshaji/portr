@@ -519,7 +519,7 @@ func (h *Handler) RemoveUser(c *fiber.Ctx) error {
 	}
 
 	if h.hosted && !leaving {
-		if err := services.RememberRemoval(tx, teamUserToDelete.TeamID, teamUserToDelete.UserID); err != nil {
+		if err := services.RememberRemoval(tx, teamUserToDelete.TeamID, &teamUserToDelete.User); err != nil {
 			tx.Rollback()
 			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
 				"error": "Failed to remove user from team",
