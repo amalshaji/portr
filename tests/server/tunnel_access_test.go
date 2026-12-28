@@ -25,6 +25,7 @@ import (
 func TestRemovingMemberClosesTheirWebSocketTunnel(t *testing.T) {
 	db, cleanup := NewTestDB(t)
 	defer cleanup()
+	useOneConnection(t, db)
 	owner := CreateTestUser(t, db, "owner@example.com", false)
 	team, _ := CreateTeamAndTeamUser(t, db, "Acme", owner, adminmodels.RoleAdmin)
 	member := &adminmodels.TeamUser{UserID: CreateTestUser(t, db, "member@example.com", false).ID, TeamID: team.ID, Role: adminmodels.RoleMember}
@@ -75,6 +76,7 @@ func TestRemovingMemberClosesTheirWebSocketTunnel(t *testing.T) {
 func TestRotatingKeyClosesSSHTunnel(t *testing.T) {
 	db, cleanup := NewTestDB(t)
 	defer cleanup()
+	useOneConnection(t, db)
 	user := CreateTestUser(t, db, "dev@example.com", false)
 	team, member := CreateTeamAndTeamUser(t, db, "Acme", user, adminmodels.RoleAdmin)
 	reserved := adminmodels.NewConnection(adminmodels.ConnectionTypeTCP, nil, member)
@@ -141,6 +143,7 @@ func TestSuspendingTeamStopsItsTunnels(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			db, cleanup := NewTestDB(t)
 			defer cleanup()
+			useOneConnection(t, db)
 			team, member := CreateTeamAndTeamUser(t, db, "Acme", CreateTestUser(t, db, "owner@example.com", false), adminmodels.RoleOwner)
 			subdomain := "shop"
 			reserved := adminmodels.NewConnection(adminmodels.ConnectionTypeHTTP, &subdomain, member)
