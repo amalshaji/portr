@@ -17,12 +17,12 @@ func TestLoadPicksThePlanInForce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.AutoMigrate(&models.Team{}, &models.Subscription{}, &models.Plan{}); err != nil {
+	if err := db.AutoMigrate(&models.Team{}, &models.Subscription{}, &models.Plan{}, &models.UsageTeamDaily{}); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Create(&[]models.Plan{
-		{ID: models.PlanSolo, Name: "Solo", MaxPeople: 1, MaxHTTPTunnels: 3, MaxTCPTunnels: 1, MaxCustomDomains: 1},
-		{ID: models.PlanTeam, Name: "Team", MaxPeople: 10, MaxHTTPTunnels: 20, MaxTCPTunnels: 5, MaxCustomDomains: 1},
+		{ID: models.PlanSolo, Name: "Solo", MaxPeople: 1, MaxHTTPTunnels: 3, MaxTCPTunnels: 1, MaxCustomDomains: 1, MaxDataGB: 10},
+		{ID: models.PlanTeam, Name: "Team", MaxPeople: 10, MaxHTTPTunnels: 20, MaxTCPTunnels: 5, MaxCustomDomains: 1, MaxDataGB: 50},
 	}).Error; err != nil {
 		t.Fatal(err)
 	}

@@ -118,6 +118,9 @@ func NewServer(cfg *serverConfig.AdminConfig, database *gorm.DB) *Server {
 	})
 
 	server.scheduler.Add("Check custom domains", 10*time.Minute, services.NewCustomDomainService(database, cfg).Recheck)
+	if cfg.Hosted {
+		server.scheduler.Add("Send data limit emails", time.Minute, services.NewDataNoticeService(database, cfg).Send)
+	}
 	server.scheduler.Add("Clean up traffic counts", 6*time.Hour, func(ctx context.Context) error {
 		return usage.CleanUp(ctx, database)
 	})

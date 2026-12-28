@@ -70,3 +70,14 @@ type UsageHourly struct {
 func (UsageHourly) TableName() string {
 	return "usage_hourly"
 }
+
+// UsageTeamDaily is all the data that a team's tunnels carried in a day.
+type UsageTeamDaily struct {
+	TeamID uint   `gorm:"primaryKey;autoIncrement:false"`
+	Day    string `gorm:"primaryKey"`
+	Bytes  int64  `gorm:"not null;default:0"`
+}
+
+func (UsageTeamDaily) TableName() string {
+	return "usage_team_daily"
+}

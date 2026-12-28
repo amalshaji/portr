@@ -45,6 +45,9 @@ type Rules struct {
 	// Limits is what the plan allows. A team without a plan can already invite
 	// people and add a domain, up to the most that any plan allows.
 	Limits models.Plan
+	// Data is what the team's tunnels carried in its current period. It is nil
+	// without a plan.
+	Data *Data
 }
 
 // offer takes the plan if it is better than the one in force.
@@ -69,6 +72,9 @@ func (r Rules) RefuseTunnels() error {
 	}
 	if r.Plan == "" {
 		return ErrNoPlan
+	}
+	if r.Data != nil && r.Data.Used >= r.Data.Limit {
+		return r.dataUsedUp()
 	}
 	return nil
 }
@@ -113,6 +119,9 @@ func Load(ctx context.Context, db *gorm.DB, teamIDs []uint) (map[uint]Rules, err
 			return nil, fmt.Errorf("plan %q is missing from the plan table", rule.Plan)
 		}
 		rules[id] = rule
+	}
+	if err := loadData(db, rules, now); err != nil {
+		return nil, err
 	}
 	return rules, nil
 }
