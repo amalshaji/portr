@@ -63,6 +63,12 @@ func newAccessTestService(t *testing.T) (*Service, *gorm.DB) {
 	if err := database.Exec(`CREATE TABLE subdomain_reservation (id INTEGER PRIMARY KEY, subdomain TEXT, team_id INTEGER, team_user_id INTEGER)`).Error; err != nil {
 		t.Fatalf("create reservations: %v", err)
 	}
+	if err := database.Exec(`CREATE TABLE team (id INTEGER PRIMARY KEY, suspended_at DATETIME)`).Error; err != nil {
+		t.Fatalf("create teams: %v", err)
+	}
+	if err := database.Exec("INSERT INTO team (id) VALUES (1), (2)").Error; err != nil {
+		t.Fatalf("add teams: %v", err)
+	}
 	return New(&serverdb.Db{Conn: database}), database
 }
 
@@ -102,7 +108,7 @@ func TestGetReservedConnectionChecksClosedConnectionsAgain(t *testing.T) {
 	reserveFor(1, nil)
 	check("a reservation without a member", false)
 
-	service.TeamReservations = true
+	service.Hosted = true
 	check("the team's reservation after its member left", true)
 	reserveFor(1, member.ID+1)
 	check("a teammate's reservation in a shared team", true)

@@ -270,7 +270,7 @@ func startTunnel(configFilePath string) {
 	_db.Connect()
 
 	service := service.New(_db)
-	service.TeamReservations = config.Admin.Hosted
+	service.Hosted = config.Admin.Hosted
 	reconcileTunnelConnections(service)
 
 	proxyServer := proxy.New(config)
@@ -349,7 +349,7 @@ func startAll(configFilePath string) error {
 	_db.Connect()
 
 	service := service.New(_db)
-	service.TeamReservations = tunnelConfig.Admin.Hosted
+	service.Hosted = tunnelConfig.Admin.Hosted
 	reconcileTunnelConnections(service)
 	proxyServer := proxy.New(tunnelConfig)
 	transportProcess := configureTunnelTransport(tunnelConfig, service, proxyServer)

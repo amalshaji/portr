@@ -21,6 +21,7 @@ import (
 	"github.com/amalshaji/portr/internal/server/db"
 	"github.com/amalshaji/portr/internal/server/keylock"
 	"github.com/amalshaji/portr/internal/server/netutil"
+	"github.com/amalshaji/portr/internal/server/teamrules"
 	"github.com/amalshaji/portr/internal/tunnel/wsproto"
 	"github.com/amalshaji/portr/internal/utils"
 	"github.com/charmbracelet/log"
@@ -245,7 +246,11 @@ func (m *Manager) handle(conn *websocket.Conn) {
 
 	reserved, err := m.service.GetReservedConnectionById(req.Context(), connectionID)
 	if err != nil || reserved.CreatedBy.SecretKey != secretKey {
-		_ = wsproto.NewWriter(conn).Send(wsproto.Frame{Type: wsproto.TypeError, Message: "invalid connection credentials"})
+		message := "invalid connection credentials"
+		if refusal := (*teamrules.Refusal)(nil); errors.As(err, &refusal) {
+			message = refusal.Message
+		}
+		_ = wsproto.NewWriter(conn).Send(wsproto.Frame{Type: wsproto.TypeError, Message: message})
 		_ = conn.Close()
 		return
 	}

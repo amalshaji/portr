@@ -13,12 +13,12 @@ type fakeTunnels []Session
 func (f fakeTunnels) LiveSessions() []Session { return f }
 
 type fakeMembers struct {
-	keys map[uint]string
-	err  error
+	current map[uint]Member
+	err     error
 }
 
-func (f fakeMembers) SecretKeys(context.Context, []uint) (map[uint]string, error) {
-	return f.keys, f.err
+func (f fakeMembers) Members(context.Context, []uint) (map[uint]Member, error) {
+	return f.current, f.err
 }
 
 func TestCloseRevoked(t *testing.T) {
@@ -35,6 +35,7 @@ func TestCloseRevoked(t *testing.T) {
 		session("current", 1, "key-1"),
 		session("rotated", 2, "old-key"),
 		session("removed", 3, "key-3"),
+		session("refused", 4, "key-4"),
 	}
 
 	// A database outage must not take every tunnel down.
@@ -42,12 +43,12 @@ func TestCloseRevoked(t *testing.T) {
 		t.Fatalf("expected an error and no closed tunnels, got %v, %v", err, closed)
 	}
 
-	members := fakeMembers{keys: map[uint]string{1: "key-1", 2: "new-key"}}
+	members := fakeMembers{current: map[uint]Member{1: {SecretKey: "key-1"}, 2: {SecretKey: "new-key"}, 4: {SecretKey: "key-4", Refused: errors.New("suspended")}}}
 	if err := CloseRevoked(context.Background(), tunnels, members); err != nil {
 		t.Fatalf("close revoked: %v", err)
 	}
 	slices.Sort(closed)
-	if !slices.Equal(closed, []string{"removed", "rotated"}) {
+	if !slices.Equal(closed, []string{"refused", "removed", "rotated"}) {
 		t.Fatalf("closed the wrong tunnels: %v", closed)
 	}
 }

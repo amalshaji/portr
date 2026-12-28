@@ -11,6 +11,7 @@ import (
 	"github.com/amalshaji/portr/internal/server/admin/ratelimit"
 	"github.com/amalshaji/portr/internal/server/admin/services"
 	serverConfig "github.com/amalshaji/portr/internal/server/config"
+	"github.com/amalshaji/portr/internal/server/teamrules"
 	"github.com/amalshaji/portr/internal/utils"
 	"github.com/charmbracelet/log"
 	"github.com/gofiber/fiber/v2"
@@ -268,6 +269,9 @@ func tooManyTunnels(c *fiber.Ctx, wait time.Duration) error {
 }
 
 func handleCreateConnectionError(c *fiber.Ctx, err error) error {
+	if refusal := (*teamrules.Refusal)(nil); errors.As(err, &refusal) {
+		return c.Status(fiber.StatusForbidden).JSON(fiber.Map{"code": refusal.Code, "message": refusal.Message})
+	}
 	switch {
 	case errors.Is(err, services.ErrSubdomainBlocked):
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{

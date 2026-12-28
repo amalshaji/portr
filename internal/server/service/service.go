@@ -8,16 +8,18 @@ import (
 	"time"
 
 	"github.com/amalshaji/portr/internal/constants"
+	"github.com/amalshaji/portr/internal/server/access"
 	"github.com/amalshaji/portr/internal/server/db"
+	"github.com/amalshaji/portr/internal/server/teamrules"
 	"github.com/charmbracelet/log"
 	"gorm.io/gorm"
 )
 
 type Service struct {
 	db *db.Db
-	// TeamReservations is set on hosted servers, where a team shares its
-	// reserved subdomains. Otherwise each belongs to one member.
-	TeamReservations bool
+	// Hosted is set on hosted servers. Their teams share reserved subdomains,
+	// which otherwise belong to one member, and must be allowed to run tunnels.
+	Hosted bool
 }
 
 func New(db *db.Db) *Service {
@@ -38,6 +40,11 @@ func (s *Service) GetReservedConnectionById(ctx context.Context, connectionId st
 
 	if connection.CreatedBy.ID == 0 {
 		return nil, fmt.Errorf("connection owner no longer exists")
+	}
+	if s.Hosted {
+		if err := teamrules.CheckTunnels(ctx, s.db.Conn, uint(connection.CreatedBy.TeamID)); err != nil {
+			return nil, err
+		}
 	}
 	if err := s.checkUsable(ctx, &connection); err != nil {
 		return nil, err
@@ -75,7 +82,7 @@ func (s *Service) checkUsable(ctx context.Context, connection *db.Connection) er
 	}
 	reservations := s.db.Conn.WithContext(ctx).Table("subdomain_reservation").
 		Where("LOWER(subdomain) = LOWER(?)", *connection.Subdomain)
-	if s.TeamReservations {
+	if s.Hosted {
 		reservations = reservations.Where("team_id <> ?", connection.CreatedBy.TeamID)
 	} else {
 		reservations = reservations.Where("team_user_id IS NULL OR team_user_id <> ?", connection.CreatedByID)
@@ -91,20 +98,36 @@ func (s *Service) checkUsable(ctx context.Context, connection *db.Connection) er
 	return nil
 }
 
-// SecretKeys returns the current key of each listed member. Members who have
-// left their team are missing from the result.
-func (s *Service) SecretKeys(ctx context.Context, teamUserIDs []uint) (map[uint]string, error) {
-	keys := make(map[uint]string, len(teamUserIDs))
+// Members returns the listed members as they are now. Those who have left their
+// team are missing from the result.
+func (s *Service) Members(ctx context.Context, teamUserIDs []uint) (map[uint]access.Member, error) {
+	current := make(map[uint]access.Member, len(teamUserIDs))
 	for ids := range slices.Chunk(teamUserIDs, 500) {
 		var members []db.TeamUser
-		if err := s.db.Conn.WithContext(ctx).Select("id", "secret_key").Where("id IN ?", ids).Find(&members).Error; err != nil {
+		if err := s.db.Conn.WithContext(ctx).Select("id", "secret_key", "team_id").Where("id IN ?", ids).Find(&members).Error; err != nil {
 			return nil, err
 		}
+		var rules map[uint]teamrules.Rules
+		if s.Hosted {
+			teamIDs := make([]uint, 0, len(members))
+			for _, member := range members {
+				teamIDs = append(teamIDs, uint(member.TeamID))
+			}
+			slices.Sort(teamIDs)
+			var err error
+			if rules, err = teamrules.Load(ctx, s.db.Conn, slices.Compact(teamIDs)); err != nil {
+				return nil, err
+			}
+		}
 		for _, member := range members {
-			keys[member.ID] = member.SecretKey
+			entry := access.Member{SecretKey: member.SecretKey}
+			if s.Hosted {
+				entry.Refused = teamrules.Refused(rules, uint(member.TeamID))
+			}
+			current[member.ID] = entry
 		}
 	}
-	return keys, nil
+	return current, nil
 }
 
 func (s *Service) MarkConnectionAsActive(ctx context.Context, connectionId string) error {

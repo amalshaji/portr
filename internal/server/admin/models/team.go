@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"regexp"
 	"strings"
+	"time"
 
 	"gorm.io/gorm"
 )
@@ -22,6 +23,9 @@ type Team struct {
 	// AutoSignup lets people on the team's verified domains join. It is only
 	// used on hosted servers.
 	AutoSignup bool `gorm:"not null;default:false" json:"-"`
+	// SuspendedAt is set while the team may not run tunnels. It is only used on
+	// hosted servers.
+	SuspendedAt *time.Time `json:"-"`
 }
 
 func (Team) TableName() string {
