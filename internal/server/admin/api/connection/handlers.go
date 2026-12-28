@@ -18,17 +18,19 @@ import (
 )
 
 type Handler struct {
-	db          *gorm.DB
-	store       *session.Store
-	connections *services.ConnectionService
-	limit       *middleware.RequestLimit
+	db           *gorm.DB
+	store        *session.Store
+	connections  *services.ConnectionService
+	limit        *middleware.RequestLimit
+	tunnelDomain string
 }
 
 func NewHandler(db *gorm.DB, store *session.Store, cfg *serverConfig.AdminConfig) *Handler {
 	return &Handler{
-		db:          db,
-		store:       store,
-		connections: services.NewConnectionService(db),
+		db:           db,
+		store:        store,
+		connections:  services.NewConnectionService(db),
+		tunnelDomain: cfg.TunnelDomain,
 		limit: middleware.NewRequestLimit(cfg.ClientIPHeader,
 			ratelimit.Rule{Burst: 100, Every: 2 * time.Second},
 			ratelimit.Rule{Burst: 300, Every: 500 * time.Millisecond}),
@@ -168,8 +170,9 @@ func (h *Handler) GetConnections(c *fiber.Ctx) error {
 	}
 
 	return c.JSON(fiber.Map{
-		"count": total,
-		"data":  items,
+		"count":       total,
+		"data":        items,
+		"base_domain": h.tunnelDomain,
 	})
 }
 

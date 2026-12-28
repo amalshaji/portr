@@ -31,22 +31,22 @@ export default function Panel({
   return (
     <section
       className={cn(
-        "overflow-hidden rounded-md border border-border bg-card",
+        "overflow-hidden rounded-xl border bg-card",
         className,
       )}
     >
       {title && (
-        <header className="flex items-start justify-between gap-3 border-b border-border px-4 py-3">
+        <header className="flex flex-wrap items-start justify-between gap-3 border-b px-5 py-4">
           <div className="flex min-w-0 items-start gap-3">
             {icon && (
-              <span className="mt-0.5 shrink-0 text-muted-foreground">
+              <span className="mt-1 shrink-0 text-muted-foreground [&_svg]:size-4">
                 {icon}
               </span>
             )}
             <div className="min-w-0">
-              <h2 className="text-sm font-semibold">{title}</h2>
+              <h2 className="font-semibold tracking-tight">{title}</h2>
               {description && (
-                <p className="mt-0.5 text-xs text-muted-foreground">
+                <p className="mt-0.5 max-w-[65ch] text-sm text-muted-foreground">
                   {description}
                 </p>
               )}
@@ -55,7 +55,7 @@ export default function Panel({
           {action}
         </header>
       )}
-      <div className={cn(!flush && "space-y-4 p-4")}>{children}</div>
+      <div className={cn(!flush && "space-y-4 p-5")}>{children}</div>
     </section>
   )
 }

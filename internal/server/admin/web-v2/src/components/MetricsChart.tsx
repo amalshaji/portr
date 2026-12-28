@@ -57,14 +57,14 @@ function ChartPanel({
 }) {
   return (
     <Panel title={title} description={description} flush>
-      <div className="p-3">{children}</div>
+      <div className="p-5">{children}</div>
     </Panel>
   );
 }
 
 function Placeholder({ message }: { message: string }) {
   return (
-    <div className="flex h-[220px] items-center justify-center text-xs text-muted-foreground">
+    <div className="flex h-[220px] items-center justify-center text-sm text-muted-foreground">
       {message}
     </div>
   );
@@ -135,7 +135,7 @@ function MetricChart({
               // ends so the window stays readable.
               interval="preserveStartEnd"
               minTickGap={56}
-              tick={{ fontSize: 10 }}
+              tick={{ fontSize: 12 }}
               tickFormatter={(value) => {
                 // Find the corresponding data point and return its formatted time
                 if (data && typeof value === "number") {
@@ -153,8 +153,8 @@ function MetricChart({
               tickLine={false}
               axisLine={false}
               tickMargin={4}
-              tick={{ fontSize: 10 }}
-              width={52}
+              tick={{ fontSize: 12 }}
+              width={60}
               domain={["dataMin - 1", "dataMax + 1"]}
               tickFormatter={(value) => humanizeNumber(value, isPercentage)}
             />
@@ -241,7 +241,7 @@ export function MetricsChart({ chartData, isLoading }: MetricsChartProps) {
   };
 
   return (
-    <div className="grid gap-3 md:grid-cols-2">
+    <div className="grid gap-6 lg:grid-cols-2">
         <MetricChart
           title="CPU usage"
           description="Percentage of available CPU in use"

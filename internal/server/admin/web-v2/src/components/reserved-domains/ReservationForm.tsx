@@ -1,8 +1,11 @@
 import { useMemo, useState } from "react"
 import { LoaderCircle, Plus } from "lucide-react"
+import Panel from "@/components/Panel"
 import { Button } from "@/components/ui/button"
+import { Label } from "@/components/ui/label"
 import { Progress } from "@/components/ui/progress"
 import { normalizeSubdomain, validateSubdomain } from "@/lib/subdomain"
+import { cn } from "@/lib/utils"
 
 interface ReservationFormProps {
   baseDomain: string
@@ -26,11 +29,12 @@ export function ReservationForm({
   const [submitError, setSubmitError] = useState("")
   const normalizedSubdomain = normalizeSubdomain(subdomain)
   const validationError = validateSubdomain(subdomain)
-  const atLimit = limit === 0 || count >= limit
+  // The limit is 0 until it loads, which is not the same as having none left.
+  const atLimit = !loading && (limit === 0 || count >= limit)
   const quotaPercent = useMemo(() => {
-    if (limit === 0) return 100
+    if (limit === 0) return loading ? 0 : 100
     return Math.min(100, (count / limit) * 100)
-  }, [count, limit])
+  }, [count, limit, loading])
 
   const reserve = async (event: React.FormEvent) => {
     event.preventDefault()
@@ -50,19 +54,16 @@ export function ReservationForm({
   }
 
   return (
-    <div className="space-y-5 p-5 sm:p-6">
-      <div className="flex items-end justify-between gap-4">
-        <div>
-          <h2 className="font-medium">Reserve a subdomain</h2>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Only your current team credential can use a name reserved here.
-          </p>
-        </div>
-        <p className="data shrink-0 text-xs text-muted-foreground">
-          {count} / {limit}
-        </p>
-      </div>
-
+    <Panel
+      title="Reserve a subdomain"
+      action={
+        !loading && (
+          <span className="text-sm text-muted-foreground tabular-nums">
+            {count} / {limit}
+          </span>
+        )
+      }
+    >
       <Progress
         value={quotaPercent}
         aria-label={`${count} of ${limit} reserved subdomains used`}
@@ -70,16 +71,15 @@ export function ReservationForm({
       />
 
       <form onSubmit={reserve} className="space-y-2">
-        <label htmlFor="reserved-subdomain" className="text-sm font-medium">
-          Subdomain
-        </label>
-        <div className="flex flex-col gap-2 sm:flex-row">
+        <Label htmlFor="reserved-subdomain">Subdomain</Label>
+        <div className="flex flex-wrap gap-3">
           <div
-            className={`flex min-w-0 flex-1 overflow-hidden rounded-md border bg-background transition-shadow focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50 ${
-              inputTouched && validationError
-                ? "border-destructive focus-within:border-destructive focus-within:ring-destructive/20"
-                : ""
-            }`}
+            className={cn(
+              "flex h-8 min-w-0 flex-1 basis-60 overflow-hidden rounded-md border border-input transition-shadow focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50 pointer-coarse:h-10",
+              inputTouched &&
+                validationError &&
+                "border-destructive focus-within:border-destructive focus-within:ring-destructive/20",
+            )}
           >
             <input
               id="reserved-subdomain"
@@ -95,22 +95,21 @@ export function ReservationForm({
               autoComplete="off"
               spellCheck={false}
               placeholder="my-project"
-              className="h-10 min-w-0 flex-1 bg-transparent px-3 font-mono text-sm outline-none placeholder:font-sans placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50"
+              className="min-w-0 flex-1 bg-transparent px-3 text-sm outline-none max-sm:text-base placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50"
             />
-            <span className="flex max-w-[55%] items-center border-l bg-muted/50 px-3 font-mono text-sm text-muted-foreground">
+            <span className="flex max-w-[55%] items-center border-l bg-subtle px-3 text-sm text-muted-foreground">
               .{baseDomain || "domain"}
             </span>
           </div>
           <Button
             type="submit"
-            className="h-10 sm:min-w-28"
             disabled={loading || submitting || atLimit || Boolean(validationError)}
           >
             {submitting ? <LoaderCircle className="animate-spin" /> : <Plus />}
             Reserve
           </Button>
         </div>
-        <div id="reserved-subdomain-help" className="min-h-5 text-xs">
+        <div id="reserved-subdomain-help" className="text-sm">
           {inputTouched && validationError ? (
             <p className="text-destructive">{validationError}</p>
           ) : submitError ? (
@@ -128,6 +127,6 @@ export function ReservationForm({
           )}
         </div>
       </form>
-    </div>
+    </Panel>
   )
 }

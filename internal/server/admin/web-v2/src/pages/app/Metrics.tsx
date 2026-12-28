@@ -1,9 +1,9 @@
 import { useState, useEffect } from "react";
 import { useParams } from "react-router-dom";
-import { Globe, Shield, Users } from "lucide-react";
 import type { DashboardStats, SystemStats, ChartData } from "@/types";
 import { MetricsChart } from "@/components/MetricsChart";
 import Panel from "@/components/Panel";
+import Stats from "@/components/Stats";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatDuration } from "@/lib/humanize";
 
@@ -148,14 +148,12 @@ export default function Metrics() {
     {
       label: "Active tunnels",
       value: dashboardStats.activeConnections.toString(),
-      Icon: Globe,
     },
     {
       label: "Team members",
       value: dashboardStats.totalUsers.toString(),
-      Icon: Users,
     },
-    { label: "Server uptime", value: uptimeDisplay, Icon: Shield },
+    { label: "Server uptime", value: uptimeDisplay },
   ];
 
   const systemInfo = [
@@ -181,26 +179,12 @@ export default function Metrics() {
 
   return (
     <div className="space-y-6">
-      <div className="grid gap-3 sm:grid-cols-3">
-        {readouts.map(({ label, value, Icon }) => (
-          <div
-            key={label}
-            className="rounded-md border border-border bg-card p-4"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <p className="eyebrow">{label}</p>
-              <Icon className="size-3.5 text-muted-foreground" />
-            </div>
-            {statsLoading ? (
-              <Skeleton className="mt-2 h-8 w-24" />
-            ) : (
-              <p className="tabular mt-1 font-display text-2xl font-semibold">
-                {value}
-              </p>
-            )}
-          </div>
-        ))}
-      </div>
+      <Stats
+        items={readouts.map(({ label, value }) => ({
+          label,
+          value: statsLoading ? <Skeleton className="h-8 w-24" /> : value,
+        }))}
+      />
 
       <MetricsChart chartData={chartData} isLoading={statsLoading} />
 
@@ -209,14 +193,14 @@ export default function Metrics() {
         description="Hardware and runtime details for the machine running Portr."
         flush
       >
-        <dl className="grid gap-x-8 gap-y-0 p-2 sm:grid-cols-2 lg:grid-cols-3">
+        <dl className="grid gap-x-8 gap-y-0 px-5 py-2 sm:grid-cols-2 lg:grid-cols-3">
           {systemInfo.map(({ label, value }) => (
             <div
               key={label}
-              className="flex items-baseline justify-between gap-4 border-b border-border/60 px-2 py-2.5 last:border-b-0"
+              className="flex items-baseline justify-between gap-4 border-b py-2.5 text-sm"
             >
-              <dt className="text-xs text-muted-foreground">{label}</dt>
-              <dd className="data min-w-0 truncate text-xs font-medium">
+              <dt className="text-muted-foreground">{label}</dt>
+              <dd className="min-w-0 truncate font-medium tabular-nums">
                 {statsLoading ? (
                   <Skeleton className="h-3.5 w-16" />
                 ) : (

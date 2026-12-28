@@ -37,7 +37,7 @@ export function ReleaseReservationDialog({
     >
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>Release this subdomain?</AlertDialogTitle>
+          <AlertDialogTitle>Release {fullDomain}?</AlertDialogTitle>
           <AlertDialogDescription>
             {reservation?.claim_status === "idle"
               ? `${fullDomain} will become available to other users.`
@@ -48,7 +48,7 @@ export function ReleaseReservationDialog({
           <AlertDialogCancel disabled={releasing}>Keep reserved</AlertDialogCancel>
           <AlertDialogAction
             disabled={releasing}
-            className="bg-destructive text-white hover:bg-destructive/90"
+            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             onClick={(event) => {
               event.preventDefault()
               void onRelease()

@@ -26,6 +26,10 @@ function renderPage() {
   )
 }
 
+/** The shared part of an address is dimmed, so it is a separate element. */
+const address = (text: string) => (_: string, element: Element | null) =>
+  element?.tagName === "P" && element.textContent === text
+
 describe("ReservedDomains", () => {
   it("normalizes and reserves one subdomain", async () => {
     const fetchMock = vi
@@ -62,7 +66,7 @@ describe("ReservedDomains", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Reserve" }))
 
-    expect(await screen.findByText("my-app.example.test")).toBeInTheDocument()
+    expect(await screen.findByText(address("my-app.example.test"))).toBeInTheDocument()
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
     expect(fetchMock).toHaveBeenLastCalledWith(
       "/api/v1/reserved-subdomains/",
@@ -148,8 +152,8 @@ describe("ReservedDomains", () => {
     vi.stubGlobal("fetch", fetchMock)
 
     renderPage()
-    expect(await screen.findByText("live-api.example.test")).toBeInTheDocument()
-    fireEvent.click(screen.getByRole("button", { name: "Release" }))
+    expect(await screen.findByText(address("live-api.example.test"))).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Release live-api" }))
 
     const dialog = screen.getByRole("alertdialog")
     expect(
@@ -160,7 +164,7 @@ describe("ReservedDomains", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Release" }))
 
     await waitFor(() =>
-      expect(screen.queryByText("live-api.example.test")).not.toBeInTheDocument(),
+      expect(screen.queryByText(address("live-api.example.test"))).not.toBeInTheDocument(),
     )
     expect(fetchMock).toHaveBeenLastCalledWith(
       "/api/v1/reserved-subdomains/live-api",

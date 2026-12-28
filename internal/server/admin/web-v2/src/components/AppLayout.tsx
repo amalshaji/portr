@@ -1,33 +1,32 @@
-import type { ReactNode } from "react";
-import { useLocation, useParams } from "react-router-dom";
+import type { ReactNode } from "react"
+import { useLocation, useParams } from "react-router-dom"
+import AppSidebar from "@/components/AppSidebar"
+import IssueLink from "@/components/IssueLink"
+import { SettingsMenu, SettingsSidebar } from "@/components/SettingsNav"
 import {
-  SidebarProvider,
-  Sidebar,
   SidebarInset,
-  SidebarRail,
+  SidebarProvider,
   SidebarTrigger,
-} from "@/components/ui/sidebar";
-import IssueLink from "./IssueLink";
+} from "@/components/ui/sidebar"
+import { findPage } from "@/lib/navigation"
 
-interface AppLayoutProps {
-  sidebar: ReactNode;
-  children: ReactNode;
+/** Hidden on phones, where only the page name fits. */
+function Crumb({ children }: { children: ReactNode }) {
+  return (
+    <>
+      <span className="truncate text-muted-foreground max-sm:hidden">
+        {children}
+      </span>
+      <span aria-hidden="true" className="text-input max-sm:hidden">
+        /
+      </span>
+    </>
+  )
 }
 
-export default function AppLayout({ sidebar, children }: AppLayoutProps) {
-  const location = useLocation();
-  const { team } = useParams<{ team: string }>();
-  const pageName =
-    [
-      ["/overview", "Overview"],
-      ["/connect", "Connect"],
-      ["/metrics", "Metrics"],
-      ["/connections", "Connections"],
-      ["/reserved-domains", "Reserved domains"],
-      ["/users", "Users"],
-      ["/my-account", "Account & settings"],
-      ["/auto-signup", "GitHub auto signup"],
-    ].find(([path]) => location.pathname.endsWith(path))?.[1] ?? "Admin";
+export default function AppLayout({ children }: { children: ReactNode }) {
+  const { team } = useParams<{ team: string }>()
+  const page = findPage(useLocation().pathname)
 
   return (
     <SidebarProvider
@@ -37,36 +36,29 @@ export default function AppLayout({ sidebar, children }: AppLayoutProps) {
           "--sidebar-width-icon": "3.75rem",
         } as React.CSSProperties
       }
-      className="bg-background"
+      className="bg-subtle"
     >
-      <Sidebar
-        variant="inset"
-        collapsible="icon"
-        className="[&_[data-sidebar=sidebar]]:border [&_[data-sidebar=sidebar]]:border-sidebar-border [&_[data-sidebar=sidebar]]:bg-sidebar"
-      >
-        {sidebar}
-        <SidebarRail />
-      </Sidebar>
-      <SidebarInset className="min-w-0 overflow-hidden border border-border bg-background md:my-2 md:mr-2">
-        <header className="app-chrome sticky top-0 z-30 flex h-14 shrink-0 items-center gap-3 border-b border-border px-4 lg:px-6">
-          <SidebarTrigger className="-ml-1 size-8" />
-          <div className="flex min-w-0 flex-1 items-baseline gap-2">
-            <span className="data truncate text-xs text-muted-foreground">
-              {team ?? "workspace"}
-            </span>
-            <span aria-hidden="true" className="text-muted-foreground">
-              /
-            </span>
-            <h1 className="truncate text-sm font-semibold">{pageName}</h1>
+      <AppSidebar />
+      <SidebarInset className="min-w-0 overflow-clip border md:my-2 md:mr-2">
+        <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center gap-3 border-b bg-background px-4 lg:px-6">
+          <SidebarTrigger className="-ml-2 size-8 pointer-coarse:size-10" />
+          <div className="flex min-w-0 flex-1 items-baseline gap-2 text-sm">
+            <Crumb>{team}</Crumb>
+            {page?.inSettings && <Crumb>Settings</Crumb>}
+            <h1 className="truncate font-semibold">
+              {page?.label ?? "Page not found"}
+            </h1>
           </div>
           <IssueLink />
         </header>
-        <main className="min-h-0 flex-1 overflow-y-auto">
-          <div className="mx-auto flex w-full max-w-[88rem] flex-col gap-6 p-4 sm:p-6 lg:p-8">
+        <div className="flex flex-1">
+          {page?.inSettings && <SettingsSidebar />}
+          <div className="mx-auto flex w-full max-w-[1120px] min-w-0 flex-col gap-6 px-4 pt-6 pb-16 sm:px-6 lg:px-8 lg:pt-8">
+            {page?.inSettings && <SettingsMenu />}
             {children}
           </div>
-        </main>
+        </div>
       </SidebarInset>
     </SidebarProvider>
-  );
+  )
 }
