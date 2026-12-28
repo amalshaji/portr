@@ -337,6 +337,10 @@ func (s *Server) setupAdminRoutes(v1 fiber.Router) {
 }
 
 func (s *Server) setupBillingRoutes(v1 fiber.Router) {
+	// Outside the group below, because Razorpay has no user.
+	messages := billing.NewMessageHandler(s.db.DB, s.config.Razorpay.WebhookSecret)
+	v1.Post("/razorpay/webhook", messages.Receive)
+
 	handler := billing.NewHandler(s.config)
 	group := v1.Group("/billing", s.auth.RequireTeamUser, handler.RequireOwner)
 

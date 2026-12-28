@@ -70,7 +70,9 @@ func (c SMTPConfig) IsConfigured() bool {
 type RazorpayConfig struct {
 	KeyID     string
 	KeySecret string
-	APIURL    string
+	// WebhookSecret signs the messages that Razorpay sends about payments.
+	WebhookSecret string
+	APIURL        string
 }
 
 type AdminConfig struct {
@@ -156,6 +158,9 @@ func (c *Config) validateHosted() error {
 	}
 	if (c.Admin.Razorpay.KeyID == "") != (c.Admin.Razorpay.KeySecret == "") {
 		return errors.New("set both PORTR_RAZORPAY_KEY_ID and PORTR_RAZORPAY_KEY_SECRET, or neither")
+	}
+	if c.Admin.BillingEnabled() && c.Admin.Razorpay.WebhookSecret == "" {
+		return errors.New("payments need PORTR_RAZORPAY_WEBHOOK_SECRET, or the server never hears that someone paid")
 	}
 	// A payment does not turn a plan on yet, so real money must not be taken.
 	if c.Admin.BillingEnabled() && !strings.HasPrefix(c.Admin.Razorpay.KeyID, "rzp_test_") {
@@ -338,8 +343,9 @@ func new() *Config {
 				From:     os.Getenv("PORTR_EMAIL_FROM"),
 			},
 			Razorpay: RazorpayConfig{
-				KeyID:     os.Getenv("PORTR_RAZORPAY_KEY_ID"),
-				KeySecret: os.Getenv("PORTR_RAZORPAY_KEY_SECRET"),
+				KeyID:         os.Getenv("PORTR_RAZORPAY_KEY_ID"),
+				KeySecret:     os.Getenv("PORTR_RAZORPAY_KEY_SECRET"),
+				WebhookSecret: os.Getenv("PORTR_RAZORPAY_WEBHOOK_SECRET"),
 			},
 		},
 	}

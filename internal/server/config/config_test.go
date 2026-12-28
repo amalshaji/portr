@@ -26,8 +26,13 @@ func TestValidateHosted(t *testing.T) {
 		{"no github", TransportWebSocket, without(func(c *AdminConfig) { c.GithubSecret = "" }), false},
 		{"no google", TransportWebSocket, without(func(c *AdminConfig) { c.GoogleSecret = "" }), false},
 		{"development", TransportWebSocket, AdminConfig{Hosted: true, Debug: true}, true},
-		{"test payments", TransportWebSocket, without(func(c *AdminConfig) { c.Razorpay = RazorpayConfig{KeyID: "rzp_test_x", KeySecret: "s"} }), true},
-		{"live payments", TransportWebSocket, without(func(c *AdminConfig) { c.Razorpay = RazorpayConfig{KeyID: "rzp_live_x", KeySecret: "s"} }), false},
+		{"test payments", TransportWebSocket, without(func(c *AdminConfig) {
+			c.Razorpay = RazorpayConfig{KeyID: "rzp_test_x", KeySecret: "s", WebhookSecret: "w"}
+		}), true},
+		{"payments without messages", TransportWebSocket, without(func(c *AdminConfig) { c.Razorpay = RazorpayConfig{KeyID: "rzp_test_x", KeySecret: "s"} }), false},
+		{"live payments", TransportWebSocket, without(func(c *AdminConfig) {
+			c.Razorpay = RazorpayConfig{KeyID: "rzp_live_x", KeySecret: "s", WebhookSecret: "w"}
+		}), false},
 		{"payments without a secret", TransportWebSocket, without(func(c *AdminConfig) { c.Razorpay = RazorpayConfig{KeyID: "rzp_test_x"} }), false},
 	}
 	for _, tt := range tests {
