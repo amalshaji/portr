@@ -86,6 +86,10 @@ The app-server API is unauthenticated only when it is bound to loopback. Portr
 requires `--token` or `PORTR_APP_SERVER_TOKEN` when you bind the app server to a
 non-loopback address such as `0.0.0.0`, `::`, or a LAN address.
 
+Without a token, the API refuses requests that a browser sends for a website,
+and requests for a host name other than `localhost`, an IP address, or a name
+that only exists locally, such as `host.docker.internal`.
+
 ```bash
 PORTR_APP_SERVER_TOKEN="<choose-a-token>" portr app-server
 ```

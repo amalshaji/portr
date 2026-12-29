@@ -99,6 +99,7 @@ Global config keys:
 - `use_localhost`: use HTTP rather than HTTPS for server/tunnel URLs.
 - `debug`: enable debug behavior.
 - `use_vite`: use the Vite-backed local UI path when supported by the running binary.
+- `dashboard_host`: address the local inspector listens on. Default `127.0.0.1`. Use another address only on a trusted network.
 - `dashboard_port`: local inspector port. Default `7777`.
 - `disable_dashboard`: skip the local inspector dashboard.
 - `enable_request_logging`: store HTTP request logs locally. Default `true`.

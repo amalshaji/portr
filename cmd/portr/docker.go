@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"net"
 	"os"
 	"os/signal"
 	"syscall"
@@ -35,6 +36,11 @@ func dockerCmd() *cli.Command {
 				Usage:   "Compose project to watch (default: the project of the portr container)",
 				EnvVars: []string{"PORTR_DOCKER_PROJECT"},
 			},
+			&cli.StringFlag{
+				Name:    "dashboard-host",
+				Usage:   "Address the request inspector listens on (default: dashboard_host in the config)",
+				EnvVars: []string{"PORTR_DASHBOARD_HOST"},
+			},
 		},
 		Action: startDocker,
 	}
@@ -62,6 +68,12 @@ func startDocker(c *cli.Context) error {
 	cfg, err := dockerConfig(c.String("config"))
 	if err != nil {
 		return err
+	}
+	if host := c.String("dashboard-host"); host != "" {
+		cfg.DashboardHost = host
+	}
+	if ip := net.ParseIP(cfg.DashboardHost); !cfg.DisableDashboard && ip != nil && ip.IsLoopback() {
+		log.Info("The request inspector can't be opened from outside this container; set PORTR_DASHBOARD_HOST=0.0.0.0 to change that")
 	}
 
 	api, err := dockerwatch.NewAPI(c.String("docker-host"))
