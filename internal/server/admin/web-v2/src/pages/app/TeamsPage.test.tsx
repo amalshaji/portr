@@ -106,7 +106,9 @@ describe("TeamsPage", () => {
     fireEvent.click(dialog.getByRole("button", { name: "Suspend team" }))
     expect(await screen.findByText("Reason: malware")).toBeInTheDocument()
     expect(screen.getByText(notice)).toBeInTheDocument()
-    expect(screen.getByText(/Contact support to find out why/)).toBeVisible()
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "deleted. Contact support to find out why.",
+    )
     act(() =>
       useUserStore.setState({
         authConfig: { support_email: "help@example.com" } as AuthConfig,
@@ -115,6 +117,9 @@ describe("TeamsPage", () => {
     expect(
       screen.getByRole("link", { name: "help@example.com" }),
     ).toHaveAttribute("href", "mailto:help@example.com")
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "deleted. Write to help@example.com to find out why.",
+    )
     expect(fetchMock.mock.calls[1][0]).toBe("/api/v1/team/suspend")
     expect(JSON.parse(String(fetchMock.mock.calls[1][1]?.body))).toEqual({
       slug: "acme",

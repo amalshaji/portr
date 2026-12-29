@@ -27,7 +27,7 @@ export default function TeamNotices() {
     <>
       {team?.suspended && (
         <Notice icon={<CircleAlert />} title="This team is suspended">
-          Its tunnels are closed, and new ones cannot open. Nothing was deleted.
+          Its tunnels are closed, and new ones cannot open. Nothing was deleted.{" "}
           <ContactSupport /> to find out why.
         </Notice>
       )}
