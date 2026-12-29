@@ -1,4 +1,5 @@
 import { CircleAlert } from "lucide-react"
+import HandoverNotice from "@/components/HandoverNotice"
 import Notice from "@/components/Notice"
 import { useUserStore } from "@/lib/store"
 
@@ -9,11 +10,12 @@ export default function TeamNotices() {
   return (
     <>
       {team?.suspended && (
-        <Notice icon={<CircleAlert />} title="This team is suspended">
+        <Notice urgent icon={<CircleAlert />} title="This team is suspended">
           Its tunnels are closed, and new ones cannot open. Nothing was deleted.
           Contact support to find out why.
         </Notice>
       )}
+      <HandoverNotice />
     </>
   )
 }
