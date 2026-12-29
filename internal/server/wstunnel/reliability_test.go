@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/amalshaji/portr/internal/server/config"
 	serverdb "github.com/amalshaji/portr/internal/server/db"
 	"github.com/amalshaji/portr/internal/tunnel/wsproto"
 	"github.com/hashicorp/yamux"
@@ -27,7 +28,7 @@ func TestSlowDatabaseDoesNotBlockOtherTunnels(t *testing.T) {
 		releaseClosed: make(chan struct{}),
 		activeCalled:  make(chan struct{}),
 	}
-	manager := New(nil, database)
+	manager := New(&config.Config{}, database)
 	leaving, staying := httpSession("a", "conn-a", "leaving"), httpSession("b", "conn-b", "staying")
 	for _, sess := range []*session{leaving, staying} {
 		if err := manager.registerSession(context.Background(), sess); err != nil {
@@ -60,7 +61,7 @@ func TestSlowDatabaseDoesNotBlockOtherTunnels(t *testing.T) {
 
 func TestSubdomainIsNeverSharedByTwoConnections(t *testing.T) {
 	tunnelService, _ := newTestService(t)
-	manager := New(nil, tunnelService)
+	manager := New(&config.Config{}, tunnelService)
 	for _, id := range []string{"pool-1", "pool-2"} {
 		if err := manager.registerSession(context.Background(), httpSession(id, "conn-a", "shared")); err != nil {
 			t.Fatalf("pooled session %s: %v", id, err)
@@ -75,7 +76,7 @@ func TestSubdomainIsNeverSharedByTwoConnections(t *testing.T) {
 }
 
 func TestRoutingSkipsClosingSession(t *testing.T) {
-	manager := New(nil, nil)
+	manager := New(&config.Config{}, nil)
 	closing, healthy := httpSession("a", "conn", "pool"), httpSession("b", "conn", "pool")
 	closing.closing = true
 	manager.bySub["pool"] = []*session{closing, healthy}
@@ -94,7 +95,7 @@ func TestReconcileClosesOnlyConnectionsWithoutSession(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	manager := New(nil, tunnelService)
+	manager := New(&config.Config{}, tunnelService)
 	if err := manager.registerSession(context.Background(), httpSession("s", "served", "served")); err != nil {
 		t.Fatal(err)
 	}
@@ -172,7 +173,7 @@ func TestTCPTunnelSurvivesTemporaryAcceptErrors(t *testing.T) {
 	sess, clientMux := newMuxSession(t)
 	sess.connection = &serverdb.Connection{ID: "tcp"}
 	stopped := make(chan struct{})
-	go func() { (&Manager{}).acceptTCP(sess, listener); close(stopped) }()
+	go func() { New(&config.Config{}, nil).acceptTCP(sess, listener); close(stopped) }()
 
 	visitor, err := net.Dial("tcp", inner.Addr().String())
 	if err != nil {

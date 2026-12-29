@@ -41,6 +41,7 @@ type Manager struct {
 	rrIdx        map[string]int
 	liveByID     map[string]int // connection ID -> registered sessions
 	transitions  *keylock.Locks // orders a connection's status writes
+	tcpLimits    *netutil.Limits
 	workers      sync.WaitGroup
 	shutdownOnce sync.Once
 	shutdownDone chan struct{}
@@ -124,6 +125,7 @@ func New(config *config.Config, service connectionService) *Manager {
 		rrIdx:        make(map[string]int),
 		liveByID:     make(map[string]int),
 		transitions:  keylock.New(),
+		tcpLimits:    netutil.NewLimits("open TCP connections", config.MaxTCPConnections),
 		shutdownDone: make(chan struct{}),
 	}
 }
@@ -529,7 +531,16 @@ func (m *Manager) acceptTCP(sess *session, listener net.Listener) {
 			continue
 		}
 		backoff.Reset()
-		if !sess.goWorker(func() { m.pipeStream(sess, conn, nil) }) {
+		release, ok := m.tcpLimits.Acquire(sess.connection.ID)
+		if !ok {
+			_ = conn.Close()
+			continue
+		}
+		if !sess.goWorker(func() {
+			defer release()
+			m.pipeStream(sess, conn, nil)
+		}) {
+			release()
 			_ = conn.Close()
 		}
 	}

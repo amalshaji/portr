@@ -18,6 +18,8 @@ type SshConfig struct {
 	Host    string
 	Port    int
 	HostKey string
+	// MaxTCPConnections is the same setting as in Config.
+	MaxTCPConnections int
 }
 
 func (s SshConfig) Address() string {
@@ -154,6 +156,24 @@ type Config struct {
 	Transport    TunnelTransport
 	Database     DatabaseConfig
 	Admin        AdminConfig
+
+	// Most open visitor connections per TCP tunnel, and most requests at once
+	// per HTTP tunnel. 0 means no limit.
+	MaxTCPConnections int
+	MaxHTTPRequests   int
+}
+
+// limitFromEnv reads a limit that is off unless set.
+func limitFromEnv(name string) int {
+	value := os.Getenv(name)
+	if value == "" {
+		return 0
+	}
+	limit, err := strconv.Atoi(value)
+	if err != nil || limit < 0 {
+		log.Fatal("Invalid "+name, "limit", value)
+	}
+	return limit
 }
 
 // validateHosted rejects settings that are unsafe or unusable when strangers
@@ -300,6 +320,8 @@ func new() *Config {
 		}
 	}
 
+	maxTCPConnections := limitFromEnv("PORTR_MAX_TCP_CONNECTIONS_PER_TUNNEL")
+
 	smtpPort := 587
 	if value := os.Getenv("PORTR_SMTP_PORT"); value != "" {
 		smtpPort, err = strconv.Atoi(value)
@@ -309,10 +331,14 @@ func new() *Config {
 	}
 
 	config := &Config{
+		MaxTCPConnections: maxTCPConnections,
+		MaxHTTPRequests:   limitFromEnv("PORTR_MAX_HTTP_REQUESTS_PER_TUNNEL"),
 		Ssh: SshConfig{
 			Host:    "localhost",
 			Port:    sshPort,
 			HostKey: sshHostKey,
+
+			MaxTCPConnections: maxTCPConnections,
 		},
 		Proxy: ProxyConfig{
 			Host: "localhost",
