@@ -2,8 +2,8 @@ package services
 
 import (
 	"context"
-	"database/sql"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"time"
@@ -159,7 +159,7 @@ func (s *SubdomainService) Reserve(ctx context.Context, member *models.TeamUser,
 	}
 
 	reservation := &ReservedSubdomain{ClaimStatus: SubdomainClaimIdle}
-	err := withSubdomainRetry(ctx, s.db, func(tx *gorm.DB) error {
+	err := claimSubdomain(ctx, s.db, subdomain, func(tx *gorm.DB) error {
 		reservation.ClaimStatus = SubdomainClaimIdle
 		membershipQuery := tx.WithContext(ctx)
 		if tx.Dialector.Name() == "postgres" {
@@ -194,6 +194,12 @@ func (s *SubdomainService) Reserve(ctx context.Context, member *models.TeamUser,
 			return err
 		}
 
+		// The whole team shares one limit, so its members take turns.
+		if s.hosted {
+			if err := lockUntilCommit(tx.WithContext(ctx), fmt.Sprintf("reservations of team %d", teamUser.TeamID)); err != nil {
+				return err
+			}
+		}
 		var count int64
 		if err := s.heldBy(tx.WithContext(ctx).Model(&models.SubdomainReservation{}), &teamUser).
 			Count(&count).Error; err != nil {
@@ -252,13 +258,21 @@ func (s *SubdomainService) SetAccess(ctx context.Context, teamID uint, subdomain
 	return changed.Error
 }
 
-func withSubdomainRetry(ctx context.Context, db *gorm.DB, operation func(*gorm.DB) error) error {
+// claimSubdomain runs an operation that gives someone a subdomain, as a tunnel
+// or a reservation. Operations on the same subdomain run one after another,
+// because each checks both tables before it writes to one of them.
+func claimSubdomain(ctx context.Context, db *gorm.DB, subdomain string, operation func(*gorm.DB) error) error {
 	if db.Dialector.Name() == "sqlite" {
 		sqliteSubdomainTransactions.Lock()
 		defer sqliteSubdomainTransactions.Unlock()
 	}
 	for attempt := 0; attempt < transactionAttempts; attempt++ {
-		err := db.WithContext(ctx).Transaction(operation, &sql.TxOptions{Isolation: sql.LevelSerializable})
+		err := db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+			if err := lockUntilCommit(tx, "subdomain "+strings.ToLower(subdomain)); err != nil {
+				return err
+			}
+			return operation(tx)
+		})
 		if err == nil || !isRetryableTransactionError(err) {
 			return err
 		}
@@ -269,6 +283,19 @@ func withSubdomainRetry(ctx context.Context, db *gorm.DB, operation func(*gorm.D
 		}
 	}
 	return ErrReservationUnavailable
+}
+
+// lockUntilCommit waits for other transactions that hold the lock with this
+// name. SQLite needs no lock, since it runs one write transaction at a time.
+//
+// Serializable transactions are no replacement. On small tables PostgreSQL sees
+// conflicts between different subdomains and refuses most of them when a client
+// opens many tunnels at once.
+func lockUntilCommit(tx *gorm.DB, name string) error {
+	if tx.Dialector.Name() != "postgres" {
+		return nil
+	}
+	return tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", "portr "+name).Error
 }
 
 func isConstraintError(err error, constraint string) bool {
@@ -287,9 +314,7 @@ func claimStatusForConnection(status string) SubdomainClaimStatus {
 
 func isRetryableTransactionError(err error) bool {
 	message := strings.ToLower(err.Error())
-	return strings.Contains(message, "sqlstate 40001") ||
-		strings.Contains(message, "could not serialize") ||
-		strings.Contains(message, "database is locked") ||
+	return strings.Contains(message, "database is locked") ||
 		strings.Contains(message, "database table is locked") ||
 		strings.Contains(message, "database is busy")
 }
