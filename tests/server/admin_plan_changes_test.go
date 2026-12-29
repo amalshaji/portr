@@ -405,6 +405,68 @@ func TestRefund(t *testing.T) {
 		refund(p, p.staff, payments(p)[1], http.StatusOK)
 		p.expect("after", "team", team)
 	})
+	t.Run("of an old payment keeps a later plan", func(t *testing.T) {
+		for _, plans := range [][2]string{{"solo", "team"}, {"team", "solo"}} {
+			t.Run(plans[1], func(t *testing.T) {
+				p := newPlanTest(t)
+				old, _ := p.subscribe(plans[0])
+				p.message(old, "active", time.Now().Add(20*24*time.Hour))
+				p.call("POST", "billing/cancel", "", http.StatusOK)
+				ago := func(days int) time.Time { return time.Now().AddDate(0, 0, -days).UTC() }
+				p.db.Model(&models.Invoice{}).Where("1 = 1").Updates(map[string]any{"created_at": ago(90), "period_start": ago(90), "period_end": ago(60)})
+				p.db.Model(&models.Subscription{}).Where("1 = 1").Updates(map[string]any{"created_at": ago(90), "paid_until": ago(60)})
+
+				current, _ := p.subscribe(plans[0])
+				p.message(current, "active", time.Now().Add(20*24*time.Hour))
+				next, _ := p.subscribe(plans[1])
+				p.message(next, "authenticated", time.Time{})
+				refund(p, p.staff, payments(p)[0], http.StatusOK)
+				p.expect("after the old refund", "team", next)
+				refund(p, p.staff, payments(p)[1], http.StatusOK)
+				p.expect("after both refunds", "")
+			})
+		}
+	})
+	t.Run("while the owner opens a new window", func(t *testing.T) {
+		// The refund command runs in another process, so the lock is not shared.
+		for _, approved := range []string{"before the refund is saved", "after the refund is saved", "after, with Razorpay down"} {
+			t.Run(approved, func(t *testing.T) {
+				p := newPlanTest(t)
+				team, _ := p.subscribe("team")
+				p.message(team, "active", time.Now().Add(20*24*time.Hour))
+				var next string
+				p.razorpay.onRefund = func() {
+					next, _ = p.subscribe("team")
+					if approved == "before the refund is saved" {
+						p.message(next, "authenticated", time.Time{})
+					}
+				}
+				if _, err := p.jobs.Refund(context.Background(), payments(p)[0]); err != nil || next == "" {
+					t.Fatalf("new subscription %q, error %v", next, err)
+				}
+				p.expect("after the refund", "")
+
+				// The window was still being prepared when the refund was saved.
+				if approved != "before the refund is saved" {
+					p.razorpay.subscriptions[next]["status"] = "created"
+					p.db.Model(&models.Subscription{}).Where("razorpay_id = ?", next).Updates(map[string]any{"status": "created", "paid_until": nil})
+					p.razorpay.down = approved == "after, with Razorpay down"
+					p.message(next, "authenticated", time.Time{})
+					if p.razorpay.down {
+						p.razorpay.down = false
+						p.expect("until Razorpay is back", "", next)
+						if err := p.jobs.SettleAll(context.Background()); err != nil {
+							t.Fatal(err)
+						}
+					}
+					p.expect("after approving", "")
+				}
+				if _, startsAt := p.subscribe("team"); !startsAt.IsZero() {
+					t.Fatalf("refunded time still counts, first charge %v", startsAt)
+				}
+			})
+		}
+	})
 	t.Run("of an earlier month keeps the plan", func(t *testing.T) {
 		p := newPlanTest(t)
 		solo, _ := p.subscribe("solo")
