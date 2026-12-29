@@ -226,6 +226,30 @@ func (s *Session) HealthCheck(timeout time.Duration) error {
 	}
 }
 
+// stopTimeout bounds how long a client waits for the server when it stops.
+const stopTimeout = time.Second
+
+// Stop tells the server that the tunnel ends on purpose, and closes it. After
+// a plain Close the server keeps visitors waiting for the client to return.
+func (s *Session) Stop() error {
+	if s.legacy == nil {
+		told := make(chan struct{})
+		go func() {
+			defer close(told)
+			// Clients open no other streams. The ping's answer shows that the
+			// server saw this one. Older servers ignore it.
+			if _, err := s.mux.OpenStream(); err == nil {
+				_, _ = s.mux.Ping()
+			}
+		}()
+		select {
+		case <-told:
+		case <-time.After(stopTimeout):
+		}
+	}
+	return s.Close()
+}
+
 func (s *Session) Close() error {
 	if s.legacy != nil {
 		return s.legacy.Close()

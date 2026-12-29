@@ -184,7 +184,7 @@ func (s *Client) closeTransport() error {
 	if transport == nil {
 		return nil
 	}
-	return transport.Close()
+	return stopSession(transport)
 }
 
 // refusedError is an answer from the portr server that retrying is unlikely to

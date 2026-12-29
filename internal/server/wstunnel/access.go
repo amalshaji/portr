@@ -18,6 +18,7 @@ func (m *Manager) LiveSessions() []access.Session {
 			OpenedAt:     sess.openedAt,
 			Close: func() {
 				sess.setEndReason("access revoked")
+				sess.stopped.Store(true)
 				m.unregisterSession(sess)
 			},
 		})

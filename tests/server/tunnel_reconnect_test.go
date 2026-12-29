@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -129,7 +130,14 @@ func testTunnelContinues(t *testing.T, transport clientconfig.Transport, kind co
 	// Solo has room for one tcp tunnel, so a lost one must not hold its place.
 	givePlan(t, db, team, models.PlanSolo)
 
-	local := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("hello")) }))
+	var orders sync.Map // number -> times that the app got it
+	local := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if number := r.Header.Get("X-Order"); number != "" {
+			times, _ := orders.LoadOrStore(number, new(atomic.Int32))
+			times.(*atomic.Int32).Add(1)
+		}
+		_, _ = w.Write([]byte("hello"))
+	}))
 	defer local.Close()
 	localURL, _ := url.Parse(local.URL)
 	localPort, _ := strconv.Atoi(localURL.Port())
@@ -243,16 +251,90 @@ func testTunnelContinues(t *testing.T, transport clientconfig.Transport, kind co
 		return got
 	}
 
+	// Orders come in all the time, also while the tunnel is away.
+	type order struct {
+		number string
+		sent   time.Time
+		status int
+	}
+	placed := make(chan order, 10000)
+	stopOrders := make(chan struct{})
+	var senders sync.WaitGroup
+	send := func(number string) order {
+		r, _ := http.NewRequest("POST", front.URL, strings.NewReader("order"))
+		r.Host = "shop." + cfg.TunnelDomain
+		r.Header.Set("X-Order", number)
+		o := order{number: number, sent: time.Now()}
+		if response, err := (&http.Client{Transport: &http.Transport{DisableKeepAlives: true}}).Do(r); err == nil {
+			o.status = response.StatusCode
+			_ = response.Body.Close()
+		}
+		return o
+	}
+	takeOrders := func() {
+		for i := 0; ; i++ {
+			select {
+			case <-stopOrders:
+				return
+			case <-time.After(80 * time.Millisecond):
+			}
+			senders.Go(func() { placed <- send(strconv.Itoa(i)) })
+		}
+	}
+
 	waitForEvent(tunneltransport.EventStarted)
 	first := check("at first", nil)
+	if kind == constants.Http {
+		senders.Go(takeOrders)
+	}
+	cutAt := time.Now()
 	network.cut()
 	waitForEvent(tunneltransport.EventReconnected)
 	check("after a cut", &first)
+	silentAt := time.Now()
 	network.silence()
 	waitForEvent(tunneltransport.EventReconnected)
 	check("after a silent loss", &first)
 	time.Sleep(200 * time.Millisecond) // the end of the old tunnel must not close the entry
 	check("a moment later", &first)
+	if kind != constants.Http {
+		return
+	}
+
+	close(stopOrders)
+	senders.Wait()
+	close(placed)
+	served, lost := 0, 0
+	for o := range placed {
+		times := int32(0)
+		if got, ok := orders.Load(o.number); ok {
+			times = got.(*atomic.Int32).Load()
+		}
+		if times > 1 || (o.status == 200 && times != 1) || (o.status != 200 && o.status != 503) {
+			t.Errorf("order %s: status %d, the app got it %d times", o.number, o.status, times)
+		}
+		if o.status == 200 {
+			served++
+			continue
+		}
+		lost++
+		// Orders that were on their way are lost. Over WebSocket the server can
+		// tell after 2.5 seconds that the client is silent, over SSH it can't.
+		sinceCut, sinceSilent := o.sent.Sub(cutAt), o.sent.Sub(silentAt)
+		onItsWay := sinceCut.Abs() < 200*time.Millisecond || sinceSilent > -200*time.Millisecond
+		if !onItsWay || (hosted && sinceSilent > 2700*time.Millisecond) {
+			t.Errorf("order %s was lost, sent %v after the cut and %v after the silent loss", o.number, sinceCut, sinceSilent)
+		}
+	}
+	t.Logf("%d orders served, %d lost", served, lost)
+	if hosted && served < 40 {
+		t.Errorf("only %d orders served", served)
+	}
+
+	_ = client.Shutdown(context.Background())
+	if o := send("late"); o.status != http.StatusNotFound || time.Since(o.sent) > time.Second {
+		t.Fatalf("after the client stopped: status %d after %v", o.status, time.Since(o.sent))
+	}
 }
 
 func TestContinueOnlyOnOwnRecentConnection(t *testing.T) {

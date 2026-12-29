@@ -132,6 +132,24 @@ func checkKeepAlive(sender requestSender, timeout time.Duration) error {
 	}
 }
 
+// stopTimeout bounds how long a client waits for the server when it stops.
+const stopTimeout = time.Second
+
+// Stop tells the server that the tunnel ends on purpose, and closes it. After
+// a plain Close the server keeps visitors waiting for the client to return.
+func (s *Session) Stop() error {
+	told := make(chan struct{})
+	go func() {
+		defer close(told)
+		_ = s.listener.Close()
+	}()
+	select {
+	case <-told:
+	case <-time.After(stopTimeout):
+	}
+	return s.Close()
+}
+
 func (s *Session) Close() error {
 	if s == nil {
 		return nil
