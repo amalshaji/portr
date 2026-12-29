@@ -31,9 +31,10 @@ type RazorpayService struct {
 	keySecret string
 	client    *http.Client
 
-	// plans maps Portr's plans to Razorpay's ids.
+	// plans maps a Portr plan at one price to Razorpay's id. Prices can change
+	// while the server runs.
 	plansMu sync.Mutex
-	plans   map[string]string
+	plans   map[planKey]string
 }
 
 // RazorpaySubscription is the part of Razorpay's subscription that Portr uses.
@@ -78,6 +79,12 @@ func (n *razorpayStringNotes) UnmarshalJSON(raw []byte) error {
 	return nil
 }
 
+type planKey struct {
+	id, name string
+	amount   int
+	currency string
+}
+
 // NewRazorpayService uses Razorpay's own address when baseURL is empty.
 func NewRazorpayService(baseURL, keyID, keySecret string) *RazorpayService {
 	if baseURL == "" {
@@ -88,7 +95,7 @@ func NewRazorpayService(baseURL, keyID, keySecret string) *RazorpayService {
 		keyID:     keyID,
 		keySecret: keySecret,
 		client:    &http.Client{Timeout: 10 * time.Second},
-		plans:     map[string]string{},
+		plans:     map[planKey]string{},
 	}
 }
 
@@ -102,7 +109,8 @@ func (s *RazorpayService) KeyID() string {
 func (s *RazorpayService) MonthlyPlan(ctx context.Context, id, name string, amount int, currency string) (string, error) {
 	s.plansMu.Lock()
 	defer s.plansMu.Unlock()
-	if known := s.plans[id]; known != "" {
+	key := planKey{id: id, name: name, amount: amount, currency: currency}
+	if known := s.plans[key]; known != "" {
 		return known, nil
 	}
 
@@ -119,7 +127,7 @@ func (s *RazorpayService) MonthlyPlan(ctx context.Context, id, name string, amou
 	}
 	for _, plan := range existing.Items {
 		if plan.Notes["portr_plan"] == id && plan.Period == want.Period && plan.Interval == want.Interval && plan.Item == want.Item {
-			s.plans[id] = plan.ID
+			s.plans[key] = plan.ID
 			return plan.ID, nil
 		}
 	}
@@ -131,7 +139,7 @@ func (s *RazorpayService) MonthlyPlan(ctx context.Context, id, name string, amou
 	if created.ID == "" {
 		return "", errors.New("razorpay returned a plan without an id")
 	}
-	s.plans[id] = created.ID
+	s.plans[key] = created.ID
 	return created.ID, nil
 }
 

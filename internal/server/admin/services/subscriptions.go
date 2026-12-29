@@ -102,7 +102,8 @@ func (s *SubscriptionService) Start(ctx context.Context, teamID uint, plan PlanP
 
 // settleEarlier asks Razorpay about the team's earlier subscriptions, because
 // its messages can be late. It returns an unpaid one for the same plan, cancels
-// unpaid ones for other plans, and fails when one is in use.
+// unpaid ones for other plans and ones whose renewal failed for good, and fails
+// when one is in use.
 func (s *SubscriptionService) settleEarlier(ctx context.Context, teamID uint, planID string) (string, error) {
 	var earlier []models.Subscription
 	if err := s.db.WithContext(ctx).Where("team_id = ? AND status NOT IN ?", teamID, finalStatuses).Order("id").Find(&earlier).Error; err != nil {
@@ -123,7 +124,9 @@ func (s *SubscriptionService) settleEarlier(ctx context.Context, teamID uint, pl
 			reusable = current.ID
 			continue
 		}
-		if current.Status == "created" {
+		// Razorpay has given up on a halted one and never charges it again, so
+		// the owner has to approve a new payment.
+		if current.Status == "created" || current.Status == "halted" {
 			if current, err = s.razorpay.CancelSubscription(ctx, row.RazorpayID); err != nil {
 				return "", err
 			}
