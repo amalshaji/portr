@@ -124,6 +124,15 @@ func TestBilling_SubscribeUsesTheServersPrice(t *testing.T) {
 	if policy := resp.Header.Get("Content-Security-Policy"); !strings.Contains(policy, "https://checkout.razorpay.com") {
 		t.Errorf("the page cannot open the payment window: %s", policy)
 	}
+
+	// A new price counts at once, also for a window that was already opened.
+	db.Model(&models.Plan{}).Where("id = ?", "team").Update("monthly_price", 59900)
+	if _, body, _ := callJSON(t, srv, "POST", "/api/v1/billing/subscribe", `{"plan":"team"}`, session, team.Slug); body["subscription_id"] != "sub_2" {
+		t.Errorf("after a price change got %v", body)
+	}
+	if item := razorpay.plans[3]["item"].(map[string]any); item["amount"] != float64(59900) || razorpay.subscriptions["sub_2"]["plan_id"] != "plan_4" || razorpay.subscriptions["sub_1"]["status"] != "cancelled" {
+		t.Errorf("the old price is still in use: %v", razorpay.subscriptions)
+	}
 	if status, _, _ := callJSON(t, srv, "POST", "/api/v1/billing/subscribe", `{"plan":"free"}`, session, team.Slug); status != http.StatusBadRequest {
 		t.Errorf("expected an unknown plan to be refused, got %d", status)
 	}
@@ -175,6 +184,17 @@ func TestBilling_NobodyCanPayTwice(t *testing.T) {
 	if status, id := subscribe("team"); status != http.StatusOK || id != "sub_3" {
 		t.Errorf("after it ended got %d, %v", status, id)
 	}
+
+	// Razorpay gave up on the renewal, so the team can pay again.
+	razorpay.setStatus("sub_3", "pending")
+	if status, _ := subscribe("team"); status != http.StatusConflict {
+		t.Errorf("while Razorpay still retries got %d", status)
+	}
+	razorpay.setStatus("sub_3", "halted")
+	if status, id := subscribe("team"); status != http.StatusOK || id != "sub_4" || razorpay.subscriptions["sub_3"]["status"] != "cancelled" {
+		t.Errorf("after the renewal failed for good got %d, %v", status, id)
+	}
+
 	db.Model(&models.Subscription{}).Where("razorpay_id = ?", "sub_2").Update("paid_until", time.Now().Add(time.Hour).UTC())
 	if status, _ := subscribe("team"); status != http.StatusConflict {
 		t.Errorf("paying again in a paid period got %d", status)
