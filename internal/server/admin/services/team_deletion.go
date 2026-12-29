@@ -32,11 +32,7 @@ var (
 func (s *TeamService) Delete(ctx context.Context, owner *models.TeamUser, typedName string) error {
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		lock := clause.Locking{Strength: "UPDATE"}
-		// Accepting an invite locks the invite first and then the team.
-		if err := tx.Clauses(lock).Where("team_id = ?", owner.TeamID).Order("id").Find(&[]models.TeamInvite{}).Error; err != nil {
-			return err
-		}
-		// This lock lets others add rows that refer to the team. They may hold a
+		// Joining and inviting take this lock first too. It lets others add rows that refer to the team. They may hold a
 		// member that is locked below.
 		var team models.Team
 		if err := tx.Clauses(clause.Locking{Strength: "NO KEY UPDATE"}).First(&team, owner.TeamID).Error; err != nil {

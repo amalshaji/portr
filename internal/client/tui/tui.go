@@ -28,6 +28,8 @@ type AddTunnelMsg struct {
 type UpdateHealthMsg struct {
 	Port    string
 	Healthy bool
+	// Reason is why the server refused the tunnel, if it did.
+	Reason string
 }
 
 // UpdateConnCountMsg adjusts the active connection count for a tunnel (Delta can be +1 or -1)
@@ -97,6 +99,7 @@ type tunnelStatus struct {
 	config       *config.Tunnel
 	clientConfig *config.ClientConfig
 	healthy      bool
+	reason       string
 	active       int
 	poolSize     int
 }
@@ -346,6 +349,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case UpdateHealthMsg:
 		if tunnel, exists := m.tunnels[msg.Port]; exists {
 			tunnel.healthy = msg.Healthy || tunnel.active > 0
+			tunnel.reason = msg.Reason
 		}
 
 	case UpdateConnCountMsg:
@@ -497,6 +501,9 @@ func (m model) View() string {
 			)
 		}
 		s += tunnelStyle.MaxWidth(lineWidth).Render(tunnelInfo) + "\n"
+		if tunnel.reason != "" {
+			s += tunnelStyle.Width(lineWidth).Render("   "+tunnel.reason) + "\n"
+		}
 	}
 	s += "\n"
 

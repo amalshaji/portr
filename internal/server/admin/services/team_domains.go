@@ -11,6 +11,7 @@ import (
 
 	"github.com/amalshaji/portr/internal/server/admin/models"
 	"github.com/amalshaji/portr/internal/server/admin/ratelimit"
+	"github.com/amalshaji/portr/internal/server/teamrules"
 	"github.com/charmbracelet/log"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -43,13 +44,15 @@ type TeamDomainService struct {
 	db        *gorm.DB
 	lookupTXT func(ctx context.Context, name string) ([]string, error)
 	checks    *ratelimit.Limiter
+	full      *fullTeamNotice
 }
 
-func NewTeamDomainService(db *gorm.DB) *TeamDomainService {
+func NewTeamDomainService(db *gorm.DB, mailer Mailer) *TeamDomainService {
 	return &TeamDomainService{
 		db:        db,
 		lookupTXT: net.DefaultResolver.LookupTXT,
 		checks:    ratelimit.New(ratelimit.Rule{Burst: 20, Every: 15 * time.Second}),
+		full:      newFullTeamNotice(db, mailer),
 	}
 }
 
@@ -70,6 +73,14 @@ func (s *TeamDomainService) SetEnabled(ctx context.Context, teamID uint, enabled
 		}
 		if verified == 0 {
 			return ErrNoVerifiedDomain
+		}
+		rules, err := teamrules.LoadOne(ctx, s.db, teamID)
+		if err != nil {
+			return err
+		}
+		// Nobody could ever join a team for one person.
+		if rules.Limits.MaxPeople == 1 {
+			return rules.RefusePerson(1)
 		}
 	}
 	return db.Model(&models.Team{}).Where("id = ?", teamID).Update("auto_signup", enabled).Error
@@ -238,6 +249,7 @@ func (s *TeamDomainService) Join(ctx context.Context, user *models.User, session
 		return err
 	})
 	if err != nil {
+		s.full.send(ctx, teamID, user, err)
 		return nil, err
 	}
 	return &team, nil

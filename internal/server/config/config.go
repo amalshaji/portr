@@ -78,11 +78,13 @@ type RazorpayConfig struct {
 }
 
 type AdminConfig struct {
-	Port                   int
-	Domain                 string
-	TunnelDomain           string // may include a port
-	TunnelsUseHTTP         bool   // only for local development
-	Region                 string // where this server runs its tunnels, such as "in"
+	Port           int
+	Domain         string
+	TunnelDomain   string // may include a port
+	TunnelsUseHTTP bool   // only for local development
+	Region         string // where this server runs its tunnels, such as "in"
+	// ReservedSubdomainLimit is for each member, or for the whole team on
+	// hosted servers.
 	ReservedSubdomainLimit int
 	// ClientIPHeader is where the reverse proxy puts the visitor's address.
 	ClientIPHeader         string
@@ -176,6 +178,9 @@ type Config struct {
 	// per HTTP tunnel. 0 means no limit.
 	MaxTCPConnections int
 	MaxHTTPRequests   int
+	// MaxClientsPerTunnel is the most client connections, which pool_size sets,
+	// that can serve one tunnel. 0 means no limit.
+	MaxClientsPerTunnel int
 }
 
 // limitFromEnv reads a limit that is off unless set.
@@ -331,6 +336,11 @@ func new() *Config {
 	reservedSubdomainLimitStr := os.Getenv("PORTR_RESERVED_SUBDOMAIN_LIMIT")
 	if reservedSubdomainLimitStr == "" {
 		reservedSubdomainLimitStr = "3"
+		if os.Getenv("PORTR_HOSTED") == "true" {
+			// Plans do not limit names. This only stops one team from taking
+			// very many, and staff can raise it for a team.
+			reservedSubdomainLimitStr = "100"
+		}
 	}
 	reservedSubdomainLimit, err := strconv.Atoi(reservedSubdomainLimitStr)
 	if err != nil || reservedSubdomainLimit < 0 {
@@ -356,8 +366,9 @@ func new() *Config {
 	}
 
 	config := &Config{
-		MaxTCPConnections: maxTCPConnections,
-		MaxHTTPRequests:   limitFromEnv("PORTR_MAX_HTTP_REQUESTS_PER_TUNNEL"),
+		MaxTCPConnections:   maxTCPConnections,
+		MaxHTTPRequests:     limitFromEnv("PORTR_MAX_HTTP_REQUESTS_PER_TUNNEL"),
+		MaxClientsPerTunnel: limitFromEnv("PORTR_MAX_CLIENTS_PER_TUNNEL"),
 		Ssh: SshConfig{
 			Host:    "localhost",
 			Port:    sshPort,

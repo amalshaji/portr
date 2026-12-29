@@ -163,7 +163,7 @@ func TestDeleteTeam_EndsAccessAndKeepsTheAddresses(t *testing.T) {
 	}
 
 	stranger := CreateTestUser(t, d.db, "stranger@acme.com", false)
-	if open, err := services.NewTeamDomainService(d.db).Open(context.Background(), stranger); err != nil || len(open) != 0 {
+	if open, err := services.NewTeamDomainService(d.db, nil).Open(context.Background(), stranger); err != nil || len(open) != 0 {
 		t.Fatalf("open to %v, error %v", open, err)
 	}
 	next, err := services.NewTeamService(d.db, true).Create(context.Background(), stranger.ID, "Acme")
@@ -175,6 +175,7 @@ func TestDeleteTeam_EndsAccessAndKeepsTheAddresses(t *testing.T) {
 	if _, err := services.NewSubdomainService(d.db, true).Reserve(context.Background(), &other, "acme", 10); err != services.ErrSubdomainUnavailable {
 		t.Fatalf("reserving the old name: %v", err)
 	}
+	givePlan(t, d.db, next, models.PlanTeam)
 	name := "acme"
 	if _, err := services.NewConnectionService(d.db, true, "").Create(context.Background(), &other, models.ConnectionTypeHTTP, &name); err != services.ErrSubdomainReserved {
 		t.Fatalf("opening the old name: %v", err)

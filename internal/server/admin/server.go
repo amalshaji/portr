@@ -327,7 +327,7 @@ func (s *Server) setupAutoSignupRoutes(v1 fiber.Router) {
 // setupTeamDomainRoutes serves the hosted form of auto signup, which each team
 // sets for itself.
 func (s *Server) setupTeamDomainRoutes(v1 fiber.Router) {
-	handler := teamdomain.NewHandler(s.db.DB)
+	handler := teamdomain.NewHandler(s.db.DB, s.config)
 	group := v1.Group("/team/auto-signup", s.auth.RequireAdmin)
 
 	group.Get("/", handler.Get)

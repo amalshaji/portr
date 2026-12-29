@@ -82,6 +82,7 @@ POSTGRES_DB=postgres
 | `PORTR_DB_MAX_CONNECTIONS` | Most connections Portr opens to PostgreSQL; keep it below what the database allows | `15` |
 | `PORTR_MAX_TCP_CONNECTIONS_PER_TUNNEL` | Most open connections per TCP tunnel; more are closed at once, `0` means no limit | `0` |
 | `PORTR_MAX_HTTP_REQUESTS_PER_TUNNEL` | Most requests at once per HTTP tunnel, counting open WebSockets; more get a 503 answer, `0` means no limit | `0` |
+| `PORTR_MAX_CLIENTS_PER_TUNNEL` | Most client connections serving one HTTP tunnel, which `pool_size` in the client config sets; more are refused, `0` means no limit | `0` |
 | `PORTR_AUTO_MIGRATE` | Auto-run database migrations | `false` |
 | `CLOUDFLARE_API_TOKEN` | Cloudflare API token for SSL | Required (bundled Caddy) |
 

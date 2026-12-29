@@ -245,6 +245,7 @@ func TestReportAbuse_OnlyOnHostedServers(t *testing.T) {
 
 func TestSuspendTeam(t *testing.T) {
 	a := newAbuseTest(t)
+	givePlan(t, a.db, a.team, models.PlanTeam)
 	tunnels := service.New(&serverdb.Db{Conn: a.db})
 	tunnels.Hosted = true
 	owner := CreateSessionForUser(t, a.db, &a.owner.User)

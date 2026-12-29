@@ -13,6 +13,8 @@ func (m *Manager) LiveSessions() []access.Session {
 			ConnectionID: sess.connection.ID,
 			TeamUserID:   sess.connection.CreatedBy.ID,
 			SecretKey:    sess.connection.CreatedBy.SecretKey,
+			Type:         sess.connection.Type,
+			OpenedAt:     sess.openedAt,
 			Close: func() {
 				sess.setEndReason("access revoked")
 				m.unregisterSession(sess)
