@@ -194,6 +194,16 @@ type refusedError struct{ error }
 
 func (e refusedError) Unwrap() error { return e.error }
 
+// pausedError is a refusal that ends without a change on this computer: the
+// next data period starts, the team pays, or its suspension is lifted.
+type pausedError struct{ error }
+
+func (e pausedError) Unwrap() error { return e.error }
+
+func isPause(code string) bool {
+	return code == "data_limit" || code == "no_plan" || code == "team_suspended"
+}
+
 func isRefusal(status int) bool {
 	switch status {
 	case http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden, http.StatusConflict:
@@ -250,6 +260,9 @@ func CreateNewConnectionWithContext(ctx context.Context, cfg config.ClientConfig
 			reqErr.Message = resp.Status()
 		}
 		err := fmt.Errorf("server error: %s", reqErr.Message)
+		if refused && isPause(reqErr.Code) {
+			return cfg, refusedError{pausedError{err}}
+		}
 		if refused {
 			return cfg, refusedError{err}
 		}
