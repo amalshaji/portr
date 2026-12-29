@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"testing"
+	"time"
 
 	serverdb "github.com/amalshaji/portr/internal/server/db"
 	"gorm.io/driver/sqlite"
@@ -72,7 +73,8 @@ func TestGetReservedConnectionChecksClosedConnectionsAgain(t *testing.T) {
 		t.Fatalf("create member: %v", err)
 	}
 	subdomain := "shop"
-	connection := serverdb.Connection{ID: "old", Type: "http", Subdomain: &subdomain, Status: "closed", CreatedByID: member.ID}
+	closedAt := time.Now().Add(-time.Hour)
+	connection := serverdb.Connection{ID: "old", Type: "http", Subdomain: &subdomain, Status: "closed", ClosedAt: &closedAt, CreatedByID: member.ID}
 	if err := database.Omit("CreatedBy").Create(&connection).Error; err != nil {
 		t.Fatalf("create connection: %v", err)
 	}
@@ -106,6 +108,11 @@ func TestGetReservedConnectionChecksClosedConnectionsAgain(t *testing.T) {
 	check("a teammate's reservation in a shared team", true)
 	reserveFor(2, nil)
 	check("another team's reservation after its member left", false)
+	reserveFor(1, member.ID)
+	if err := database.Model(&connection).Update("closed_at", time.Now().Add(-reopenWindow-time.Hour)).Error; err != nil {
+		t.Fatalf("age connection: %v", err)
+	}
+	check("closed long ago", false)
 }
 
 func TestGetReservedConnectionRefusesRemovedOwner(t *testing.T) {
@@ -117,4 +124,38 @@ func TestGetReservedConnectionRefusesRemovedOwner(t *testing.T) {
 	if _, err := service.GetReservedConnectionById(context.Background(), "orphan"); err == nil {
 		t.Fatal("expected a connection without an owner to be refused")
 	}
+}
+
+func TestTCPConnectionWorksOnce(t *testing.T) {
+	service, database := newAccessTestService(t)
+	member := serverdb.TeamUser{SecretKey: "secret", TeamID: 1}
+	if err := database.Create(&member).Error; err != nil {
+		t.Fatalf("create member: %v", err)
+	}
+	connection := serverdb.Connection{ID: "tcp", Type: "tcp", Status: "reserved", CreatedByID: member.ID}
+	if err := database.Omit("CreatedBy").Create(&connection).Error; err != nil {
+		t.Fatalf("create connection: %v", err)
+	}
+	ctx := context.Background()
+
+	if _, err := service.GetReservedConnectionById(ctx, "tcp"); err != nil {
+		t.Fatalf("new connection refused: %v", err)
+	}
+	if err := service.MarkTCPConnectionAsActive(ctx, "tcp", 30001); err != nil {
+		t.Fatalf("activate: %v", err)
+	}
+	refused := func(state string) {
+		t.Helper()
+		if _, err := service.GetReservedConnectionById(ctx, "tcp"); err == nil {
+			t.Errorf("%s connection accepted at login", state)
+		}
+		if err := service.MarkTCPConnectionAsActive(ctx, "tcp", 30002); err == nil {
+			t.Errorf("%s connection got another port", state)
+		}
+	}
+	refused("active")
+	if err := service.MarkConnectionAsClosed(ctx, "tcp"); err != nil {
+		t.Fatalf("close: %v", err)
+	}
+	refused("closed")
 }
