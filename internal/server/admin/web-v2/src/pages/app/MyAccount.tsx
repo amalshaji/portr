@@ -15,6 +15,8 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import Panel from "@/components/Panel";
+import EmailAddress from "./EmailAddress";
+import SignInMethods from "./SignInMethods";
 import { useUserStore } from "@/lib/store";
 import {
   Copy,
@@ -215,6 +217,15 @@ export default function MyAccount() {
           Save profile
         </Button>
       </Panel>
+
+      {authConfig?.hosted && currentUser && (
+        <EmailAddress
+          email={currentUser.user.email}
+          onChanged={refetchCurrentUser}
+        />
+      )}
+
+      <SignInMethods />
 
       {authConfig?.password_enabled && (
         <Panel
