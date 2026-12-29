@@ -1,4 +1,4 @@
-/** Prices are in rupees, before GST. Keep in step with the plans the server enforces. */
+/** Prices are in rupees. Keep in step with the plans the server enforces. */
 export const PLANS = {
   solo: {
     name: "Solo",

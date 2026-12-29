@@ -83,8 +83,8 @@ export function Pricing() {
           </div>
         </PlanPicker>
         <p className="mt-4 text-sm text-muted-foreground">
-          Prices exclude GST. Cancel any time. Fair use for reserved subdomains
-          is up to {MAX_RESERVED_SUBDOMAINS} per team.
+          Cancel any time. Fair use for reserved subdomains is up to{" "}
+          {MAX_RESERVED_SUBDOMAINS} per team.
         </p>
         <h2 className="mt-14 text-lg font-semibold tracking-tight">
           Both plans include
