@@ -95,6 +95,20 @@ func newApp() *cli.App {
 				},
 			},
 			{
+				Name:      "give-plan",
+				Usage:     "Give a hosted team a plan without a payment",
+				ArgsUsage: "<team> <solo|team|none> [last day, such as 2027-03-31]",
+				Action: func(c *cli.Context) error {
+					if c.NArg() != 2 && c.NArg() != 3 {
+						return errors.New("usage: portrd give-plan <team> <solo|team|none> [last day, such as 2027-03-31]")
+					}
+					cfg := configpkg.Load("")
+					database := db.New(&cfg.Database)
+					database.Connect()
+					return givePlan(c.Context, database.Conn, c.Args().Get(0), c.Args().Get(1), c.Args().Get(2))
+				},
+			},
+			{
 				Name:      "send-test-email",
 				Usage:     "Check the mail settings by sending an email",
 				ArgsUsage: "<address>",
@@ -139,6 +153,36 @@ func makeSuperuser(database *gorm.DB, email string) error {
 		return fmt.Errorf("no account uses %s, sign up first", email)
 	}
 	log.Info("Account is now a superuser", "email", email)
+	return nil
+}
+
+// givePlan finds the team by its slug, the name in its dashboard address.
+func givePlan(ctx context.Context, database *gorm.DB, slug, plan, lastDay string) error {
+	var team models.Team
+	err := database.WithContext(ctx).Where("slug = ?", slug).First(&team).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return fmt.Errorf("no team is called %s, use the name in its dashboard address", slug)
+	}
+	if err != nil {
+		return fmt.Errorf("failed to find the team: %w", err)
+	}
+	if plan == "none" {
+		plan = ""
+	}
+	var until *time.Time
+	if lastDay != "" {
+		day, err := time.Parse(time.DateOnly, lastDay)
+		if err != nil {
+			return fmt.Errorf("%s is not a date such as 2027-03-31", lastDay)
+		}
+		// The plan covers all of its last day.
+		day = day.AddDate(0, 0, 1)
+		until = &day
+	}
+	if err := services.GivePlan(ctx, database, team.ID, plan, until); err != nil {
+		return fmt.Errorf("failed to change the plan: %w", err)
+	}
+	log.Info("Changed the plan given to the team", "team", team.Slug, "plan", plan, "last_day", lastDay)
 	return nil
 }
 
