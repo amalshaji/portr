@@ -19,7 +19,7 @@ export default function TermsPage() {
   return (
     <LegalPage
       title="Terms of service"
-      updated="28 December 2026"
+      updated="29 December 2026"
       intro={`These terms are an agreement between you and ${companyFact("legalName")} (“Portr”, “we”) for the hosted Portr service at app.portr.dev and portr.space. By creating an account, you accept them.`}
     >
       <h2>What these terms cover</h2>
@@ -65,8 +65,7 @@ export default function TermsPage() {
       <ul>
         <li>
           Tunnels need a paid plan. Current prices and limits are on the{" "}
-          {hostedSite ? <Link href="/pricing">pricing page</Link> : "pricing page"}. Prices are in Indian rupees
-          and do not include GST.
+          {hostedSite ? <Link href="/pricing">pricing page</Link> : "pricing page"}. Prices are in Indian rupees.
         </li>
         <li>
           Plans renew every month or every year, whichever you chose, until you
