@@ -22,6 +22,7 @@ import (
 	"github.com/amalshaji/portr/internal/server/admin/api/subdomain"
 	"github.com/amalshaji/portr/internal/server/admin/api/team"
 	"github.com/amalshaji/portr/internal/server/admin/api/teamdomain"
+	usageAPI "github.com/amalshaji/portr/internal/server/admin/api/usage"
 	"github.com/amalshaji/portr/internal/server/admin/api/user"
 	"github.com/amalshaji/portr/internal/server/admin/db"
 	"github.com/amalshaji/portr/internal/server/admin/middleware"
@@ -167,6 +168,7 @@ func (s *Server) setupRoutes() {
 	if !s.config.Hosted {
 		s.setupAutoSignupRoutes(v1)
 	}
+	v1.Get("/usage", s.auth.RequireTeamUser, usageAPI.NewHandler(s.db.DB, s.config).Get)
 	if s.config.Hosted {
 		s.setupPlanRoutes(v1)
 	}
