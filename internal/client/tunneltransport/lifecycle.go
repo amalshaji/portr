@@ -241,6 +241,9 @@ func (s *Client) announceTransportReady(initial bool) {
 			s.tui.Send(tui.AddTunnelMsg{Config: &cfg.Tunnel, ClientConfig: &cfg, Healthy: true})
 		} else if !cfg.DisableTerminalLogs {
 			fmt.Printf("✅ Tunnel started: %s → %s\n", cfg.Tunnel.GetLocalAddr(), cfg.GetTunnelAddr())
+			for _, url := range cfg.CustomURLs {
+				fmt.Printf("   Also at %s\n", url)
+			}
 			if cfg.Tunnel.Type == constants.Tcp {
 				fmt.Printf("⚠️  %s\n", tui.TCPWarning)
 			}

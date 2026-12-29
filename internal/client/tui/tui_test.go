@@ -290,3 +290,15 @@ func TestViewWarnsAboutTCPTunnels(t *testing.T) {
 		t.Error("the warning is shown with an HTTP tunnel or a refused one")
 	}
 }
+
+func TestViewShowsCustomDomains(t *testing.T) {
+	tunnel := testTunnel()
+	client := testClientConfig(tunnel)
+	client.CustomURLs = []string{"https://dev.customer.com"}
+	view := model{width: 1000, tunnels: map[string]*tunnelStatus{
+		"8765": {config: &tunnel, clientConfig: client, healthy: true, active: 1, poolSize: 1},
+	}}.View()
+	if !strings.Contains(view, client.GetTunnelAddr()) || !strings.Contains(view, "Also at https://dev.customer.com") {
+		t.Fatalf("missing an address: %q", view)
+	}
+}

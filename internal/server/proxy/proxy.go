@@ -33,6 +33,17 @@ type Proxy struct {
 
 	// Visitors decides who may open a tunnel. Nil lets everyone in.
 	Visitors Visitors
+	// Domains knows the addresses that customers brought. Nil serves none.
+	Domains CustomDomains
+}
+
+// CertificateCheckPath is where the web server in front of Portr asks, with
+// ?domain=, whether it may get a certificate for a name.
+const CertificateCheckPath = "/_portr/certificate-check"
+
+type CustomDomains interface {
+	Find(domain string) (teamID uint, subdomain string, ok bool)
+	MayHaveCertificate(ctx context.Context, domain string) (bool, error)
 }
 
 // Visitors answers a visitor who may not open the tunnel and returns nil, or
@@ -175,6 +186,16 @@ func unregisteredSubdomainError(w http.ResponseWriter, subdomain string) {
 	w.Write([]byte(utils.UnregisteredSubdomain(subdomain)))
 }
 
+// noTunnelOnDomainError is for visitors of a customer's own address. They don't
+// need to know which subdomain is behind it.
+func noTunnelOnDomainError(w http.ResponseWriter) {
+	w.Header().Set("X-Portr-Error", "true")
+	w.Header().Set("X-Portr-Error-Reason", "unregistered-subdomain")
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(http.StatusNotFound)
+	_, _ = w.Write([]byte(utils.NoticePage("Nothing is open here right now", "The tunnel for this address is not running.", "", "")))
+}
+
 func connectionLostError(w http.ResponseWriter) {
 	w.Header().Set("X-Portr-Error", "true")
 	w.Header().Set("X-Portr-Error-Reason", "connection-lost")
@@ -191,28 +212,38 @@ func tooManyRequestsError(w http.ResponseWriter) {
 
 func (p *Proxy) handleRequest(w http.ResponseWriter, r *http.Request) {
 	subdomain, ok := p.config.TunnelSubdomain(r.Host)
+	var customTeam uint
+	isCustom := false
 	if !ok {
-		unregisteredSubdomainError(w, r.Host)
-		return
-	}
-
-	if r.Header.Get("X-Portr-Ping-Request") == "true" {
-		if p.hasHTTPBackend(subdomain) {
-			w.WriteHeader(http.StatusOK)
+		if p.Domains != nil {
+			customTeam, subdomain, isCustom = p.Domains.Find(hostname(r.Host))
+		}
+		if !isCustom {
+			if p.isCertificateCheck(r) {
+				p.checkCertificate(w, r)
+				return
+			}
+			unregisteredSubdomainError(w, r.Host)
 			return
 		}
-		unregisteredSubdomainError(w, subdomain)
-		return
 	}
 
 	// Only names with a tunnel are counted, so made-up names use no memory.
+	teamID, hasTeam := p.teamOf(subdomain)
+	if isCustom && (!p.hasHTTPBackend(subdomain) || !hasTeam || teamID != customTeam) {
+		noTunnelOnDomainError(w)
+		return
+	}
 	if !p.hasHTTPBackend(subdomain) {
 		unregisteredSubdomainError(w, subdomain)
 		return
 	}
+	if r.Header.Get("X-Portr-Ping-Request") == "true" {
+		w.WriteHeader(http.StatusOK)
+		return
+	}
 	if p.Visitors != nil {
-		teamID, ok := p.teamOf(subdomain)
-		if !ok {
+		if !hasTeam {
 			unregisteredSubdomainError(w, subdomain)
 			return
 		}
@@ -259,6 +290,45 @@ func (p *Proxy) handleRequest(w http.ResponseWriter, r *http.Request) {
 	}
 	enableFullDuplex(w)
 	proxy.ServeHTTP(w, r)
+}
+
+// hostname returns the name in a Host header, as custom domains are saved.
+func hostname(host string) string {
+	if name, _, err := net.SplitHostPort(host); err == nil {
+		host = name
+	}
+	return strings.TrimSuffix(strings.ToLower(host), ".")
+}
+
+// isCertificateCheck reports whether the web server on this machine asks, and
+// not a visitor. Visitors' requests arrive with a header that it adds.
+func (p *Proxy) isCertificateCheck(r *http.Request) bool {
+	return p.Domains != nil && r.Method == http.MethodGet && r.URL.Path == CertificateCheckPath &&
+		len(r.Header["X-Forwarded-For"]) == 0 && !p.isOwnName(r.Host)
+}
+
+// isOwnName reports whether Portr itself is reached at host.
+func (p *Proxy) isOwnName(host string) bool {
+	_, isTunnel := p.config.TunnelSubdomain(host)
+	return isTunnel || strings.EqualFold(host, p.config.Domain) || strings.EqualFold(host, p.config.TunnelDomain)
+}
+
+func (p *Proxy) checkCertificate(w http.ResponseWriter, r *http.Request) {
+	name := strings.ToLower(r.URL.Query().Get("domain"))
+	if name == "" || p.isOwnName(name) {
+		http.Error(w, "not a custom domain", http.StatusForbidden)
+		return
+	}
+	allowed, err := p.Domains.MayHaveCertificate(r.Context(), name)
+	switch {
+	case err != nil:
+		log.Error("Failed to check whether a domain may have a certificate", "domain", name, "error", err)
+		http.Error(w, "try again later", http.StatusServiceUnavailable)
+	case !allowed:
+		http.Error(w, "not a custom domain", http.StatusForbidden)
+	default:
+		w.WriteHeader(http.StatusOK)
+	}
 }
 
 // enableFullDuplex keeps the request body open after the response starts.

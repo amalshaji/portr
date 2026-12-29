@@ -504,6 +504,11 @@ func (m model) View() string {
 			)
 		}
 		s += tunnelStyle.MaxWidth(lineWidth).Render(tunnelInfo) + "\n"
+		if tunnel.clientConfig != nil {
+			for _, url := range tunnel.clientConfig.CustomURLs {
+				s += subtitleStyle.MaxWidth(lineWidth).Render("   Also at "+url) + "\n"
+			}
+		}
 		if tunnel.config.Type == constants.Tcp && tunnel.reason == "" {
 			s += subtitleStyle.Width(lineWidth).Render("   ⚠️  "+TCPWarning) + "\n"
 		}
