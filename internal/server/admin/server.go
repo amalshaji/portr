@@ -17,6 +17,7 @@ import (
 	"github.com/amalshaji/portr/internal/server/admin/api/config"
 	"github.com/amalshaji/portr/internal/server/admin/api/connection"
 	"github.com/amalshaji/portr/internal/server/admin/api/customdomain"
+	"github.com/amalshaji/portr/internal/server/admin/api/handover"
 	"github.com/amalshaji/portr/internal/server/admin/api/invite"
 	"github.com/amalshaji/portr/internal/server/admin/api/plan"
 	"github.com/amalshaji/portr/internal/server/admin/api/subdomain"
@@ -170,6 +171,7 @@ func (s *Server) setupRoutes() {
 	if s.config.Hosted && s.config.EmailEnabled() {
 		s.setupInviteRoutes(v1)
 		s.setupTeamDomainRoutes(v1)
+		s.setupHandoverRoutes(v1)
 		v1.Post("/abuse-reports", abuse.NewHandler(s.db.DB, s.config).Report)
 	}
 	s.setupConnectionRoutes(v1)
@@ -292,6 +294,16 @@ func (s *Server) setupInviteRoutes(v1 fiber.Router) {
 
 	v1.Post("/invite", s.auth.OptionalAuth, handler.Show)
 	v1.Post("/invite/accept", s.auth.RequireAuth, handler.Accept)
+}
+
+func (s *Server) setupHandoverRoutes(v1 fiber.Router) {
+	handler := handover.NewHandler(s.db.DB, s.config, s.subscriptions)
+	group := v1.Group("/team/handover", s.auth.RequireTeamUser)
+
+	group.Get("/", handler.Get)
+	group.Post("/", handler.Request)
+	group.Delete("/", handler.Cancel)
+	group.Post("/accept", handler.Accept)
 }
 
 func (s *Server) setupConnectionRoutes(v1 fiber.Router) {

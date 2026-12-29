@@ -17,7 +17,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const currency = "INR"
+const currency = services.Currency
 
 type plan struct {
 	ID       string   `json:"id"`
