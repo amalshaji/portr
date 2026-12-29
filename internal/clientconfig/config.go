@@ -364,10 +364,6 @@ func (c *Config) SetDefaults() {
 		c.HealthCheckInterval = 3
 	}
 
-	if c.HealthCheckMaxRetries == 0 {
-		c.HealthCheckMaxRetries = 10
-	}
-
 	if c.EnableRequestLogging == nil {
 		defaultValue := true
 		c.EnableRequestLogging = &defaultValue

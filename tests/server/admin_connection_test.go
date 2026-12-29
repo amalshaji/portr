@@ -663,3 +663,25 @@ func TestGetConnections_Pagination(t *testing.T) {
 		t.Fatalf("expected 5 items on second page, got %d", len(data2))
 	}
 }
+
+func TestCreateConnection_DatabaseOutageIsNotAnInvalidKey(t *testing.T) {
+	db, cleanup := NewTestDB(t)
+	defer cleanup()
+	srv := NewTestServer(t, db)
+	conn, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := conn.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	req := httptest.NewRequest("POST", "/api/v1/connections/",
+		strings.NewReader(`{"secret_key":"key","connection_type":"tcp"}`))
+	req.Header.Set("Content-Type", "application/json")
+	resp := DoRequest(t, srv, req)
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("expected status 503, got %d", resp.StatusCode)
+	}
+}
