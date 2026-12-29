@@ -8,6 +8,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import type { SetupState } from "@/hooks/use-team-overview"
 
 type InstallMethod = "script" | "homebrew"
+type ConnectMethod = "browser" | "key"
 
 const installCommands: Record<InstallMethod, string> = {
   script: "curl -sSf https://install.portr.dev | sh",
@@ -18,6 +19,19 @@ const installOptions = [
   { value: "script" as const, label: "Install script" },
   { value: "homebrew" as const, label: "Homebrew" },
 ]
+
+const connectOptions = [
+  { value: "browser" as const, label: "Browser" },
+  { value: "key" as const, label: "Secret key" },
+]
+
+// The client goes to this server when no other one is named.
+const defaultServer = "app.portr.dev"
+
+const loginCommand = (host: string) =>
+  host === defaultServer
+    ? "portr auth login"
+    : `portr auth login --remote ${host}`
 
 function Step({
   title,
@@ -59,6 +73,7 @@ export default function GuidedSetup({
   onRetry,
 }: GuidedSetupProps) {
   const [installMethod, setInstallMethod] = useState<InstallMethod>("script")
+  const [connectMethod, setConnectMethod] = useState<ConnectMethod>("browser")
 
   return (
     <Panel title="Connect the Portr client" flush>
@@ -92,37 +107,56 @@ export default function GuidedSetup({
 
         <Step
           title="2. Connect this team"
-          description={`Signs the client in to ${team || "your team"}. Run it once per machine, and keep it to yourself because it contains your secret key.`}
+          description={
+            connectMethod === "browser"
+              ? "Your browser opens, and you approve it there. Run it once per machine."
+              : `For a machine without a browser. Signs the client in to ${team || "your team"}. Keep it to yourself because it contains your secret key.`
+          }
+          action={
+            <SegmentedControl<ConnectMethod>
+              ariaLabel="Connect method"
+              options={connectOptions}
+              value={connectMethod}
+              onChange={setConnectMethod}
+            />
+          }
         >
-          <div aria-live="polite">
-            {setupState === "loading" && <Skeleton className="h-10 w-full" />}
+          {connectMethod === "browser" ? (
+            <Command
+              command={loginCommand(window.location.host)}
+              copyLabel="Copy login command"
+            />
+          ) : (
+            <div aria-live="polite">
+              {setupState === "loading" && <Skeleton className="h-10 w-full" />}
 
-            {setupState === "ready" && (
-              <Command command={setupScript} copyLabel="Copy setup command" />
-            )}
+              {setupState === "ready" && (
+                <Command command={setupScript} copyLabel="Copy setup command" />
+              )}
 
-            {setupState === "error" && (
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-destructive/40 p-4">
-                <div>
-                  <p className="text-sm font-medium">
-                    Setup command unavailable
-                  </p>
-                  <p className="mt-0.5 text-sm text-muted-foreground">
-                    Check the server connection, then generate it again.
-                  </p>
+              {setupState === "error" && (
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-destructive/40 p-4">
+                  <div>
+                    <p className="text-sm font-medium">
+                      Setup command unavailable
+                    </p>
+                    <p className="mt-0.5 text-sm text-muted-foreground">
+                      Check the server connection, then generate it again.
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    aria-label="Retry setup command"
+                    onClick={onRetry}
+                  >
+                    <RefreshCw />
+                    Retry
+                  </Button>
                 </div>
-                <Button
-                  type="button"
-                  variant="outline"
-                  aria-label="Retry setup command"
-                  onClick={onRetry}
-                >
-                  <RefreshCw />
-                  Retry
-                </Button>
-              </div>
-            )}
-          </div>
+              )}
+            </div>
+          )}
         </Step>
 
         <Step
