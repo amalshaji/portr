@@ -8,6 +8,8 @@ import type { ReservedSubdomain, SubdomainClaimStatus } from "@/types"
 interface ReservationListProps {
   reservations: ReservedSubdomain[]
   baseDomain: string
+  /** Whether the names belong to the whole team. */
+  shared: boolean
   loading: boolean
   loadError: string
   onRetry: () => void
@@ -29,13 +31,25 @@ const statusLabels: Record<SubdomainClaimStatus, string> = {
 export function ReservationList({
   reservations,
   baseDomain,
+  shared,
   loading,
   loadError,
   onRetry,
   onRelease,
 }: ReservationListProps) {
   return (
-    <Panel title="Your reserved domains" flush>
+    <Panel
+      title={shared ? "Your team’s reserved domains" : "Your reserved domains"}
+      action={
+        shared &&
+        reservations.length > 0 && (
+          <span className="text-sm text-muted-foreground tabular-nums">
+            {reservations.length} reserved
+          </span>
+        )
+      }
+      flush
+    >
       {loading ? (
         <div className="divide-y">
           {[0, 1].map((item) => (
@@ -75,18 +89,22 @@ export function ReservationList({
                 </p>
                 <p className="truncate text-sm text-muted-foreground">
                   {statusLabels[reservation.claim_status]}, reserved{" "}
-                  {dateFormatter.format(new Date(reservation.created_at))}
+                  {reservation.reserved_by
+                    ? `by ${reservation.reserved_by}`
+                    : dateFormatter.format(new Date(reservation.created_at))}
                 </p>
               </div>
-              <Button
-                variant="ghost"
-                className="text-muted-foreground"
-                aria-label={`Release ${reservation.subdomain}`}
-                onClick={() => onRelease(reservation)}
-              >
-                <Trash2 />
-                <span className="max-sm:hidden">Release</span>
-              </Button>
+              {reservation.can_release && (
+                <Button
+                  variant="ghost"
+                  className="text-muted-foreground"
+                  aria-label={`Release ${reservation.subdomain}`}
+                  onClick={() => onRelease(reservation)}
+                >
+                  <Trash2 />
+                  <span className="max-sm:hidden">Release</span>
+                </Button>
+              )}
             </li>
           ))}
         </ul>

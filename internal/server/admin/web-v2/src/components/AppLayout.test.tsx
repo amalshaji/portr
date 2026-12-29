@@ -59,6 +59,7 @@ describe("AppLayout", () => {
       "/acme/users",
       "/acme/auto-signup",
       "/acme/client-template",
+      "/acme/tunnel-access",
       "/acme/my-account",
     ])
   })
@@ -69,6 +70,7 @@ describe("AppLayout", () => {
     expect(settingsLinks()).toEqual([
       "/acme/users",
       "/acme/client-template",
+      "/acme/tunnel-access",
       "/acme/my-account",
     ])
   })
