@@ -137,6 +137,7 @@ func (s *Scheduler) clearExpiredLoginCodes() error {
 	return errors.Join(
 		s.db.Where("expires_at < ?", now).Delete(&models.LoginCode{}).Error,
 		s.db.Where("expires_at < ?", now).Delete(&models.CLILoginCode{}).Error,
+		s.db.Where("expires_at < ?", now).Delete(&models.TunnelLoginCode{}).Error,
 	)
 }
 

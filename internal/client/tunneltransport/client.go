@@ -194,6 +194,16 @@ type refusedError struct{ error }
 
 func (e refusedError) Unwrap() error { return e.error }
 
+// pausedError is a refusal that ends without a change on this computer: the
+// next data period starts, the team pays, or its suspension is lifted.
+type pausedError struct{ error }
+
+func (e pausedError) Unwrap() error { return e.error }
+
+func isPause(code string) bool {
+	return code == "data_limit" || code == "no_plan" || code == "team_suspended"
+}
+
 func isRefusal(status int) bool {
 	switch status {
 	case http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden, http.StatusConflict:
@@ -216,15 +226,20 @@ func CreateNewConnectionWithContext(ctx context.Context, cfg config.ClientConfig
 		Code    string `json:"code"`
 	}
 	var response struct {
-		ConnectionId string `json:"connection_id"`
-		TunnelURL    string `json:"tunnel_url"`
-		TunnelHost   string `json:"tunnel_host"`
+		ConnectionId string   `json:"connection_id"`
+		TunnelURL    string   `json:"tunnel_url"`
+		TunnelHost   string   `json:"tunnel_host"`
+		CustomURLs   []string `json:"custom_urls"`
 	}
 
 	payload := map[string]any{
 		"connection_type": string(cfg.Tunnel.Type.WireType()),
 		"secret_key":      cfg.SecretKey,
 		"subdomain":       nil,
+	}
+	// Servers that don't know it start a new connection.
+	if cfg.PreviousConnectionID != "" {
+		payload["previous_connection_id"] = cfg.PreviousConnectionID
 	}
 	request := client.R().
 		SetError(&reqErr).
@@ -249,6 +264,9 @@ func CreateNewConnectionWithContext(ctx context.Context, cfg config.ClientConfig
 			reqErr.Message = resp.Status()
 		}
 		err := fmt.Errorf("server error: %s", reqErr.Message)
+		if refused && isPause(reqErr.Code) {
+			return cfg, refusedError{pausedError{err}}
+		}
 		if refused {
 			return cfg, refusedError{err}
 		}
@@ -258,7 +276,7 @@ func CreateNewConnectionWithContext(ctx context.Context, cfg config.ClientConfig
 	// Servers released before the tunnel domain setting send no address; the
 	// client then uses its own tunnel_url, as it does for a local server.
 	if !cfg.UseLocalHost {
-		cfg.PublicURL, cfg.PublicHost = response.TunnelURL, response.TunnelHost
+		cfg.PublicURL, cfg.PublicHost, cfg.CustomURLs = response.TunnelURL, response.TunnelHost, response.CustomURLs
 	}
 	return cfg, nil
 }
@@ -273,7 +291,8 @@ func (s *Client) createNewConnection(ctx context.Context) (string, error) {
 		return "", err
 	}
 	s.mu.Lock()
-	s.config.PublicURL, s.config.PublicHost = created.PublicURL, created.PublicHost
+	s.config.PublicURL, s.config.PublicHost, s.config.CustomURLs = created.PublicURL, created.PublicHost, created.CustomURLs
+	s.config.PreviousConnectionID = created.ConnectionID
 	s.mu.Unlock()
 	return created.ConnectionID, nil
 }

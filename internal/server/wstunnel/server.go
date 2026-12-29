@@ -176,6 +176,9 @@ func (m *Manager) ServeHTTPStream(subdomain string, writer http.ResponseWriter, 
 		http.Error(writer, "failed to proxy request", http.StatusBadGateway)
 		return
 	}
+	// The request ends early when the visitor loses access.
+	stop := context.AfterFunc(request.Context(), func() { _ = conn.Close() })
+	defer stop()
 	m.pipeLegacyStream(sess, conn, initial)
 }
 
@@ -225,6 +228,17 @@ func (m *Manager) HasHTTPBackend(subdomain string) bool {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	return len(m.bySub[subdomain]) > 0
+}
+
+// HTTPTeam returns the team whose tunnel is open on the subdomain.
+func (m *Manager) HTTPTeam(subdomain string) (uint, bool) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	sessions := m.bySub[subdomain]
+	if len(sessions) == 0 {
+		return 0, false
+	}
+	return uint(sessions[0].connection.CreatedBy.TeamID), true
 }
 
 func (m *Manager) HTTPBackendCount(subdomain string) int {
@@ -344,6 +358,9 @@ func (m *Manager) handle(conn *websocket.Conn) {
 // tunnels.
 func (m *Manager) registerSession(ctx context.Context, sess *session) error {
 	conn := sess.connection
+	if conn.Reconnecting {
+		m.closeLostSessions(conn.ID)
+	}
 	var listener net.Listener
 	switch conn.Type {
 	case string(constants.Http):
@@ -373,6 +390,27 @@ func (m *Manager) registerSession(ctx context.Context, sess *session) error {
 		sess.goWorker(func() { m.acceptTCP(sess, listener) })
 	}
 	return nil
+}
+
+// closeLostSessions ends what is left of a tunnel whose client came back. The
+// server can take a while to notice that a client is gone.
+func (m *Manager) closeLostSessions(connectionID string) {
+	for _, sess := range m.sessionsOf(connectionID) {
+		sess.setEndReason("client reconnected")
+		m.unregisterSession(sess)
+	}
+}
+
+func (m *Manager) sessionsOf(connectionID string) []*session {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	var sessions []*session
+	for _, sess := range m.sessions {
+		if sess.connection.ID == connectionID {
+			sessions = append(sessions, sess)
+		}
+	}
+	return sessions
 }
 
 func (m *Manager) activateSession(ctx context.Context, sess *session) error {
@@ -424,6 +462,10 @@ func (m *Manager) checkRoutableLocked(sess *session) error {
 		return err
 	}
 	if sess.connection.Type != string(constants.Http) {
+		// Two clients may both come back to the same tunnel. It has one port.
+		if m.liveByID[sess.connection.ID] > 0 {
+			return fmt.Errorf("tcp tunnel is already open")
+		}
 		return nil
 	}
 	// Pooled sessions share one connection. A different connection on the same

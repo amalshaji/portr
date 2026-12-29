@@ -3,16 +3,16 @@ import SegmentedControl from "@/components/SegmentedControl"
 import { useThemeStore, type ThemePreference } from "@/lib/theme"
 
 const options = [
-  { value: "light" as const, label: "Light", content: <Sun className="size-3.5" /> },
-  { value: "dark" as const, label: "Dark", content: <Moon className="size-3.5" /> },
+  { value: "light" as const, label: "Light", content: <Sun /> },
+  { value: "dark" as const, label: "Dark", content: <Moon /> },
   {
     value: "system" as const,
     label: "System",
-    content: <Monitor className="size-3.5" />,
+    content: <Monitor />,
   },
 ]
 
-export default function ThemeToggle({ className }: { className?: string }) {
+export default function ThemeToggle() {
   const preference = useThemeStore((state) => state.preference)
   const setPreference = useThemeStore((state) => state.setPreference)
 
@@ -22,8 +22,6 @@ export default function ThemeToggle({ className }: { className?: string }) {
       options={options}
       value={preference}
       onChange={setPreference}
-      variant="icon"
-      className={className}
     />
   )
 }

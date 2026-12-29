@@ -316,7 +316,7 @@ export default function MyAccount() {
               size="icon"
               aria-label={secretKeyVisible ? "Hide secret key" : "Show secret key"}
               aria-pressed={secretKeyVisible}
-              className="absolute top-0 right-0 text-muted-foreground"
+              className="absolute top-0 right-0"
               onClick={() => setSecretKeyVisible((visible) => !visible)}
             >
               {secretKeyVisible ? (

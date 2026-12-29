@@ -10,6 +10,7 @@ func (m *Manager) LiveSessions() []access.Session {
 	sessions := make([]access.Session, 0, len(m.sessions))
 	for _, sess := range m.sessions {
 		sessions = append(sessions, access.Session{
+			TeamID:       uint(sess.connection.CreatedBy.TeamID),
 			ConnectionID: sess.connection.ID,
 			TeamUserID:   sess.connection.CreatedBy.ID,
 			SecretKey:    sess.connection.CreatedBy.SecretKey,

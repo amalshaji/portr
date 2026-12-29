@@ -108,6 +108,21 @@ func connectionCredentials(ctx ssh.Context) (string, string, error) {
 	return userSplit[0], userSplit[1], nil
 }
 
+// httpListenHost keeps HTTP tunnels reachable for the proxy only, which decides
+// who may open them.
+const httpListenHost = "127.0.0.1"
+
+func (s *SshServer) listenHost(ctx ssh.Context, requested string) (string, error) {
+	connection, err := s.GetReservedConnectionFromSshContext(ctx)
+	if err != nil {
+		return "", err
+	}
+	if connection.Type == string(constants.Http) {
+		return httpListenHost, nil
+	}
+	return requested, nil
+}
+
 func (s *SshServer) activateForward(ctx ssh.Context, host string, port uint32) error {
 	reservedConnection, err := s.GetReservedConnectionFromSshContext(ctx)
 	if err != nil {
@@ -128,6 +143,10 @@ func (s *SshServer) activateForward(ctx ssh.Context, host string, port uint32) e
 	}
 
 	connectionID := reservedConnection.ID
+	if reservedConnection.Reconnecting {
+		s.closeLostSessions(ctx, connectionID)
+		reservedConnection.Reconnecting = false
+	}
 	defer s.transitions.Lock(connectionID)()
 
 	active := s.leases(connectionID)
@@ -148,6 +167,7 @@ func (s *SshServer) activateForward(ctx ssh.Context, host string, port uint32) e
 				return err
 			}
 		}
+		s.proxy.SetTeam(lease.subdomain, uint(reservedConnection.CreatedBy.TeamID))
 		if err := s.proxy.AddBackend(lease.subdomain, backend); err != nil {
 			if len(active) == 0 {
 				s.markClosed(connectionID)
@@ -288,6 +308,8 @@ func (s *SshServer) Build() *ssh.Server {
 		onBound:  s.activateForward,
 		onClosed: s.closeForward,
 		admit:    s.admitVisitor,
+
+		listenHost: s.listenHost,
 
 		keepAliveInterval: keepAliveInterval,
 		keepAliveTimeout:  keepAliveTimeout,

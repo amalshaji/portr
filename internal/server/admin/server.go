@@ -23,6 +23,7 @@ import (
 	"github.com/amalshaji/portr/internal/server/admin/api/subdomain"
 	"github.com/amalshaji/portr/internal/server/admin/api/team"
 	"github.com/amalshaji/portr/internal/server/admin/api/teamdomain"
+	"github.com/amalshaji/portr/internal/server/admin/api/tunnelaccess"
 	usageAPI "github.com/amalshaji/portr/internal/server/admin/api/usage"
 	"github.com/amalshaji/portr/internal/server/admin/api/user"
 	"github.com/amalshaji/portr/internal/server/admin/db"
@@ -181,6 +182,9 @@ func (s *Server) setupRoutes() {
 	if !s.config.Hosted {
 		s.setupAutoSignupRoutes(v1)
 	}
+	tunnelAccess := tunnelaccess.NewHandler(s.db.DB, s.config)
+	v1.Get("/team/tunnel-access", s.auth.RequireTeamUser, tunnelAccess.Get)
+	v1.Patch("/team/tunnel-access", s.auth.RequireAdmin, tunnelAccess.Update)
 	v1.Get("/usage", s.auth.RequireTeamUser, usageAPI.NewHandler(s.db.DB, s.config).Get)
 	if s.config.Hosted {
 		s.setupPlanRoutes(v1)
@@ -196,6 +200,8 @@ func (s *Server) setupRoutes() {
 		PathPrefix: "static",
 		Browse:     false,
 	}))
+
+	s.app.Get(tunnelaccess.LoginPath, s.auth.OptionalAuth, tunnelAccess.Login)
 
 	s.app.Get("/*", s.auth.RequireAuthRedirect, func(c *fiber.Ctx) error {
 		// Skip static paths
@@ -321,6 +327,7 @@ func (s *Server) setupSubdomainRoutes(v1 fiber.Router) {
 	group.Get("/", handler.List)
 	group.Post("/", handler.Create)
 	group.Delete("/:subdomain", handler.Delete)
+	v1.Patch("/reserved-subdomains/:subdomain", s.auth.RequireAdmin, handler.SetAccess)
 }
 
 func (s *Server) setupCustomDomainRoutes(v1 fiber.Router) {
@@ -401,6 +408,7 @@ func (s *Server) setupBillingRoutes(v1 fiber.Router) {
 
 	group.Get("/plans", handler.ListPlans)
 	group.Get("/subscription", handler.GetSubscription)
+	group.Get("/overview", handler.Overview)
 	group.Post("/subscribe", handler.Subscribe)
 	group.Post("/cancel", handler.Cancel)
 	group.Post("/verify-payment", handler.VerifyPayment)

@@ -36,6 +36,12 @@ TCP tunnels work differently from HTTP tunnels:
 - **Custom protocols**: Tunnel any service that uses TCP connections
 - **Legacy applications**: Connect to services that don't use HTTP
 
+## Who can connect
+
+<Callout type="warning">
+  Anyone who can reach the server can connect to the port, and automated scanners try open ports all the time. Only open a tunnel to a service that asks for a strong password or a key, and stop the tunnel when you no longer need it. `--basic-auth` does not cover TCP tunnels.
+</Callout>
+
 ## Port Requirements
 
 <Callout type="warning">

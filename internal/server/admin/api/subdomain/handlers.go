@@ -11,6 +11,7 @@ import (
 	"github.com/amalshaji/portr/internal/server/admin/services"
 	serverConfig "github.com/amalshaji/portr/internal/server/config"
 	"github.com/amalshaji/portr/internal/utils"
+	"github.com/charmbracelet/log"
 	"github.com/gofiber/fiber/v2"
 	"gorm.io/gorm"
 )
@@ -36,6 +37,9 @@ type reservationResponse struct {
 	// the member who reserved it has left.
 	ReservedBy string `json:"reserved_by"`
 	CanRelease bool   `json:"can_release"`
+	// Access is the name's own rule for visitors, public or team. Empty follows
+	// the team's rule.
+	Access string `json:"access"`
 }
 
 func NewHandler(db *gorm.DB, config *serverConfig.AdminConfig) *Handler {
@@ -115,6 +119,23 @@ func (h *Handler) Create(c *fiber.Ctx) error {
 	return c.Status(fiber.StatusCreated).JSON(responseFor(teamUser, *reservation))
 }
 
+// SetAccess changes who can open tunnels on a reserved name.
+func (h *Handler) SetAccess(c *fiber.Ctx) error {
+	var input struct {
+		Access *string `json:"access"`
+	}
+	if err := c.BodyParser(&input); err != nil || input.Access == nil {
+		return apiError(c, fiber.StatusBadRequest, "invalid_input", "Invalid input")
+	}
+	subdomain := utils.NormalizeSubdomain(c.Params("subdomain"))
+	member := middleware.GetCurrentTeamUser(c)
+	if err := h.service.SetAccess(c.UserContext(), member.TeamID, subdomain, *input.Access); err != nil {
+		return h.handleServiceError(c, err)
+	}
+	log.Info("Changed who can open a subdomain", "team_id", member.TeamID, "user_id", member.UserID, "subdomain", subdomain, "access", *input.Access)
+	return c.JSON(fiber.Map{"subdomain": subdomain, "access": *input.Access})
+}
+
 func (h *Handler) Delete(c *fiber.Ctx) error {
 	teamUser := middleware.GetCurrentTeamUser(c)
 	if teamUser == nil {
@@ -143,6 +164,8 @@ func (h *Handler) handleServiceError(c *fiber.Ctx, err error) error {
 		return apiError(c, fiber.StatusConflict, "reservation_limit_reached", fmt.Sprintf(h.forHolder("You can reserve up to %d subdomains", "Your team can reserve up to %d subdomains. Contact support if it needs more"), full.Limit))
 	case errors.Is(err, services.ErrSubdomainUnavailable):
 		return apiError(c, fiber.StatusConflict, "subdomain_unavailable", "This subdomain is unavailable")
+	case errors.Is(err, services.ErrInvalidTunnelAccess):
+		return apiError(c, fiber.StatusBadRequest, "invalid_access", "Choose public or team, or leave it empty to follow the team's rule")
 	case errors.Is(err, services.ErrReservationNotFound):
 		return apiError(c, fiber.StatusNotFound, "reservation_not_found", "Reserved subdomain not found")
 	case errors.Is(err, services.ErrReservationNotYours):
@@ -170,6 +193,7 @@ func responseFor(teamUser *models.TeamUser, reservation services.ReservedSubdoma
 	return reservationResponse{
 		ReservedBy:  reservedBy,
 		CanRelease:  services.CanRelease(teamUser, &reservation.Reservation),
+		Access:      reservation.Reservation.Access,
 		Subdomain:   reservation.Reservation.Subdomain,
 		CreatedAt:   reservation.Reservation.CreatedAt.UTC().Format("2006-01-02T15:04:05Z"),
 		ClaimStatus: reservation.ClaimStatus,

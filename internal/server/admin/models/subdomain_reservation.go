@@ -11,6 +11,8 @@ type SubdomainReservation struct {
 	TeamUserID *uint     `gorm:"index" json:"team_user_id"`
 	TeamUser   *TeamUser `json:"-"`
 	CreatedAt  time.Time `json:"created_at"`
+	// Access is the name's own rule for visitors. Empty follows the team's.
+	Access string `gorm:"not null;default:''" json:"access"`
 }
 
 func (SubdomainReservation) TableName() string {

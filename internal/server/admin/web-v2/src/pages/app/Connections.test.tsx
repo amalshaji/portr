@@ -66,7 +66,7 @@ describe("Connections", () => {
 
     const closed = screen.getByRole("row", { name: /30001/ })
     expect(closed).toHaveTextContent("example.test:30001")
-    expect(closed).toHaveTextContent("5m 0s")
+    expect(closed).toHaveTextContent("5 min")
   })
 
   it("points a new team at the setup page", async () => {

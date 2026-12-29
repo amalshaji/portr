@@ -31,6 +31,19 @@ func TestReconnectOutlastsOutagesButNotRefusals(t *testing.T) {
 		t.Fatalf("expected to give up after %d refusals in a row", maxRefusals)
 	}
 
+	paused := refusedError{pausedError{errors.New("server error: This team has no active plan")}}
+	for attempt := 1; attempt <= 1000; attempt++ {
+		if unlimited.giveUp(attempt, paused) {
+			t.Fatalf("gave up on a paused team after %d attempts", attempt)
+		}
+	}
+	if delay := reconnectDelay(1, paused); delay < pausedRetry {
+		t.Fatalf("asks a paused team's server again after %s", delay)
+	}
+	if delay := reconnectDelay(1000, refusal); delay >= pausedRetry {
+		t.Fatalf("waits %s after an outage", delay)
+	}
+
 	limited := reconnectPolicy{maxRetries: 2}
 	if limited.giveUp(1, outage) || !limited.giveUp(2, outage) {
 		t.Fatal("expected a configured limit to apply to every error")
@@ -42,13 +55,18 @@ func TestOnlyPortrRefusalsCountAsRefused(t *testing.T) {
 		status  int
 		body    string
 		refused bool
+		paused  bool
 	}{
-		"rotated key":                  {401, `{"message":"Invalid secret key"}`, true},
-		"subdomain taken":              {409, `{"message":"Subdomain already in use"}`, true},
-		"reserved subdomain":           {409, `{"message":"reserved","code":"reserved_subdomain"}`, true},
-		"server database down":         {503, `{"message":"Service unavailable"}`, false},
-		"load balancer without server": {404, `not found`, false},
-		"load balancer with same code": {403, `<html></html>`, false},
+		"rotated key":                  {401, `{"message":"Invalid secret key"}`, true, false},
+		"subdomain taken":              {409, `{"message":"Subdomain already in use"}`, true, false},
+		"reserved subdomain":           {409, `{"message":"reserved","code":"reserved_subdomain"}`, true, false},
+		"data used up":                 {403, `{"message":"This team has used its data","code":"data_limit"}`, true, true},
+		"no plan":                      {403, `{"message":"This team has no active plan","code":"no_plan"}`, true, true},
+		"suspended":                    {403, `{"message":"This team is suspended","code":"team_suspended"}`, true, true},
+		"plan is full":                 {403, `{"message":"The Solo plan allows 3 tunnels","code":"http_tunnel_limit"}`, true, false},
+		"server database down":         {503, `{"message":"Service unavailable"}`, false, false},
+		"load balancer without server": {404, `not found`, false, false},
+		"load balancer with same code": {403, `<html></html>`, false, false},
 	}
 	defer func() { newRestyClient = resty.New }()
 	for name, test := range cases {
@@ -69,6 +87,12 @@ func TestOnlyPortrRefusalsCountAsRefused(t *testing.T) {
 			var refused refusedError
 			if got := errors.As(err, &refused); got != test.refused {
 				t.Fatalf("refused=%v, want %v (%v)", got, test.refused, err)
+			}
+			if got := isPaused(err); got != test.paused {
+				t.Fatalf("paused=%v, want %v (%v)", got, test.paused, err)
+			}
+			if want := "server error: "; test.paused && !strings.HasPrefix(err.Error(), want) {
+				t.Fatalf("message changed: %v", err)
 			}
 		})
 	}

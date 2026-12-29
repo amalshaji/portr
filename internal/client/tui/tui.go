@@ -19,6 +19,9 @@ type ErrorMsg struct {
 
 type QuitMsg struct{}
 
+// TCPWarning is shown with every open TCP tunnel.
+const TCPWarning = "Anyone can connect to this port. Only share a service that asks for a password or a key"
+
 type AddTunnelMsg struct {
 	Config       *config.Tunnel
 	ClientConfig *config.ClientConfig
@@ -501,6 +504,14 @@ func (m model) View() string {
 			)
 		}
 		s += tunnelStyle.MaxWidth(lineWidth).Render(tunnelInfo) + "\n"
+		if tunnel.clientConfig != nil {
+			for _, url := range tunnel.clientConfig.CustomURLs {
+				s += subtitleStyle.MaxWidth(lineWidth).Render("   Also at "+url) + "\n"
+			}
+		}
+		if tunnel.config.Type == constants.Tcp && tunnel.reason == "" {
+			s += subtitleStyle.Width(lineWidth).Render("   ⚠️  "+TCPWarning) + "\n"
+		}
 		if tunnel.reason != "" {
 			s += tunnelStyle.Width(lineWidth).Render("   "+tunnel.reason) + "\n"
 		}

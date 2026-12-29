@@ -64,7 +64,7 @@ func newAccessTestService(t *testing.T) (*Service, *gorm.DB) {
 	if err := database.Exec(`CREATE TABLE subdomain_reservation (id INTEGER PRIMARY KEY, subdomain TEXT, team_id INTEGER, team_user_id INTEGER)`).Error; err != nil {
 		t.Fatalf("create reservations: %v", err)
 	}
-	if err := database.AutoMigrate(&models.Team{}, &models.Subscription{}, &models.Plan{}, &models.UsageTeamDaily{}); err != nil {
+	if err := database.AutoMigrate(&models.User{}, &models.Team{}, &models.Subscription{}, &models.Plan{}, &models.UsageTeamDaily{}); err != nil {
 		t.Fatalf("create teams: %v", err)
 	}
 	if err := database.Create(&models.Plan{ID: models.PlanSolo, Name: "Solo", MaxDataGB: 10}).Error; err != nil {
@@ -119,7 +119,7 @@ func TestGetReservedConnectionChecksClosedConnectionsAgain(t *testing.T) {
 	reserveFor(2, nil)
 	check("another team's reservation after its member left", false)
 	reserveFor(1, member.ID)
-	if err := database.Model(&connection).Update("closed_at", time.Now().Add(-reopenWindow-time.Hour)).Error; err != nil {
+	if err := database.Model(&connection).Update("closed_at", time.Now().Add(-models.ReopenWindow-time.Hour)).Error; err != nil {
 		t.Fatalf("age connection: %v", err)
 	}
 	check("closed long ago", false)
@@ -168,4 +168,24 @@ func TestTCPConnectionWorksOnce(t *testing.T) {
 		t.Fatalf("close: %v", err)
 	}
 	refused("closed")
+
+	// Its client may continue on it, but not for ever.
+	update := func(changes map[string]any) {
+		t.Helper()
+		if err := database.Model(&connection).Updates(changes).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	update(map[string]any{"reconnecting": true})
+	if _, err := service.GetReservedConnectionById(ctx, "tcp"); err != nil {
+		t.Fatalf("returning client refused: %v", err)
+	}
+	if err := service.MarkTCPConnectionAsActive(ctx, "tcp", 30003); err != nil {
+		t.Fatalf("returning client got no port: %v", err)
+	}
+	refused("active again")
+	update(map[string]any{"reconnecting": true, "status": "closed", "closed_at": time.Now().Add(-models.ReopenWindow - time.Hour)})
+	if _, err := service.GetReservedConnectionById(ctx, "tcp"); err == nil {
+		t.Fatal("a client came back after too long")
+	}
 }

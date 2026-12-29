@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/amalshaji/portr/internal/constants"
 	"github.com/amalshaji/portr/internal/server/teamrules"
 	"github.com/charmbracelet/log"
 )
@@ -20,6 +21,7 @@ var errNoAccess = errors.New("its owner no longer has access")
 // Session is a live tunnel and the credentials it was opened with.
 type Session struct {
 	ConnectionID string
+	TeamID       uint
 	TeamUserID   uint
 	SecretKey    string
 	Type         string
@@ -45,6 +47,8 @@ type Member struct {
 	Team teamrules.Rules
 	// Refused is why the member's team may not run tunnels, or nil.
 	Refused error
+	// TCPRefused is why the member may not open TCP tunnels, or nil.
+	TCPRefused error
 }
 
 // Watch checks live tunnels until ctx ends. It polls the database because the
@@ -67,9 +71,10 @@ func Watch(ctx context.Context, tunnels Tunnels, members Members, interval time.
 }
 
 // CloseRevoked closes the tunnels of removed members, of replaced keys, of
-// teams that may no longer run any, and the newest ones of teams that have more
-// than their plan allows, for example after a move to a smaller plan. It closes nothing when it cannot read the
-// current state.
+// teams that may no longer run any, the TCP tunnels of members who may no longer
+// open them, and the newest ones of teams that have more than their plan allows,
+// for example after a move to a smaller plan. It closes nothing when it cannot
+// read the current state.
 func CloseRevoked(ctx context.Context, tunnels Tunnels, members Members) error {
 	sessions := tunnels.LiveSessions()
 	if len(sessions) == 0 {
@@ -101,6 +106,9 @@ func CloseRevoked(ctx context.Context, tunnels Tunnels, members Members) error {
 	for _, session := range sessions {
 		member, ok := current[session.TeamUserID]
 		reason := member.Refused
+		if reason == nil && session.Type == string(constants.Tcp) {
+			reason = member.TCPRefused
+		}
 		if !ok || member.SecretKey != session.SecretKey {
 			reason = errNoAccess
 		}

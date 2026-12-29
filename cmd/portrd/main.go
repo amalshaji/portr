@@ -21,11 +21,13 @@ import (
 	"github.com/amalshaji/portr/internal/server/admin/services"
 	configpkg "github.com/amalshaji/portr/internal/server/config"
 	"github.com/amalshaji/portr/internal/server/cron"
+	"github.com/amalshaji/portr/internal/server/customdomains"
 	"github.com/amalshaji/portr/internal/server/db"
 	"github.com/amalshaji/portr/internal/server/proxy"
 	"github.com/amalshaji/portr/internal/server/service"
 	sshd "github.com/amalshaji/portr/internal/server/ssh"
 	"github.com/amalshaji/portr/internal/server/usage"
+	"github.com/amalshaji/portr/internal/server/visitors"
 	"github.com/amalshaji/portr/internal/server/wstunnel"
 	"github.com/charmbracelet/log"
 	_ "github.com/lib/pq"
@@ -420,6 +422,10 @@ func startTunnel(configFilePath string) {
 	reconcileTunnelConnections(service)
 
 	proxyServer := proxy.New(config)
+	gate := visitors.New(_db.Conn, config)
+	service.Visitors, proxyServer.Visitors = gate, gate
+	domains := loadCustomDomains(_db.Conn)
+	proxyServer.Domains = domains
 	counter := usage.NewCounter(_db.Conn, config.Admin.Hosted)
 	transportProcess := configureTunnelTransport(config, service, proxyServer, counter)
 	go transportProcess.Start()
@@ -431,6 +437,8 @@ func startTunnel(configFilePath string) {
 	accessCtx, stopAccessChecks := context.WithCancel(context.Background())
 	defer stopAccessChecks()
 	go access.Watch(accessCtx, transportProcess, service, access.CheckInterval)
+	go gate.Watch(accessCtx, transportProcess, access.CheckInterval)
+	go domains.Watch(accessCtx, access.CheckInterval)
 	go counter.Run(accessCtx)
 
 	done := make(chan os.Signal, 1)
@@ -501,6 +509,10 @@ func startAll(configFilePath string) error {
 	service.Hosted = tunnelConfig.Admin.Hosted
 	reconcileTunnelConnections(service)
 	proxyServer := proxy.New(tunnelConfig)
+	gate := visitors.New(_db.Conn, tunnelConfig)
+	service.Visitors, proxyServer.Visitors = gate, gate
+	domains := loadCustomDomains(_db.Conn)
+	proxyServer.Domains = domains
 	counter := usage.NewCounter(_db.Conn, tunnelConfig.Admin.Hosted)
 	transportProcess := configureTunnelTransport(tunnelConfig, service, proxyServer, counter)
 	cronJob := cron.New(service, transportProcess)
@@ -523,6 +535,8 @@ func startAll(configFilePath string) error {
 		transportProcess.Start()
 	}()
 	go access.Watch(ctx, transportProcess, service, access.CheckInterval)
+	go gate.Watch(ctx, transportProcess, access.CheckInterval)
+	go domains.Watch(ctx, access.CheckInterval)
 	go counter.Run(ctx)
 
 	go func() {
@@ -583,6 +597,15 @@ func startAll(configFilePath string) error {
 
 	log.Info("All services shut down successfully")
 	return nil
+}
+
+// loadCustomDomains reads the addresses before the proxy answers visitors.
+func loadCustomDomains(database *gorm.DB) *customdomains.Table {
+	domains := customdomains.New(database)
+	if err := domains.Load(context.Background()); err != nil {
+		log.Error("Failed to load custom domains, trying again soon", "error", err)
+	}
+	return domains
 }
 
 func reconcileTunnelConnections(tunnelService *service.Service) {

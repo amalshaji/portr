@@ -612,8 +612,10 @@ type ClientConfig struct {
 	Transport                       Transport
 	SecretKey                       string
 	ConnectionID                    string
-	PublicURL                       string // http tunnel address sent by the server
-	PublicHost                      string // tcp tunnel host sent by the server
+	PreviousConnectionID            string   // the connection to continue on after a drop
+	PublicURL                       string   // http tunnel address sent by the server
+	PublicHost                      string   // tcp tunnel host sent by the server
+	CustomURLs                      []string // the team's own addresses for the same http tunnel
 	Tunnel                          Tunnel
 	UseLocalHost                    bool
 	Debug                           bool

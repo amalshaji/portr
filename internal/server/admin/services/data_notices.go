@@ -95,7 +95,8 @@ starts.
 	if team.Data.Used >= team.Data.Limit {
 		subject = "Your Portr team's tunnels are paused"
 		body = fmt.Sprintf(`Your team "%s" has used the %d GB of data in its %s plan, so its tunnels are
-paused. The next period starts on %s.
+paused. The next period starts on %s. Tunnels that are still running on your
+team's computers come back by themselves then.
 `, name, team.Limits.MaxDataGB, team.Limits.Name, next)
 	}
 	if team.Plan == models.PlanSolo {
