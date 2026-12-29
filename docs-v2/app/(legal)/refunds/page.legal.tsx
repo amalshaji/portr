@@ -14,15 +14,15 @@ export default function RefundsPage() {
   return (
     <LegalPage
       title="Refunds and cancellation"
-      updated="29 December 2026"
+      updated="28 December 2026"
       intro="If Portr isn’t right for you, ask within 7 days of your team’s first payment and we will refund all of it. You can cancel at any time."
     >
       <h2>The 7-day refund</h2>
       <p>
-        This covers a team’s first payment, on Solo or Team. You don’t need to
-        give a reason. The plan ends when we refund it. We may refuse
-        a refund if the team broke the acceptable use policy or if someone is
-        claiming it again and again.
+        This covers a team’s first payment, on Solo or Team, monthly or yearly.
+        You don’t need to give a reason. The plan ends when we refund it. We may
+        refuse a refund if the team broke the acceptable use policy or if someone
+        is claiming it again and again.
       </p>
 
       <h2>Later payments</h2>

@@ -95,7 +95,7 @@ test.describe("hosted site", () => {
     );
   });
 
-  test("pricing shows every plan by month", async ({ page }) => {
+  test("pricing shows every plan by month and by year", async ({ page }) => {
     await page.goto("/pricing.html");
     for (const id of ["solo", "team"] as const) {
       const card = page.getByRole("region", { name: PLANS[id].name });
@@ -107,6 +107,11 @@ test.describe("hosted site", () => {
         card.getByRole("link", { name: `Get ${PLANS[id].name}` }),
       ).toHaveAttribute("href", signup);
     }
+
+    await page.getByRole("button", { name: "Yearly" }).click();
+    const team = page.getByRole("region", { name: "Team" });
+    await expect(team).toContainText("₹4,999a year");
+    await expect(team).toContainText("Saves ₹989 a year");
   });
 
   for (const path of ["/", "/pricing.html"]) {

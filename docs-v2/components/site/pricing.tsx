@@ -3,7 +3,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { REPO_URL } from "@/lib/hosted";
 import { MAX_RESERVED_SUBDOMAINS, PLANS } from "@/lib/plans";
 import { cn } from "@/lib/utils";
-import { PlanCards } from "./plan-cards";
+import { PlanPicker } from "./plan-picker";
 import { Site } from "./site";
 
 const included = [
@@ -69,18 +69,19 @@ export function Pricing() {
   return (
     <Site>
       <section className="portr-site__wrap pt-14 pb-16 sm:pt-20">
-        <div className="mb-10">
-          <h1 className="text-[clamp(2.6rem,6vw,4.25rem)] leading-none font-semibold tracking-[-0.03em]">
-            One price for you.
-            <br />
-            One for your team.
-          </h1>
-          <p className="mt-5 max-w-[48ch] text-lg leading-snug text-muted-foreground">
-            TCP tunnels come with both, and inviting a teammate doesn’t change
-            the bill.
-          </p>
-        </div>
-        <PlanCards />
+        <PlanPicker>
+          <div>
+            <h1 className="text-[clamp(2.6rem,6vw,4.25rem)] leading-none font-semibold tracking-[-0.03em]">
+              One price for you.
+              <br />
+              One for your team.
+            </h1>
+            <p className="mt-5 max-w-[48ch] text-lg leading-snug text-muted-foreground">
+              TCP tunnels come with both, and inviting a teammate doesn’t change
+              the bill.
+            </p>
+          </div>
+        </PlanPicker>
         <p className="mt-4 text-sm text-muted-foreground">
           Cancel any time. Fair use for reserved subdomains is up to{" "}
           {MAX_RESERVED_SUBDOMAINS} per team.

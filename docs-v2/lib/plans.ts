@@ -3,6 +3,7 @@ export const PLANS = {
   solo: {
     name: "Solo",
     month: 99,
+    year: 999,
     people: 1,
     http: 3,
     tcp: 1,
@@ -11,6 +12,7 @@ export const PLANS = {
   team: {
     name: "Team",
     month: 499,
+    year: 4999,
     people: 10,
     http: 20,
     tcp: 5,

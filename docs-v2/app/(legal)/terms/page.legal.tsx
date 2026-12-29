@@ -68,8 +68,8 @@ export default function TermsPage() {
           {hostedSite ? <Link href="/pricing">pricing page</Link> : "pricing page"}. Prices are in Indian rupees.
         </li>
         <li>
-          Plans renew every month until you cancel. Payments are collected by
-          Razorpay.
+          Plans renew every month or every year, whichever you chose, until you
+          cancel. Payments are collected by Razorpay.
         </li>
         <li>
           If your team reaches its monthly data limit, tunnels pause until your
