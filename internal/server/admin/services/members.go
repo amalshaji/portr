@@ -79,7 +79,7 @@ func addMember(tx *gorm.DB, teamID, userID uint, role string) error {
 	if err != nil {
 		return err
 	}
-	if err := tx.Where("team_id = ? AND user_id = ?", teamID, userID).Delete(&models.TeamRemoval{}).Error; err != nil {
+	if err := removalsOf(tx.Where("team_id = ?", teamID), userID).Delete(&models.TeamRemoval{}).Error; err != nil {
 		return err
 	}
 	return tx.Clauses(clause.OnConflict{
@@ -89,7 +89,12 @@ func addMember(tx *gorm.DB, teamID, userID uint, role string) error {
 }
 
 // RememberRemoval keeps a removed member from joining again without an invite.
-func RememberRemoval(tx *gorm.DB, teamID, userID uint) error {
+func RememberRemoval(tx *gorm.DB, teamID uint, user *models.User) error {
 	return tx.Clauses(clause.OnConflict{DoNothing: true}).
-		Create(&models.TeamRemoval{TeamID: teamID, UserID: userID}).Error
+		Create(&models.TeamRemoval{TeamID: teamID, UserID: user.ID, Email: models.NormalizeEmail(user.Email)}).Error
+}
+
+// removalsOf limits a query to the removals of a user or of their address.
+func removalsOf(db *gorm.DB, userID uint) *gorm.DB {
+	return db.Where(`(team_removal.user_id = ? OR team_removal.email = (SELECT LOWER("user".email) FROM "user" WHERE "user".id = ?))`, userID, userID)
 }

@@ -47,6 +47,9 @@ type TeamRemoval struct {
 	CreatedAt time.Time
 	TeamID    uint `gorm:"not null;uniqueIndex:idx_team_removal_team_user,priority:1"`
 	UserID    uint `gorm:"not null;uniqueIndex:idx_team_removal_team_user,priority:2"`
+	// Email is the address the person had, in case it comes back on another
+	// account.
+	Email string `gorm:"not null;default:''"`
 }
 
 func (TeamRemoval) TableName() string {
