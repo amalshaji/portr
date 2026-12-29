@@ -14,6 +14,7 @@ import (
 	"github.com/amalshaji/portr/internal/server/admin/api/cli"
 	"github.com/amalshaji/portr/internal/server/admin/api/config"
 	"github.com/amalshaji/portr/internal/server/admin/api/connection"
+	"github.com/amalshaji/portr/internal/server/admin/api/customdomain"
 	"github.com/amalshaji/portr/internal/server/admin/api/invite"
 	"github.com/amalshaji/portr/internal/server/admin/api/subdomain"
 	"github.com/amalshaji/portr/internal/server/admin/api/team"
@@ -22,6 +23,7 @@ import (
 	"github.com/amalshaji/portr/internal/server/admin/db"
 	"github.com/amalshaji/portr/internal/server/admin/middleware"
 	"github.com/amalshaji/portr/internal/server/admin/scheduler"
+	"github.com/amalshaji/portr/internal/server/admin/services"
 	"github.com/amalshaji/portr/internal/server/admin/utils"
 	serverConfig "github.com/amalshaji/portr/internal/server/config"
 	"github.com/amalshaji/portr/internal/server/stats"
@@ -103,6 +105,7 @@ func NewServer(cfg *serverConfig.AdminConfig, database *gorm.DB) *Server {
 		return c.Next()
 	})
 
+	server.scheduler.Add("Check custom domains", 10*time.Minute, services.NewCustomDomainService(database, cfg).Recheck)
 	server.setupRoutes()
 
 	return server
@@ -144,6 +147,7 @@ func (s *Server) setupRoutes() {
 	}
 	s.setupConnectionRoutes(v1)
 	s.setupSubdomainRoutes(v1)
+	s.setupCustomDomainRoutes(v1)
 	s.setupConfigRoutes(v1)
 	if !s.config.Hosted {
 		s.setupAutoSignupRoutes(v1)
@@ -265,6 +269,17 @@ func (s *Server) setupSubdomainRoutes(v1 fiber.Router) {
 	group.Get("/", handler.List)
 	group.Post("/", handler.Create)
 	group.Delete("/:subdomain", handler.Delete)
+}
+
+func (s *Server) setupCustomDomainRoutes(v1 fiber.Router) {
+	handler := customdomain.NewHandler(s.db.DB, s.config)
+	group := v1.Group("/custom-domains", s.auth.RequireAdmin)
+
+	group.Get("/", handler.List)
+	group.Post("/", handler.Create)
+	group.Patch("/:id", handler.Update)
+	group.Post("/:id/verify", handler.Verify)
+	group.Delete("/:id", handler.Delete)
 }
 
 func (s *Server) setupConfigRoutes(v1 fiber.Router) {

@@ -16,7 +16,7 @@ const BlockedSubdomainMessage = "This subdomain can't be used, because it could 
 // software would take for Portr's own, or that computers look up on their own.
 var blockedNames = []string{
 	"administrator", "autoconfig", "autodiscover", "broadcasthost", "cdn",
-	"checkout", "console", "dns", "email", "ftp", "gateway", "hostmaster",
+	"checkout", "console", "dns", customDomainTargets, "email", "ftp", "gateway", "hostmaster",
 	"imap", "internal", "isatap", "localdomain", "localhost", "log-in", "logon",
 	"mail", "mx", "ns", "ns1", "ns2", "oauth", "password", "pay", "payment",
 	"payments", "pop", "pop3", "postmaster", "proxy", "register", "root",

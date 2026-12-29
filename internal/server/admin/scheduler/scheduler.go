@@ -67,6 +67,13 @@ func New(db *gorm.DB, hosted bool) *Scheduler {
 	return s
 }
 
+// Add adds a job. Call it before Start.
+func (s *Scheduler) Add(name string, interval time.Duration, run func(context.Context) error) {
+	s.jobs = append(s.jobs, Job{Name: name, Interval: interval, Function: func(*Scheduler) error {
+		return run(context.Background())
+	}})
+}
+
 func (s *Scheduler) Start() {
 	ctx, cancel := context.WithCancel(context.Background())
 	s.cancel = cancel
