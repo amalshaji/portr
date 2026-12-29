@@ -26,7 +26,7 @@ func newBillingServer(t *testing.T, db *gorm.DB, hosted bool, razorpay http.Hand
 	return NewTestServerWithConfig(t, db, func(cfg *serverConfig.AdminConfig) {
 		cfg.Hosted = hosted
 		cfg.Transport = serverConfig.TransportWebSocket
-		cfg.Razorpay = serverConfig.RazorpayConfig{KeyID: "rzp_test_x", KeySecret: billingSecret, APIURL: api.URL}
+		cfg.Razorpay = serverConfig.RazorpayConfig{KeyID: "rzp_test_x", KeySecret: billingSecret, WebhookSecret: "message-secret", APIURL: api.URL}
 	})
 }
 
@@ -145,5 +145,53 @@ func TestBilling_OnlyForOwnersOnHostedServers(t *testing.T) {
 	}
 	if policy := resp.Header.Get("Content-Security-Policy"); strings.Contains(policy, "razorpay") {
 		t.Errorf("a self-hosted server allows Razorpay: %s", policy)
+	}
+}
+
+func TestBilling_PaymentMessages(t *testing.T) {
+	const path = "/api/v1/razorpay/webhook"
+	body := `{"event":"subscription.charged","created_at":100,"payload":{
+		"subscription":{"entity":{"id":"sub_1","status":"active","current_start":100,"current_end":1000,"notes":{"team_id":"7","plan":"solo"}}},
+		"payment":{"entity":{"id":"pay_1","status":"captured","amount":9900,"currency":"INR"}}}}`
+	mac := hmac.New(sha256.New, []byte("message-secret"))
+	mac.Write([]byte(body))
+	send := func(srv *serverAdmin.Server, signature string) *http.Response {
+		req := httptest.NewRequest("POST", path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-Razorpay-Signature", signature)
+		resp := DoRequest(t, srv, req)
+		resp.Body.Close()
+		return resp
+	}
+
+	db, cleanup := NewTestDB(t)
+	defer cleanup()
+	unused := func(http.ResponseWriter, *http.Request) {}
+	srv := newBillingServer(t, db, true, unused)
+	if resp := send(srv, strings.Repeat("0", 64)); resp.StatusCode != http.StatusBadRequest {
+		t.Errorf("a fake message got %d", resp.StatusCode)
+	}
+	for range 2 {
+		if resp := send(srv, hex.EncodeToString(mac.Sum(nil))); resp.StatusCode != http.StatusNoContent {
+			t.Errorf("a real message got %d", resp.StatusCode)
+		}
+	}
+	var invoices int64
+	db.Model(&models.Invoice{}).Where("team_id = 7 AND amount = 9900").Count(&invoices)
+	if invoices != 1 {
+		t.Errorf("%d invoices, want 1", invoices)
+	}
+
+	// Self-hosted servers have no such address.
+	if resp := send(newBillingServer(t, db, false, unused), hex.EncodeToString(mac.Sum(nil))); resp.StatusCode < 400 {
+		t.Errorf("a self-hosted server answered %d", resp.StatusCode)
+	}
+
+	// Razorpay sends it again when the database is down.
+	if sqlDB, err := db.DB(); err == nil {
+		sqlDB.Close()
+	}
+	if resp := send(srv, hex.EncodeToString(mac.Sum(nil))); resp.StatusCode != http.StatusServiceUnavailable {
+		t.Errorf("without a database it got %d", resp.StatusCode)
 	}
 }
