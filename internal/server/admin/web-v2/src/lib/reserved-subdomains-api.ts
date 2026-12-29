@@ -26,6 +26,10 @@ function parseReservation(value: unknown): ReservedSubdomain {
     subdomain: value.subdomain,
     created_at: value.created_at,
     claim_status: value.claim_status,
+    reserved_by: typeof value.reserved_by === "string" ? value.reserved_by : "",
+    can_release: value.can_release !== false,
+    access:
+      value.access === "public" || value.access === "team" ? value.access : "",
   }
 }
 
@@ -44,6 +48,7 @@ function parseReservationList(value: unknown): ReservedSubdomainsResponse {
     data: value.data.map(parseReservation),
     count: value.count,
     limit: value.limit,
+    shared: value.shared === true,
     base_domain: value.base_domain,
   }
 }

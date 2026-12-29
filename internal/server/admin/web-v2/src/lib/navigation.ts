@@ -59,7 +59,10 @@ const settingsNav: NavGroup[] = [
   },
   {
     label: "Tunnels",
-    items: [{ label: "Client template", path: "client-template" }],
+    items: [
+      { label: "Client template", path: "client-template" },
+      { label: "Tunnel access", path: "tunnel-access" },
+    ],
   },
   {
     label: "You",
