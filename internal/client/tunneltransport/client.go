@@ -203,11 +203,13 @@ func isRefusal(status int) bool {
 	}
 }
 
-func CreateNewConnection(cfg config.ClientConfig) (string, error) {
+func CreateNewConnection(cfg config.ClientConfig) (config.ClientConfig, error) {
 	return CreateNewConnectionWithContext(context.Background(), cfg)
 }
 
-func CreateNewConnectionWithContext(ctx context.Context, cfg config.ClientConfig) (string, error) {
+// CreateNewConnectionWithContext requests a tunnel from the server and returns
+// cfg with the connection's ID and public address filled in.
+func CreateNewConnectionWithContext(ctx context.Context, cfg config.ClientConfig) (config.ClientConfig, error) {
 	client := newRestyClient().SetTimeout(10 * time.Second)
 	var reqErr struct {
 		Message string `json:"message"`
@@ -215,6 +217,8 @@ func CreateNewConnectionWithContext(ctx context.Context, cfg config.ClientConfig
 	}
 	var response struct {
 		ConnectionId string `json:"connection_id"`
+		TunnelURL    string `json:"tunnel_url"`
+		TunnelHost   string `json:"tunnel_host"`
 	}
 
 	payload := map[string]any{
@@ -233,12 +237,12 @@ func CreateNewConnectionWithContext(ctx context.Context, cfg config.ClientConfig
 	resp, err := request.SetContext(ctx).SetBody(payload).Post(cfg.GetServerAddr() + "/api/v1/connections/")
 
 	if err != nil {
-		return "", err
+		return cfg, err
 	}
 
 	if resp.StatusCode() != 200 {
 		if reqErr.Code == "reserved_subdomain" {
-			return "", refusedError{ErrReservedSubdomain}
+			return cfg, refusedError{ErrReservedSubdomain}
 		}
 		refused := reqErr.Message != "" && isRefusal(resp.StatusCode())
 		if reqErr.Message == "" {
@@ -246,18 +250,32 @@ func CreateNewConnectionWithContext(ctx context.Context, cfg config.ClientConfig
 		}
 		err := fmt.Errorf("server error: %s", reqErr.Message)
 		if refused {
-			return "", refusedError{err}
+			return cfg, refusedError{err}
 		}
-		return "", err
+		return cfg, err
 	}
-	return response.ConnectionId, nil
+	cfg.ConnectionID = response.ConnectionId
+	// Servers released before the tunnel domain setting send no address; the
+	// client then uses its own tunnel_url, as it does for a local server.
+	if !cfg.UseLocalHost {
+		cfg.PublicURL, cfg.PublicHost = response.TunnelURL, response.TunnelHost
+	}
+	return cfg, nil
 }
 
 func (s *Client) createNewConnection(ctx context.Context) (string, error) {
-	if s.config.ConnectionID != "" {
-		return s.config.ConnectionID, nil
+	cfg := s.ConfigSnapshot()
+	if cfg.ConnectionID != "" {
+		return cfg.ConnectionID, nil
 	}
-	return CreateNewConnectionWithContext(ctx, s.config)
+	created, err := CreateNewConnectionWithContext(ctx, cfg)
+	if err != nil {
+		return "", err
+	}
+	s.mu.Lock()
+	s.config.PublicURL, s.config.PublicHost = created.PublicURL, created.PublicHost
+	s.mu.Unlock()
+	return created.ConnectionID, nil
 }
 
 func (s *Client) httpTunnel(src net.Conn, localEndpoint string) {
