@@ -99,6 +99,7 @@ Global config keys:
 - `dashboard_port`: local inspector port. Default `7777`.
 - `disable_dashboard`: skip the local inspector dashboard.
 - `enable_request_logging`: store HTTP request logs locally. Default `true`.
+- `disable_compression`: send responses exactly as the local server produced them. Default `false`, which compresses text for visitors that accept it.
 - `connection_log_retention_days`: auto-delete old connection logs; `0` disables cleanup.
 - `health_check_interval`: health check interval in seconds. Default `3`.
 - `health_check_max_retries`: max reconnect attempts after a tunnel drops. Default `0`, which keeps trying until the server is back, but stops after 10 refusals in a row.

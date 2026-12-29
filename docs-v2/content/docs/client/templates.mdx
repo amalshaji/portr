@@ -316,6 +316,7 @@ These options apply to the entire client configuration:
 - **disable_dashboard**: Disable the local inspector dashboard completely (default: false)
 - **disable_update_check**: Disable automatic update checks and notifications (default: false)
 - **enable_request_logging**: Persist local HTTP and WebSocket inspector logs for `portr logs`, replay, and the dashboard (default: true)
+- **disable_compression**: Send responses exactly as your local server produced them, see [Compression](/docs/client/http-tunnel#compression) (default: false)
 - **redact_headers**: Header names whose values are replaced with `[redacted]` in newly captured logs
 - **connection_log_retention_days**: Auto-delete connection logs older than N days (default: 0, disabled)
 - **health_check_interval**: Health check interval in seconds (default: 3)

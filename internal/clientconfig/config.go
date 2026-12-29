@@ -324,6 +324,7 @@ type Config struct {
 	DashboardPort                   int                 `yaml:"dashboard_port"`
 	DisableDashboard                bool                `yaml:"disable_dashboard"`
 	EnableRequestLogging            *bool               `yaml:"enable_request_logging"`
+	DisableCompression              bool                `yaml:"disable_compression"`
 	RedactHeaders                   []string            `yaml:"redact_headers"`
 	ConnectionLogRetentionDays      int                 `yaml:"connection_log_retention_days"`
 	HealthCheckInterval             int                 `yaml:"health_check_interval"`
@@ -620,6 +621,7 @@ type ClientConfig struct {
 	UseLocalHost                    bool
 	Debug                           bool
 	EnableRequestLogging            bool
+	DisableCompression              bool
 	RedactHeaders                   []string
 	HealthCheckInterval             int
 	HealthCheckMaxRetries           int
@@ -646,6 +648,7 @@ func (c *Config) ClientConfigForTunnel(tunnel Tunnel) ClientConfig {
 		UseLocalHost:                    c.UseLocalHost,
 		Debug:                           c.Debug,
 		EnableRequestLogging:            *c.EnableRequestLogging,
+		DisableCompression:              c.DisableCompression,
 		RedactHeaders:                   c.redactHeadersForTunnel(tunnel),
 		HealthCheckInterval:             c.HealthCheckInterval,
 		HealthCheckMaxRetries:           c.HealthCheckMaxRetries,
