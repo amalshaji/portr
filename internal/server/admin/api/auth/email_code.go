@@ -147,6 +147,9 @@ func (h *Handler) GetCode(c *fiber.Ctx) error {
 		"sent":       waiting.CodeHash != "",
 		"expires_in": int(time.Until(waiting.ExpiresAt).Seconds()),
 		"connect":    nil,
+		// The provider's own address already has an account. Without one the
+		// person typed the address, and only the code may tell them.
+		"has_account": waiting.Account.Email != "",
 	}
 	if waiting.Account.ID != "" {
 		response["connect"] = fiber.Map{"provider": waiting.Account.Provider, "name": waiting.Account.Name}

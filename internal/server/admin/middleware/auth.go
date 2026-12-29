@@ -3,6 +3,7 @@ package middleware
 import (
 	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 	"time"
 
@@ -56,6 +57,9 @@ func (m *AuthMiddleware) RequireAPIAuth(c *fiber.Ctx) error {
 // existing account is theirs.
 const ConnectPath = "/link-account"
 
+// SignUpPath is the sign-in page worded for new people.
+const SignUpPath = "/signup"
+
 // InvitePath is the page that emailed team invites open.
 const InvitePath = "/invite"
 
@@ -70,7 +74,7 @@ func (m *AuthMiddleware) opensSignedOut(path string) bool {
 	switch path {
 	case "/", CLILoginPath:
 		return true
-	case ConnectPath, InvitePath, ReportAbusePath:
+	case SignUpPath, ConnectPath, InvitePath, ReportAbusePath:
 		return m.hosted
 	}
 	return false
@@ -80,13 +84,14 @@ func (m *AuthMiddleware) RequireAuthRedirect(c *fiber.Ctx) error {
 	err := m.checkAuth(c)
 	if err != nil {
 		if !m.opensSignedOut(c.Path()) {
-			return c.Redirect("/", fiber.StatusFound)
+			// Signing in leads back to the page they asked for.
+			return c.Redirect("/?next="+url.QueryEscape(c.OriginalURL()), fiber.StatusFound)
 		}
 		return c.Next()
 	}
 
 	// Handle no error
-	if c.Path() == "/" {
+	if c.Path() == "/" || (m.hosted && c.Path() == SignUpPath) {
 		// Get user from locals
 		user := GetCurrentUser(c)
 		if user == nil {

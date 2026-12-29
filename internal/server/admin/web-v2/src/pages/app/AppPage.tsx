@@ -1,6 +1,8 @@
 import { useEffect } from "react"
 import { Route, Routes, useParams } from "react-router-dom"
 import AppLayout from "@/components/AppLayout"
+import { useAuthConfig } from "@/lib/auth-config"
+import { openPage } from "@/lib/next"
 import { useUserStore } from "@/lib/store"
 import Billing from "../billing/Billing"
 import AutoSignupSettings from "../auto-signup/AutoSignupSettings"
@@ -12,22 +14,13 @@ import Metrics from "./Metrics"
 import MyAccount from "./MyAccount"
 import Overview from "./Overview"
 import ReservedDomains from "./ReservedDomains"
+import TeamsPage from "./TeamsPage"
 import UsersPage from "./UsersPage"
 
 export default function AppPage() {
   const { team } = useParams<{ team: string }>()
   const setCurrentUser = useUserStore((state) => state.setCurrentUser)
-  const billingEnabled = useUserStore((state) => state.billingEnabled)
-  const setBillingEnabled = useUserStore((state) => state.setBillingEnabled)
-
-  useEffect(() => {
-    fetch("/api/v1/auth/auth-config")
-      .then((response) => (response.ok ? response.json() : {}))
-      .then((config: { billing_enabled?: boolean }) =>
-        setBillingEnabled(config.billing_enabled === true),
-      )
-      .catch((err) => console.error("Failed to load server settings:", err))
-  }, [setBillingEnabled])
+  const { config } = useAuthConfig()
 
   useEffect(() => {
     if (!team) return
@@ -43,6 +36,14 @@ export default function AppPage() {
         if (response.ok) {
           const userData = await response.json()
           setCurrentUser(userData)
+        } else if (response.status === 401) {
+          // The session ended while the page was open.
+          openPage(
+            `/?next=${encodeURIComponent(window.location.pathname + window.location.search)}`,
+          )
+        } else if (response.status === 403) {
+          // Not their team. The server knows which page they can use.
+          openPage("/")
         }
       } catch (err) {
         console.error("Failed to get user:", err)
@@ -64,7 +65,10 @@ export default function AppPage() {
         <Route path="/my-account" element={<MyAccount />} />
         <Route path="/users" element={<UsersPage />} />
         <Route path="/auto-signup" element={<AutoSignupSettings />} />
-        {billingEnabled && <Route path="/billing" element={<Billing />} />}
+        {config?.hosted && <Route path="/teams" element={<TeamsPage />} />}
+        {config?.billing_enabled && (
+          <Route path="/billing" element={<Billing />} />
+        )}
         <Route path="*" element={<NotFound />} />
       </Routes>
     </AppLayout>

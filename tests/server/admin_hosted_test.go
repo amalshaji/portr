@@ -62,6 +62,16 @@ func TestHostedTeams_ShareNamesButNotAddresses(t *testing.T) {
 		return body["slug"].(string)
 	}
 
+	for slug, want := range map[string]string{"acme-labs": "", "acme-labs ": "slug_invalid", "Acme": "slug_invalid", "report-abuse": "slug_taken"} {
+		status, body, _ := callJSON(t, srv, "POST", "/api/v1/team/", fmt.Sprintf(`{"name":"Chosen","slug":%q}`, slug), session, "")
+		if want == "" && (status != http.StatusOK || body["slug"] != slug) || want != "" && body["code"] != want {
+			t.Errorf("chosen slug %q: status %d, body %v", slug, status, body)
+		}
+	}
+	if _, body, _ := callJSON(t, srv, "POST", "/api/v1/team/", `{"name":"Again","slug":"acme-labs"}`, session, ""); body["code"] != "slug_taken" {
+		t.Errorf("a used slug must be refused, got %v", body)
+	}
+
 	if slug := create("Acme"); slug != "acme" {
 		t.Errorf("expected acme, got %q", slug)
 	}
@@ -165,6 +175,9 @@ func TestHosted_SignedInPersonCreatesAndOwnsATeam(t *testing.T) {
 
 	if _, _, resp := callJSON(t, srv, "GET", "/", "", session, ""); resp.Header.Get("Location") != "/new-team" {
 		t.Fatalf("expected a person without a team to be sent to /new-team, got %q", resp.Header.Get("Location"))
+	}
+	if status, _, _ := callJSON(t, srv, "GET", "/signup", "", nil, ""); status != http.StatusOK {
+		t.Fatalf("expected the sign-up page to open signed out, got %d", status)
 	}
 	status, body, _ := callJSON(t, srv, "POST", "/api/v1/team/", `{"name":"Acme"}`, session, "")
 	if status != http.StatusOK || body["slug"] != "acme" {

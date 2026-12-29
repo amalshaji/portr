@@ -41,6 +41,8 @@ func NewHandler(db *gorm.DB, store *session.Store, cfg *serverConfig.AdminConfig
 
 type NewTeamInput struct {
 	Name string `json:"name" validate:"required"`
+	// Slug is only used when a team is created on a hosted server.
+	Slug string `json:"slug"`
 }
 
 type AddUserInput struct {
@@ -148,7 +150,7 @@ func (h *Handler) CreateTeam(c *fiber.Ctx) error {
 		}
 	}
 
-	team, err := h.teams.Create(c.UserContext(), user.ID, input.Name)
+	team, err := h.teams.Create(c.UserContext(), user.ID, input.Name, input.Slug)
 	if err != nil {
 		return teamNameError(c, err, "Failed to create team")
 	}
@@ -274,6 +276,12 @@ func teamNameError(c *fiber.Ctx, err error, failure string) error {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Team name is required"})
 	case errors.Is(err, services.ErrTeamNameTooLong):
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Team name must be 64 characters or fewer"})
+	case errors.Is(err, services.ErrTeamSlugInvalid):
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+			"error": "Use up to 48 lowercase letters, numbers and single hyphens", "code": "slug_invalid",
+		})
+	case errors.Is(err, services.ErrTeamSlugTaken):
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "This URL is taken. Choose another one", "code": "slug_taken"})
 	case errors.Is(err, services.ErrTeamNameTaken):
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
 			"error": "A team with this name already exists, please choose a different name",

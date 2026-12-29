@@ -3,6 +3,7 @@ import { cleanup, render, screen, within } from "@testing-library/react"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import AppLayout from "@/components/AppLayout"
 import { useUserStore } from "@/lib/store"
+import type { AuthConfig } from "@/types"
 
 beforeEach(() => {
   vi.stubGlobal(
@@ -18,7 +19,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup()
-  useUserStore.setState({ currentUser: null, billingEnabled: false })
+  useUserStore.setState({ currentUser: null, authConfig: null })
   vi.unstubAllGlobals()
 })
 
@@ -72,7 +73,9 @@ describe("AppLayout", () => {
   })
 
   it("shows billing only to owners on servers that take payments", () => {
-    useUserStore.setState({ billingEnabled: true })
+    useUserStore.setState({
+      authConfig: { billing_enabled: true } as AuthConfig,
+    })
     renderAt("/acme/users")
     expect(settingsLinks()).not.toContain("/acme/billing")
 
@@ -81,9 +84,24 @@ describe("AppLayout", () => {
     expect(settingsLinks()).toContain("/acme/billing")
 
     cleanup()
-    useUserStore.setState({ billingEnabled: false })
+    useUserStore.setState({ authConfig: null })
     renderAt("/acme/users", false, "owner")
     expect(settingsLinks()).not.toContain("/acme/billing")
+  })
+
+  it("shows every team only to staff on hosted servers", () => {
+    renderAt("/acme/users", true)
+    expect(settingsLinks()).not.toContain("/acme/teams")
+
+    cleanup()
+    useUserStore.setState({ authConfig: { hosted: true } as AuthConfig })
+    renderAt("/acme/users", true)
+    expect(settingsLinks()).toContain("/acme/teams")
+
+    cleanup()
+    renderAt("/acme/users", false, "owner")
+    expect(settingsLinks()).not.toContain("/acme/teams")
+    expect(screen.queryByText("Server")).toBeNull()
   })
 
   it("marks both the settings page and Settings as current", () => {

@@ -14,6 +14,17 @@ export interface Team {
   id: number
   name: string
   slug: string
+  /** Its tunnels cannot open until staff lift the suspension. */
+  suspended?: boolean
+}
+
+/** What staff see about a team. */
+export interface StaffTeam {
+  id: number
+  name: string
+  slug: string
+  suspended_at?: string
+  suspended_reason?: string
 }
 
 export interface CurrentTeamUser {
@@ -50,6 +61,16 @@ export interface AutoSignupDomain {
 export interface AuthConfig {
   is_first_signup: boolean
   github_auth_enabled: boolean
+  google_auth_enabled: boolean
+  password_enabled: boolean
+  /** One server for many teams, where anyone can sign up. */
+  hosted: boolean
+  /** Only true on hosted servers that take payments. */
+  billing_enabled: boolean
+  /** The cheapest plan's monthly price in paise, or 0. */
+  lowest_price: number
+  /** Where customers write. Empty when the server has no address for it. */
+  support_email?: string
 }
 
 export type ConnectionStatus = "reserved" | "active" | "closed"

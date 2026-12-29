@@ -3,6 +3,7 @@ import { useLocation, useParams } from "react-router-dom"
 import AppSidebar from "@/components/AppSidebar"
 import IssueLink from "@/components/IssueLink"
 import { SettingsMenu, SettingsSidebar } from "@/components/SettingsNav"
+import TeamNotices from "@/components/TeamNotices"
 import {
   SidebarInset,
   SidebarProvider,
@@ -55,6 +56,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
           {page?.inSettings && <SettingsSidebar />}
           <div className="mx-auto flex w-full max-w-[1120px] min-w-0 flex-col gap-6 px-4 pt-6 pb-16 sm:px-6 lg:px-8 lg:pt-8">
             {page?.inSettings && <SettingsMenu />}
+            <TeamNotices />
             {children}
           </div>
         </div>

@@ -83,6 +83,14 @@ func (h *Handler) GetAuthConfig(c *fiber.Ctx) error {
 
 	githubEnabled := h.githubService != nil && h.githubService.IsEnabled()
 
+	// The sign-up page names the lowest price. It can do without it.
+	var lowestPrice int
+	if h.config.BillingEnabled() {
+		if err := h.db.Model(&models.Plan{}).Select("COALESCE(MIN(monthly_price), 0)").Scan(&lowestPrice).Error; err != nil {
+			log.Error("Failed to load the lowest plan price", "error", err)
+		}
+	}
+
 	return c.JSON(fiber.Map{
 		"is_first_signup":     userCount == 0 && !h.config.Hosted,
 		"github_auth_enabled": githubEnabled,
@@ -91,6 +99,7 @@ func (h *Handler) GetAuthConfig(c *fiber.Ctx) error {
 		"hosted":              h.config.Hosted,
 		"billing_enabled":     h.config.BillingEnabled(),
 		"support_email":       support.Email(),
+		"lowest_price":        lowestPrice,
 	})
 }
 

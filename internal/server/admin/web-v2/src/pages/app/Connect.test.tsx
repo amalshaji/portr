@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { cleanup, render, screen } from "@testing-library/react"
+import { cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import Connect from "./Connect"
 
@@ -28,6 +28,11 @@ describe("Connect", () => {
       </MemoryRouter>,
     )
 
+    expect(
+      screen.getByText(`portr auth login --remote ${window.location.host}`),
+    ).toBeInTheDocument()
+    expect(screen.queryByText("portr auth set test-token")).toBeNull()
+    fireEvent.click(screen.getByRole("radio", { name: "Secret key" }))
     expect(
       await screen.findByText("portr auth set test-token"),
     ).toBeInTheDocument()
