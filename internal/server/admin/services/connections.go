@@ -109,7 +109,7 @@ func (s *ConnectionService) createHTTP(ctx context.Context, teamUser *models.Tea
 
 	connection := models.NewConnection(models.ConnectionTypeHTTP, &subdomain, teamUser)
 	connection.Region = s.region
-	err := withSubdomainRetry(ctx, s.db, func(tx *gorm.DB) error {
+	err := claimSubdomain(ctx, s.db, subdomain, func(tx *gorm.DB) error {
 		var reservation models.SubdomainReservation
 		err := tx.WithContext(ctx).Where("LOWER(subdomain) = ?", subdomain).First(&reservation).Error
 		switch {
