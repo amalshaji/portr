@@ -17,10 +17,10 @@ const BlockedSubdomainMessage = "This subdomain can't be used, because it could 
 var blockedNames = []string{
 	"administrator", "autoconfig", "autodiscover", "broadcasthost", "cdn",
 	"checkout", "console", "dns", "email", "ftp", "gateway", "hostmaster",
-	"imap", "internal", "isatap", "localdomain", "localhost", "log-in", "logon",
+	"imap", "internal", "isatap", "localdomain", "localhost", "log-in", "log-out", "logoff", "logon",
 	"mail", "mx", "ns", "ns1", "ns2", "oauth", "password", "pay", "payment",
 	"payments", "pop", "pop3", "postmaster", "proxy", "register", "root",
-	"secure", "sign-in", "sign-up", "signin", "smtp", "ssh", "sso", "system",
+	"secure", "sign-in", "sign-out", "sign-up", "signin", "signout", "smtp", "ssh", "sso", "system",
 	"tunnel", "tunnels", "uptime", "verify", "vpn", "webmail", "webmaster", "wpad", "ws",
 }
 
@@ -57,8 +57,19 @@ func IsBlockedSubdomain(name string) bool {
 	return slices.Contains(blockedNames, name) ||
 		slices.Contains(reservedTeamSlugs, name) ||
 		strings.HasPrefix(name, "xn--") || // shows as other letters in a browser
-		imitatesBrand(name) ||
-		imitatesBrand(lookalikeDigits.Replace(name))
+		imitatesPortr(name) || imitatesPortr(lookalikeDigits.Replace(name)) ||
+		imitatesBrand(name) || imitatesBrand(lookalikeDigits.Replace(name))
+}
+
+// portWords leaves out ordinary words, because names such as supportrequests
+// and portrait have the letters of Portr in them.
+var portWords = strings.NewReplacer(
+	"airport", "-", "export", "-", "import", "-", "passport", "-", "portrait", "-",
+	"portray", "-", "report", "-", "support", "-", "transport", "-", "viewport", "-",
+)
+
+func imitatesPortr(name string) bool {
+	return strings.Contains(portWords.Replace(name), "portr") || strings.ReplaceAll(name, "-", "") == "portr"
 }
 
 // mayNotUse reports whether the member is refused a blocked name. Staff may use
