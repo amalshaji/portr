@@ -207,9 +207,11 @@ export default function Billing() {
 
   return (
     <>
-      <p className="text-muted-foreground">
-        Payments are in test mode, so no money moves.
-      </p>
+      {data?.test_mode && (
+        <p className="text-muted-foreground">
+          Payments are in test mode, so no money moves.
+        </p>
+      )}
       {error && (
         <p
           role="alert"

@@ -77,6 +77,11 @@ type RazorpayConfig struct {
 	APIURL        string
 }
 
+// TestMode reports whether payments are only pretended.
+func (c RazorpayConfig) TestMode() bool {
+	return strings.HasPrefix(c.KeyID, "rzp_test_")
+}
+
 type AdminConfig struct {
 	Port           int
 	Domain         string
@@ -229,9 +234,8 @@ func (c *Config) validateHosted() error {
 	if c.Admin.BillingEnabled() && c.Admin.Razorpay.WebhookSecret == "" {
 		return errors.New("payments need PORTR_RAZORPAY_WEBHOOK_SECRET, or the server never hears that someone paid")
 	}
-	// A payment does not turn a plan on yet, so real money must not be taken.
-	if c.Admin.BillingEnabled() && !strings.HasPrefix(c.Admin.Razorpay.KeyID, "rzp_test_") {
-		return errors.New("PORTR_RAZORPAY_KEY_ID must be a test key (rzp_test_...) until paying turns a plan on")
+	if id := c.Admin.Razorpay.KeyID; id != "" && !c.Admin.Razorpay.TestMode() && !strings.HasPrefix(id, "rzp_live_") {
+		return errors.New("PORTR_RAZORPAY_KEY_ID must start with rzp_test_ or rzp_live_")
 	}
 	return nil
 }

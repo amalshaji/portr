@@ -331,7 +331,7 @@ func TestBilling_OnlyForOwnersOnHostedServers(t *testing.T) {
 		t.Errorf("expected an admin to be refused, got %d", status)
 	}
 	session := CreateSessionForUser(t, db, owner)
-	if _, body, _ := callJSON(t, hosted, "GET", "/api/v1/billing/plans", "", session, team.Slug); body["plans"] == nil {
+	if _, body, _ := callJSON(t, hosted, "GET", "/api/v1/billing/plans", "", session, team.Slug); body["plans"] == nil || body["test_mode"] != true {
 		t.Errorf("expected plans on a hosted server, got %v", body)
 	}
 

@@ -112,6 +112,9 @@ In Razorpay's dashboard, add a webhook for
 choose a long random secret for it. Test mode and live mode each have their own
 keys, webhook and webhook secret, so change all three settings together.
 
+Test payments turn on real plans. Before you use live keys, make sure that no team
+still has a plan from a test payment.
+
 ## 6. Start
 
 ```bash

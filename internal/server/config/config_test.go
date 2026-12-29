@@ -32,6 +32,9 @@ func TestValidateHosted(t *testing.T) {
 		{"payments without messages", TransportWebSocket, without(func(c *AdminConfig) { c.Razorpay = RazorpayConfig{KeyID: "rzp_test_x", KeySecret: "s"} }), false},
 		{"live payments", TransportWebSocket, without(func(c *AdminConfig) {
 			c.Razorpay = RazorpayConfig{KeyID: "rzp_live_x", KeySecret: "s", WebhookSecret: "w"}
+		}), true},
+		{"payments with something else as the key", TransportWebSocket, without(func(c *AdminConfig) {
+			c.Razorpay = RazorpayConfig{KeyID: "x", KeySecret: "s", WebhookSecret: "w"}
 		}), false},
 		{"payments without a secret", TransportWebSocket, without(func(c *AdminConfig) { c.Razorpay = RazorpayConfig{KeyID: "rzp_test_x"} }), false},
 	}
