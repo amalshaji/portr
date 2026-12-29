@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/amalshaji/portr/internal/client/localguard"
 	"github.com/gofiber/fiber/v2"
 	"github.com/gofiber/fiber/v2/middleware/recover"
 )
@@ -44,6 +45,9 @@ func (s *Server) buildApp() *fiber.App {
 	})
 
 	app.Use(recover.New())
+	if s.token == "" {
+		app.Use(localguard.New(""))
+	}
 	app.Use(s.authMiddleware)
 
 	app.Get("/api/v1/health", s.handleHealth)

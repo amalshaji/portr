@@ -4,7 +4,6 @@ import (
 	"context"
 	"embed"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"time"
@@ -13,6 +12,7 @@ import (
 	"github.com/amalshaji/portr/internal/client/dashboard/service"
 	"github.com/amalshaji/portr/internal/client/dashboard/ui-v2/dist"
 	"github.com/amalshaji/portr/internal/client/db"
+	"github.com/amalshaji/portr/internal/client/localguard"
 	"github.com/amalshaji/portr/internal/client/vite"
 	config "github.com/amalshaji/portr/internal/clientconfig"
 	"github.com/charmbracelet/log"
@@ -26,7 +26,6 @@ type Dashboard struct {
 	app    *fiber.App
 	config *config.Config
 	db     *db.Db
-	port   int
 }
 
 //go:embed templates
@@ -45,10 +44,12 @@ func New(db *db.Db, config *config.Config) *Dashboard {
 
 	app := fiber.New(fiber.Config{
 		DisableStartupMessage: true,
+		Network:               fiber.NetworkTCP,
 		Views:                 engine,
 	})
 
 	app.Use(recover.New())
+	app.Use(localguard.New(config.DashboardHost))
 
 	if config.UseVite {
 		app.Static("/static", "./internal/client/dashboard/ui-v2/public")
@@ -85,12 +86,11 @@ func New(db *db.Db, config *config.Config) *Dashboard {
 		app:    app,
 		config: config,
 		db:     db,
-		port:   config.DashboardPort,
 	}
 }
 
 func (d *Dashboard) Start() error {
-	resp, err := http.Get(fmt.Sprintf("http://localhost:%d/is-this-portr-server", d.port))
+	resp, err := http.Get(d.config.GetDashboardAddress() + "/is-this-portr-server")
 	if err == nil {
 		defer resp.Body.Close()
 
@@ -102,7 +102,7 @@ func (d *Dashboard) Start() error {
 		}
 	}
 
-	if err := d.app.Listen(":" + fmt.Sprint(d.port)); err != nil && !errors.Is(err, http.ErrServerClosed) {
+	if err := d.app.Listen(d.config.DashboardListenAddress()); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		if d.config.Debug {
 			log.Error("Failed to start dashboard server", "error", err)
 		}

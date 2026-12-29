@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -66,7 +67,7 @@ func startAppServer(c *cli.Context) error {
 		return err
 	}
 
-	host := c.String("host")
+	host := cmp.Or(strings.TrimSpace(c.String("host")), appserver.DefaultHost)
 	token := strings.TrimSpace(c.String("token"))
 	if requiresAppServerToken(host) && token == "" {
 		return fmt.Errorf("--token or PORTR_APP_SERVER_TOKEN is required when binding app-server to %s", host)
