@@ -41,15 +41,21 @@ func TestCustomDomainRoutes(t *testing.T) {
 			call(adminSession, "POST", "/api/v1/reserved-subdomains", fmt.Sprintf(`{"subdomain":%q}`, name), http.StatusCreated)
 		}
 		call(memberSession, "POST", path, input, http.StatusForbidden)
-		call(memberSession, "GET", path, "", http.StatusForbidden)
 		added := call(adminSession, "POST", path, input, http.StatusCreated)
 		if added["status"] != "waiting" || added["subdomain"] != "acme" || !strings.Contains(added["cname_target"].(string), ".domains.") {
 			t.Fatalf("added: %v", added)
 		}
 
+		if listed := call(memberSession, "GET", path, "", http.StatusOK); listed["count"] != 1.0 {
+			t.Fatalf("a member sees %v", listed)
+		}
+
 		domainPath := fmt.Sprintf("%s/%v", path, added["id"])
 		if body := call(adminSession, "PATCH", domainPath, `{"subdomain":"acme-2"}`, http.StatusOK); body["subdomain"] != "acme-2" {
 			t.Fatalf("changed: %v", body)
+		}
+		for method, target := range map[string]string{"PATCH": domainPath, "POST": domainPath + "/verify", "DELETE": domainPath} {
+			call(memberSession, method, target, "{}", http.StatusForbidden)
 		}
 		call(adminSession, "PATCH", domainPath, `{"subdomain":"other"}`, http.StatusBadRequest)
 		subdomain := func() any {

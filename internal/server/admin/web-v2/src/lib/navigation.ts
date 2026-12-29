@@ -1,6 +1,7 @@
 import {
   Activity,
   ArrowUpDown,
+  AtSign,
   Globe,
   Home,
   Plug,
@@ -19,6 +20,7 @@ export const mainNav: (NavItem & { icon: LucideIcon })[] = [
   { label: "Metrics", path: "metrics", icon: Activity },
   { label: "Connections", path: "connections", icon: ArrowUpDown },
   { label: "Reserved domains", path: "reserved-domains", icon: Globe },
+  { label: "Custom domains", path: "custom-domains", icon: AtSign },
 ]
 
 /** What decides which settings pages someone sees. */
