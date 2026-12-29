@@ -395,18 +395,22 @@ func (m *Manager) registerSession(ctx context.Context, sess *session) error {
 // closeLostSessions ends what is left of a tunnel whose client came back. The
 // server can take a while to notice that a client is gone.
 func (m *Manager) closeLostSessions(connectionID string) {
-	m.mu.RLock()
-	var lost []*session
-	for _, sess := range m.sessions {
-		if sess.connection.ID == connectionID {
-			lost = append(lost, sess)
-		}
-	}
-	m.mu.RUnlock()
-	for _, sess := range lost {
+	for _, sess := range m.sessionsOf(connectionID) {
 		sess.setEndReason("client reconnected")
 		m.unregisterSession(sess)
 	}
+}
+
+func (m *Manager) sessionsOf(connectionID string) []*session {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	var sessions []*session
+	for _, sess := range m.sessions {
+		if sess.connection.ID == connectionID {
+			sessions = append(sessions, sess)
+		}
+	}
+	return sessions
 }
 
 func (m *Manager) activateSession(ctx context.Context, sess *session) error {
@@ -458,6 +462,10 @@ func (m *Manager) checkRoutableLocked(sess *session) error {
 		return err
 	}
 	if sess.connection.Type != string(constants.Http) {
+		// Two clients may both come back to the same tunnel. It has one port.
+		if m.liveByID[sess.connection.ID] > 0 {
+			return fmt.Errorf("tcp tunnel is already open")
+		}
 		return nil
 	}
 	// Pooled sessions share one connection. A different connection on the same

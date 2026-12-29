@@ -86,7 +86,6 @@ func (s *Service) checkUsable(ctx context.Context, connection *db.Connection) er
 		if connection.Status != "reserved" && !connection.Reconnecting {
 			return errConnectionFinished
 		}
-		return nil
 	}
 	if connection.Status != "closed" {
 		return nil
