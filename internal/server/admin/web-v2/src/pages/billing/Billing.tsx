@@ -4,7 +4,7 @@ import { Check, LoaderCircle } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
-import { openCheckout, type CheckoutOrder } from "@/lib/razorpay"
+import { openCheckout, type CheckoutSubscription } from "@/lib/razorpay"
 import { useUserStore } from "@/lib/store"
 
 interface Plan {
@@ -13,6 +13,18 @@ interface Plan {
   features: string[]
   amount: number
 }
+
+interface Plans {
+  plans: Plan[]
+  /** The plan the team pays for, or empty. */
+  current_plan: string
+  /** The plan the team has without paying, or empty. */
+  given_plan: string
+}
+
+// Razorpay tells the server about a payment by itself, usually in seconds.
+const CONFIRM_TRIES = 15
+const CONFIRM_EVERY_MS = 2000
 
 const rupees = (paise: number) =>
   new Intl.NumberFormat("en-IN", {
@@ -25,30 +37,58 @@ export default function Billing() {
   const { team = "" } = useParams<{ team: string }>()
   const currentUser = useUserStore((state) => state.currentUser)
   const isOwner = currentUser?.role === "owner"
-  const [plans, setPlans] = useState<Plan[] | null>(null)
+  const [data, setData] = useState<Plans | null>(null)
+  // A payment that Razorpay has not told the server about yet.
+  const [confirming, setConfirming] = useState<"" | "waiting" | "late">("")
   const [error, setError] = useState("")
   const [paying, setPaying] = useState<string | null>(null)
 
   useEffect(() => {
     if (!isOwner) return
     let current = true
-    request<{ plans: Plan[] }>(team, "plans")
-      .then((data) => current && setPlans(data.plans))
+    request<Plans>(team, "plans")
+      .then((loaded) => current && setData(loaded))
       .catch((err: Error) => current && setError(err.message))
     return () => {
       current = false
     }
   }, [team, isOwner])
 
+  useEffect(() => {
+    if (confirming !== "waiting") return
+    let tries = 0
+    let current = true
+    const timer = setInterval(() => {
+      tries += 1
+      if (tries > CONFIRM_TRIES) {
+        setConfirming("late")
+        return
+      }
+      request<Plans>(team, "plans")
+        .then((loaded) => {
+          if (!current || !loaded.current_plan) return
+          setData(loaded)
+          setConfirming("")
+          toast.success("Your plan is on")
+        })
+        // The next try asks again.
+        .catch(() => {})
+    }, CONFIRM_EVERY_MS)
+    return () => {
+      current = false
+      clearInterval(timer)
+    }
+  }, [confirming, team])
+
   const pay = async (plan: Plan) => {
     setPaying(plan.id)
     setError("")
     try {
-      const order = await request<CheckoutOrder>(team, "create-order", {
+      const subscription = await request<CheckoutSubscription>(team, "subscribe", {
         plan: plan.id,
       })
       const payment = await openCheckout(
-        order,
+        subscription,
         { description: `${plan.name} plan`, email: currentUser?.user.email },
         (message) => toast.error(message),
       )
@@ -57,17 +97,19 @@ export default function Billing() {
         return
       }
       await request(team, "verify-payment", {
-        razorpay_order_id: payment.razorpay_order_id,
+        razorpay_subscription_id: payment.razorpay_subscription_id,
         razorpay_payment_id: payment.razorpay_payment_id,
         razorpay_signature: payment.razorpay_signature,
       })
-      toast.success("Test payment verified")
+      setConfirming("waiting")
     } catch (err) {
       setError(err instanceof Error ? err.message : "The payment failed")
     } finally {
       setPaying(null)
     }
   }
+
+  const given = data?.plans.find((plan) => plan.id === data.given_plan)
 
   if (currentUser && !isOwner) {
     return (
@@ -80,9 +122,20 @@ export default function Billing() {
   return (
     <>
       <p className="text-muted-foreground">
-        Payments are in test mode. No money moves, and paying does not turn a
-        plan on yet.
+        Payments are in test mode, so no money moves.
       </p>
+      {given && (
+        <p className="rounded-xl border p-5 font-medium">
+          Your team has the {given.name} plan for free.
+        </p>
+      )}
+      {confirming && (
+        <p role="status" className="rounded-xl border p-5 font-medium">
+          {confirming === "waiting"
+            ? "Payment received. Waiting for Razorpay to confirm it."
+            : "Payment received, but Razorpay has not confirmed it yet. Refresh this page in a few minutes. You don’t need to pay again."}
+        </p>
+      )}
       {error && (
         <p
           role="alert"
@@ -91,10 +144,10 @@ export default function Billing() {
           {error}
         </p>
       )}
-      {!plans && !error && <Skeleton className="h-96 w-full rounded-xl" />}
-      {plans && (
+      {!data && !error && <Skeleton className="h-96 w-full rounded-xl" />}
+      {data && (
         <div className="grid rounded-xl border max-md:divide-y md:grid-cols-2 md:divide-x">
-          {plans.map((plan) => (
+          {data.plans.map((plan) => (
             <section
               key={plan.id}
               aria-label={plan.name}
@@ -120,19 +173,40 @@ export default function Billing() {
                   </li>
                 ))}
               </ul>
-              <Button
-                size="lg"
-                variant={plan.id === "team" ? "default" : "outline"}
-                className="mt-auto w-full"
-                disabled={paying !== null}
-                onClick={() => void pay(plan)}
-              >
-                {paying === plan.id && <LoaderCircle className="animate-spin" />}
-                Choose {plan.name}
-              </Button>
+              <div className="mt-auto">
+                {data.current_plan && data.current_plan !== plan.id ? (
+                  <p className="text-sm text-muted-foreground">
+                    You can’t change plans here yet.
+                  </p>
+                ) : (
+                  <Button
+                    size="lg"
+                    variant={
+                      plan.id === "team" && !data.current_plan
+                        ? "default"
+                        : "outline"
+                    }
+                    className="w-full"
+                    disabled={
+                      paying !== null || !!confirming || !!data.current_plan
+                    }
+                    onClick={() => void pay(plan)}
+                  >
+                    {paying === plan.id && (
+                      <LoaderCircle className="animate-spin" />
+                    )}
+                    {data.current_plan ? "Your plan" : `Choose ${plan.name}`}
+                  </Button>
+                )}
+              </div>
             </section>
           ))}
         </div>
+      )}
+      {data && !data.current_plan && (
+        <p className="text-sm text-muted-foreground">
+          Plans renew every month.
+        </p>
       )}
     </>
   )

@@ -5,11 +5,14 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	serverAdmin "github.com/amalshaji/portr/internal/server/admin"
 	"github.com/amalshaji/portr/internal/server/admin/models"
@@ -30,33 +33,90 @@ func newBillingServer(t *testing.T, db *gorm.DB, hosted bool, razorpay http.Hand
 	})
 }
 
-func signPayment(orderID, paymentID string) string {
+func signPayment(subscriptionID, paymentID string) string {
 	mac := hmac.New(sha256.New, []byte(billingSecret))
-	mac.Write([]byte(orderID + "|" + paymentID))
+	mac.Write([]byte(paymentID + "|" + subscriptionID))
 	return hex.EncodeToString(mac.Sum(nil))
 }
 
-func TestBilling_CreateOrderUsesTheServersPrice(t *testing.T) {
+// fakeRazorpay keeps plans and subscriptions like Razorpay's API does.
+type fakeRazorpay struct {
+	mu            sync.Mutex
+	plans         []map[string]any
+	subscriptions map[string]map[string]any
+	created       int
+}
+
+func (f *fakeRazorpay) setStatus(id, status string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.subscriptions[id]["status"] = status
+}
+
+func (f *fakeRazorpay) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if id, secret, _ := r.BasicAuth(); id != "rzp_test_x" || secret != billingSecret {
+		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
+	var input map[string]any
+	_ = json.NewDecoder(r.Body).Decode(&input)
+	id, action, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/v1/subscriptions/"), "/")
+	var answer any
+	switch {
+	case r.URL.Path == "/v1/plans" && r.Method == "GET":
+		answer = map[string]any{"items": f.plans}
+	case r.URL.Path == "/v1/plans":
+		input["id"] = fmt.Sprintf("plan_%d", len(f.plans)+1)
+		f.plans = append(f.plans, input)
+		answer = input
+	case r.URL.Path == "/v1/subscriptions":
+		f.created++
+		input["id"], input["status"], input["created_at"] = fmt.Sprintf("sub_%d", f.created), "created", 100
+		f.subscriptions[input["id"].(string)] = input
+		answer = input
+	case f.subscriptions[id] == nil:
+		w.WriteHeader(http.StatusBadRequest)
+		answer = map[string]any{"error": map[string]any{"description": "The ID provided is invalid or could not be found."}}
+	default:
+		if action == "cancel" {
+			f.subscriptions[id]["status"] = "cancelled"
+		}
+		answer = f.subscriptions[id]
+	}
+	_ = json.NewEncoder(w).Encode(answer)
+}
+
+func newFakeRazorpay() *fakeRazorpay {
+	return &fakeRazorpay{subscriptions: map[string]map[string]any{}}
+}
+
+func TestBilling_SubscribeUsesTheServersPrice(t *testing.T) {
 	db, cleanup := NewTestDB(t)
 	defer cleanup()
-	var sent map[string]any
-	srv := newBillingServer(t, db, true, func(w http.ResponseWriter, r *http.Request) {
-		if id, secret, _ := r.BasicAuth(); r.URL.Path != "/v1/orders" || id != "rzp_test_x" || secret != billingSecret {
-			t.Errorf("unexpected request to %s", r.URL.Path)
-		}
-		_ = json.NewDecoder(r.Body).Decode(&sent)
-		fmt.Fprint(w, `{"id":"order_1","amount":49900,"currency":"INR"}`)
-	})
+	razorpay := newFakeRazorpay()
+	// Same plan at an old price, which must not be used.
+	razorpay.plans = []map[string]any{{
+		"id": "plan_1", "period": "monthly", "interval": 1,
+		"item":  map[string]any{"name": "Portr Team", "amount": 100, "currency": "INR"},
+		"notes": map[string]any{"portr_plan": "team"},
+	}, {"id": "plan_2", "period": "monthly", "interval": 1, "item": map[string]any{}, "notes": []any{}}}
+	srv := newBillingServer(t, db, true, razorpay.ServeHTTP)
 	owner := CreateTestUser(t, db, "owner@example.com", false)
 	team, _ := CreateTeamAndTeamUser(t, db, "Acme", owner, models.RoleOwner)
 	session := CreateSessionForUser(t, db, owner)
 
-	status, body, resp := callJSON(t, srv, "POST", "/api/v1/billing/create-order", `{"plan":"team","amount":100}`, session, team.Slug)
-	if status != http.StatusOK || body["order_id"] != "order_1" || body["key_id"] != "rzp_test_x" {
+	status, body, resp := callJSON(t, srv, "POST", "/api/v1/billing/subscribe", `{"plan":"team","amount":100}`, session, team.Slug)
+	if status != http.StatusOK || body["subscription_id"] != "sub_1" || body["key_id"] != "rzp_test_x" {
 		t.Fatalf("status %d, body %v", status, body)
 	}
-	if sent["amount"] != float64(49900) || sent["currency"] != "INR" {
-		t.Errorf("expected the server's price, sent %v", sent)
+	sent := razorpay.subscriptions["sub_1"]
+	if sent["plan_id"] != "plan_3" || fmt.Sprint(sent["notes"]) != fmt.Sprintf("map[plan:team team_id:%d]", team.ID) {
+		t.Errorf("unexpected subscription %v", sent)
+	}
+	if item := razorpay.plans[2]["item"].(map[string]any); item["amount"] != float64(49900) || item["currency"] != "INR" {
+		t.Errorf("expected the server's price, sent %v", item)
 	}
 	if strings.Contains(fmt.Sprint(body), billingSecret) {
 		t.Error("the secret reached the browser")
@@ -64,30 +124,146 @@ func TestBilling_CreateOrderUsesTheServersPrice(t *testing.T) {
 	if policy := resp.Header.Get("Content-Security-Policy"); !strings.Contains(policy, "https://checkout.razorpay.com") {
 		t.Errorf("the page cannot open the payment window: %s", policy)
 	}
-	if status, _, _ := callJSON(t, srv, "POST", "/api/v1/billing/create-order", `{"plan":"free"}`, session, team.Slug); status != http.StatusBadRequest {
+
+	// A new price counts at once, also for a window that was already opened.
+	db.Model(&models.Plan{}).Where("id = ?", "team").Update("monthly_price", 59900)
+	if _, body, _ := callJSON(t, srv, "POST", "/api/v1/billing/subscribe", `{"plan":"team"}`, session, team.Slug); body["subscription_id"] != "sub_2" {
+		t.Errorf("after a price change got %v", body)
+	}
+	if item := razorpay.plans[3]["item"].(map[string]any); item["amount"] != float64(59900) || razorpay.subscriptions["sub_2"]["plan_id"] != "plan_4" || razorpay.subscriptions["sub_1"]["status"] != "cancelled" {
+		t.Errorf("the old price is still in use: %v", razorpay.subscriptions)
+	}
+	if status, _, _ := callJSON(t, srv, "POST", "/api/v1/billing/subscribe", `{"plan":"free"}`, session, team.Slug); status != http.StatusBadRequest {
 		t.Errorf("expected an unknown plan to be refused, got %d", status)
 	}
 }
 
-func TestBilling_CreateOrderReportsRazorpayFailures(t *testing.T) {
-	for answer, want := range map[int]int{
-		http.StatusUnauthorized: http.StatusUnauthorized,
-		http.StatusBadRequest:   http.StatusInternalServerError,
-		http.StatusBadGateway:   http.StatusInternalServerError,
-	} {
-		t.Run(http.StatusText(answer), func(t *testing.T) {
-			db, cleanup := NewTestDB(t)
-			defer cleanup()
-			srv := newBillingServer(t, db, true, func(w http.ResponseWriter, _ *http.Request) {
-				w.WriteHeader(answer)
-			})
-			owner := CreateTestUser(t, db, "owner@example.com", false)
-			team, _ := CreateTeamAndTeamUser(t, db, "Acme", owner, models.RoleOwner)
+func TestBilling_NobodyCanPayTwice(t *testing.T) {
+	db, cleanup := NewTestDB(t)
+	defer cleanup()
+	razorpay := newFakeRazorpay()
+	srv := newBillingServer(t, db, true, razorpay.ServeHTTP)
+	owner := CreateTestUser(t, db, "owner@example.com", false)
+	team, _ := CreateTeamAndTeamUser(t, db, "Acme", owner, models.RoleOwner)
+	session := CreateSessionForUser(t, db, owner)
+	subscribe := func(plan string) (int, any) {
+		t.Helper()
+		status, body, _ := callJSON(t, srv, "POST", "/api/v1/billing/subscribe", fmt.Sprintf(`{"plan":%q}`, plan), session, team.Slug)
+		return status, body["subscription_id"]
+	}
 
-			if status, _, _ := callJSON(t, srv, "POST", "/api/v1/billing/create-order", `{"plan":"solo"}`, CreateSessionForUser(t, db, owner), team.Slug); status != want {
-				t.Errorf("expected %d, got %d", want, status)
+	// Several tabs share one subscription.
+	var tabs sync.WaitGroup
+	for range 3 {
+		tabs.Go(func() {
+			if status, id := subscribe("team"); status != http.StatusOK || id != "sub_1" {
+				t.Errorf("another tab got %d, %v", status, id)
 			}
 		})
+	}
+	tabs.Wait()
+
+	// Choosing the other plan makes the first window unusable.
+	if status, id := subscribe("solo"); status != http.StatusOK || id != "sub_2" {
+		t.Errorf("the other plan got %d, %v", status, id)
+	}
+	if got := razorpay.subscriptions["sub_1"]["status"]; got != "cancelled" {
+		t.Errorf("the unpaid subscription is %v", got)
+	}
+
+	// Paid at Razorpay, but its message has not arrived.
+	razorpay.setStatus("sub_2", "active")
+	for _, plan := range []string{"solo", "team"} {
+		if status, _ := subscribe(plan); status != http.StatusConflict {
+			t.Errorf("paying again for %s got %d", plan, status)
+		}
+	}
+
+	// It ended, so the team can start over, unless the period is still paid.
+	razorpay.setStatus("sub_2", "expired")
+	if status, id := subscribe("team"); status != http.StatusOK || id != "sub_3" {
+		t.Errorf("after it ended got %d, %v", status, id)
+	}
+
+	// Razorpay gave up on the renewal, so the team can pay again.
+	razorpay.setStatus("sub_3", "pending")
+	if status, _ := subscribe("team"); status != http.StatusConflict {
+		t.Errorf("while Razorpay still retries got %d", status)
+	}
+	razorpay.setStatus("sub_3", "halted")
+	if status, id := subscribe("team"); status != http.StatusOK || id != "sub_4" || razorpay.subscriptions["sub_3"]["status"] != "cancelled" {
+		t.Errorf("after the renewal failed for good got %d, %v", status, id)
+	}
+
+	db.Model(&models.Subscription{}).Where("razorpay_id = ?", "sub_2").Update("paid_until", time.Now().Add(time.Hour).UTC())
+	if status, _ := subscribe("team"); status != http.StatusConflict {
+		t.Errorf("paying again in a paid period got %d", status)
+	}
+	if _, body, _ := callJSON(t, srv, "GET", "/api/v1/billing/plans", "", session, team.Slug); body["current_plan"] != "solo" {
+		t.Errorf("expected Solo as the current plan, got %v", body["current_plan"])
+	}
+}
+
+func TestBilling_CurrentPlan(t *testing.T) {
+	db, cleanup := NewTestDB(t)
+	defer cleanup()
+	srv := newBillingServer(t, db, true, http.NotFound)
+	owner := CreateTestUser(t, db, "owner@example.com", false)
+	team, _ := CreateTeamAndTeamUser(t, db, "Acme", owner, models.RoleOwner)
+	session := CreateSessionForUser(t, db, owner)
+	expect := func(when, current, given string) {
+		t.Helper()
+		if _, body, _ := callJSON(t, srv, "GET", "/api/v1/billing/plans", "", session, team.Slug); body["current_plan"] != current || body["given_plan"] != given {
+			t.Errorf("%s: got current %v and given %v", when, body["current_plan"], body["given_plan"])
+		}
+	}
+
+	expect("a new team", "", "")
+	db.Model(&models.Team{}).Where("id = ?", team.ID).Update("given_plan", "team")
+	expect("with a plan from staff", "", "team")
+	yesterday := time.Now().Add(-24 * time.Hour).UTC()
+	subscription := models.Subscription{TeamID: team.ID, RazorpayID: "sub_1", Plan: "solo", Status: "pending", StatusAt: yesterday, PaidUntil: &yesterday}
+	if err := db.Create(&subscription).Error; err != nil {
+		t.Fatal(err)
+	}
+	db.Model(&models.Team{}).Where("id = ?", team.ID).Update("given_plan", "")
+	expect("while a renewal is late", "solo", "")
+	db.Model(&subscription).Update("status", "cancelled")
+	expect("after it ended", "", "")
+}
+
+func TestBilling_SoloIsForOnePerson(t *testing.T) {
+	db, cleanup := NewTestDB(t)
+	defer cleanup()
+	srv := newBillingServer(t, db, true, newFakeRazorpay().ServeHTTP)
+	owner := CreateTestUser(t, db, "owner@example.com", false)
+	team, _ := CreateTeamAndTeamUser(t, db, "Acme", owner, models.RoleOwner)
+	session := CreateSessionForUser(t, db, owner)
+	member := CreateTestUser(t, db, "member@example.com", false)
+	invite := models.TeamInvite{TeamID: team.ID, Email: "new@example.com", Role: models.RoleMember, TokenHash: "x", ExpiresAt: time.Now().Add(time.Hour).UTC()}
+	if err := errors.Join(db.Create(&models.TeamUser{TeamID: team.ID, UserID: member.ID, Role: models.RoleMember}).Error, db.Create(&invite).Error); err != nil {
+		t.Fatal(err)
+	}
+
+	status, body, _ := callJSON(t, srv, "POST", "/api/v1/billing/subscribe", `{"plan":"solo"}`, session, team.Slug)
+	if status != http.StatusConflict || body["error"] != "To choose Solo, first remove 2 people and invites." {
+		t.Errorf("got %d, %v", status, body)
+	}
+	if status, _, _ := callJSON(t, srv, "POST", "/api/v1/billing/subscribe", `{"plan":"team"}`, session, team.Slug); status != http.StatusOK {
+		t.Errorf("Team got %d", status)
+	}
+}
+
+func TestBilling_SubscribeReportsRazorpayFailures(t *testing.T) {
+	for _, answer := range []int{http.StatusUnauthorized, http.StatusBadRequest, http.StatusBadGateway} {
+		db, cleanup := NewTestDB(t)
+		srv := newBillingServer(t, db, true, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(answer) })
+		owner := CreateTestUser(t, db, "owner@example.com", false)
+		team, _ := CreateTeamAndTeamUser(t, db, "Acme", owner, models.RoleOwner)
+		if status, body, _ := callJSON(t, srv, "POST", "/api/v1/billing/subscribe", `{"plan":"solo"}`, CreateSessionForUser(t, db, owner), team.Slug); status != http.StatusInternalServerError || body["error"] == nil {
+			t.Errorf("after %d from Razorpay got %d, %v", answer, status, body)
+		}
+		cleanup()
 	}
 }
 
@@ -98,20 +274,30 @@ func TestBilling_VerifyPayment(t *testing.T) {
 	owner := CreateTestUser(t, db, "owner@example.com", false)
 	team, _ := CreateTeamAndTeamUser(t, db, "Acme", owner, models.RoleOwner)
 	session := CreateSessionForUser(t, db, owner)
+	for id, teamID := range map[string]uint{"sub_1": team.ID, "sub_2": team.ID, "sub_other": team.ID + 1} {
+		if err := db.Create(&models.Subscription{TeamID: teamID, RazorpayID: id, Plan: "solo", Status: "created", StatusAt: time.Now()}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
 
 	for name, tt := range map[string]struct {
-		order, payment, signature string
-		want                      int
+		subscription, signature string
+		want                    int
 	}{
-		"genuine":       {"order_1", "pay_1", signPayment("order_1", "pay_1"), http.StatusOK},
-		"other order":   {"order_2", "pay_1", signPayment("order_1", "pay_1"), http.StatusBadRequest},
-		"not hex":       {"order_1", "pay_1", "nonsense", http.StatusBadRequest},
-		"missing field": {"order_1", "pay_1", "", http.StatusBadRequest},
+		"genuine":            {"sub_1", signPayment("sub_1", "pay_1"), http.StatusOK},
+		"other subscription": {"sub_2", signPayment("sub_1", "pay_1"), http.StatusBadRequest},
+		"other team":         {"sub_other", signPayment("sub_other", "pay_1"), http.StatusBadRequest},
+		"not hex":            {"sub_1", "nonsense", http.StatusBadRequest},
+		"missing field":      {"sub_1", "", http.StatusBadRequest},
 	} {
-		body := fmt.Sprintf(`{"razorpay_order_id":%q,"razorpay_payment_id":%q,"razorpay_signature":%q}`, tt.order, tt.payment, tt.signature)
+		body := fmt.Sprintf(`{"razorpay_subscription_id":%q,"razorpay_payment_id":"pay_1","razorpay_signature":%q}`, tt.subscription, tt.signature)
 		if status, _, _ := callJSON(t, srv, "POST", "/api/v1/billing/verify-payment", body, session, team.Slug); status != tt.want {
 			t.Errorf("%s: expected %d, got %d", name, tt.want, status)
 		}
+	}
+	// The browser's word alone never turns a plan on.
+	if _, body, _ := callJSON(t, srv, "GET", "/api/v1/billing/plans", "", session, team.Slug); body["current_plan"] != "" {
+		t.Errorf("expected no plan, got %v", body["current_plan"])
 	}
 }
 
@@ -136,7 +322,7 @@ func TestBilling_OnlyForOwnersOnHostedServers(t *testing.T) {
 	}
 
 	// Keys alone must not turn payments on for people running their own server.
-	if status, _, _ := callJSON(t, selfHosted, "POST", "/api/v1/billing/create-order", `{"plan":"solo"}`, session, team.Slug); status != http.StatusNotFound && status != http.StatusMethodNotAllowed {
+	if status, _, _ := callJSON(t, selfHosted, "POST", "/api/v1/billing/subscribe", `{"plan":"solo"}`, session, team.Slug); status != http.StatusNotFound && status != http.StatusMethodNotAllowed {
 		t.Errorf("expected no billing on a self-hosted server, got %d", status)
 	}
 	_, config, resp := callJSON(t, selfHosted, "GET", "/api/v1/auth/auth-config", "", nil, "")

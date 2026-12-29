@@ -16,13 +16,13 @@ vi.mock("sonner", () => ({
 }))
 
 const payment = {
-  razorpay_order_id: "order_1",
+  razorpay_subscription_id: "sub_1",
   razorpay_payment_id: "pay_1",
   razorpay_signature: "signature",
 }
 
 type Options = {
-  order_id: string
+  subscription_id: string
   handler: (value: typeof payment) => void
   modal: { ondismiss: () => void }
 }
@@ -48,26 +48,27 @@ function fakeCheckout(
 }
 
 function stubServer(verify = new Response('{"verified":true}')) {
+  let verified = false
   const fetchMock = vi.fn((url: string) =>
     Promise.resolve(
       url.endsWith("/plans")
         ? new Response(
             JSON.stringify({
+              // Razorpay's message arrives once the payment was made.
+              current_plan: verified ? "team" : "",
               plans: [
                 { id: "team", name: "Team", features: ["Up to 10 people"], amount: 49900 },
               ],
             }),
           )
-        : url.endsWith("/create-order")
+        : url.endsWith("/subscribe")
           ? new Response(
               JSON.stringify({
                 key_id: "rzp_test_x",
-                order_id: "order_1",
-                amount: 49900,
-                currency: "INR",
+                subscription_id: "sub_1",
               }),
             )
-          : verify,
+          : ((verified = verify.ok), verify),
     ),
   )
   vi.stubGlobal("fetch", fetchMock)
@@ -99,6 +100,7 @@ beforeEach(() => setRole("owner"))
 
 afterEach(() => {
   cleanup()
+  vi.useRealTimers()
   delete window.Razorpay
   useUserStore.setState({ currentUser: null })
   vi.unstubAllGlobals()
@@ -106,16 +108,24 @@ afterEach(() => {
 })
 
 describe("Billing", () => {
-  it("sends the signed payment to the server before saying it worked", async () => {
+  it("shows the plan once the server has heard about the payment", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
     fakeCheckout((options) => options.handler(payment))
     const fetchMock = stubServer()
     await pay()
 
-    await waitFor(() => expect(toast.success).toHaveBeenCalled())
+    expect(await screen.findByRole("status")).toHaveTextContent("Waiting")
     expect(fetchMock).toHaveBeenLastCalledWith(
       "/api/v1/billing/verify-payment",
       expect.objectContaining({ body: JSON.stringify(payment) }),
     )
+    expect(screen.getByRole("button", { name: "Choose Team" })).toBeDisabled()
+
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(
+      await screen.findByRole("button", { name: "Your plan" }),
+    ).toBeDisabled()
+    expect(toast.success).toHaveBeenCalledTimes(1)
   })
 
   it("shows an error when the server refuses the payment", async () => {
