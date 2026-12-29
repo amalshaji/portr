@@ -6,6 +6,7 @@ import { openPage } from "@/lib/next"
 import { useUserStore } from "@/lib/store"
 import Billing from "../billing/Billing"
 import AutoSignupSettings from "../auto-signup/AutoSignupSettings"
+import TeamAutoSignup from "../auto-signup/TeamAutoSignup"
 import NotFound from "../NotFound"
 import ClientTemplate from "./ClientTemplate"
 import Connect from "./Connect"
@@ -20,7 +21,7 @@ import UsersPage from "./UsersPage"
 export default function AppPage() {
   const { team } = useParams<{ team: string }>()
   const setCurrentUser = useUserStore((state) => state.setCurrentUser)
-  const { config } = useAuthConfig()
+  const { config, failed } = useAuthConfig()
 
   useEffect(() => {
     if (!team) return
@@ -64,7 +65,16 @@ export default function AppPage() {
         <Route path="/client-template" element={<ClientTemplate />} />
         <Route path="/my-account" element={<MyAccount />} />
         <Route path="/users" element={<UsersPage />} />
-        <Route path="/auto-signup" element={<AutoSignupSettings />} />
+        <Route
+          path="/auto-signup"
+          element={
+            config?.hosted ? (
+              <TeamAutoSignup />
+            ) : (
+              (config || failed) && <AutoSignupSettings />
+            )
+          }
+        />
         {config?.hosted && <Route path="/teams" element={<TeamsPage />} />}
         {config?.billing_enabled && (
           <Route path="/billing" element={<Billing />} />

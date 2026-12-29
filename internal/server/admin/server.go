@@ -203,6 +203,13 @@ func (s *Server) setupRoutes() {
 
 	s.app.Get(tunnelaccess.LoginPath, s.auth.OptionalAuth, tunnelAccess.Login)
 
+	if s.config.Hosted {
+		// The website links here. The sign-in page itself is at "/".
+		s.app.Get("/login", func(c *fiber.Ctx) error {
+			return c.Redirect("/", fiber.StatusFound)
+		})
+	}
+
 	s.app.Get("/*", s.auth.RequireAuthRedirect, func(c *fiber.Ctx) error {
 		// Skip static paths
 		if strings.HasPrefix(c.Path(), "/static/") {

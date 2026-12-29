@@ -17,18 +17,19 @@ import {
   SidebarMenuItem,
 } from "@/components/ui/sidebar"
 import { findPage, visibleSettings } from "@/lib/navigation"
-import { useUserStore } from "@/lib/store"
+import { useCanManage, useUserStore } from "@/lib/store"
 
 function useSettings() {
   const isSuperuser = useUserStore(
     (state) => state.currentUser?.user.is_superuser ?? false,
   )
+  const canManage = useCanManage()
   const canPay = useUserStore(
     (state) => Boolean(state.authConfig?.billing_enabled) &&
       state.currentUser?.role === "owner",
   )
   const hosted = useUserStore((state) => state.authConfig?.hosted ?? false)
-  return visibleSettings({ isSuperuser, canPay, hosted })
+  return visibleSettings({ isSuperuser, canManage, canPay, hosted })
 }
 
 /** The second sidebar, beside the main one, which stays as the person left it. */

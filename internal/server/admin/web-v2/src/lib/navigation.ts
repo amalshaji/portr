@@ -21,14 +21,19 @@ export const mainNav: (NavItem & { icon: LucideIcon })[] = [
   { label: "Reserved domains", path: "reserved-domains", icon: Globe },
 ]
 
+/** What decides which settings pages someone sees. */
+export interface Viewer {
+  isSuperuser: boolean
+  /** Owners, admins and superusers. */
+  canManage: boolean
+  canPay: boolean
+  hosted: boolean
+}
+
 export interface NavGroup {
   label: string
-  items: (NavItem & {
-    superuserOnly?: boolean
-    billingOnly?: boolean
-    /** For the people who run a hosted server. */
-    hostedStaffOnly?: boolean
-  })[]
+  /** Without `visible`, everyone sees the page. */
+  items: (NavItem & { visible?: (viewer: Viewer) => boolean })[]
 }
 
 /** Everything else lives in Settings, grouped in its own sidebar. */
@@ -37,8 +42,14 @@ const settingsNav: NavGroup[] = [
     label: "Team",
     items: [
       { label: "Users", path: "users" },
-      { label: "Auto signup", path: "auto-signup", superuserOnly: true },
-      { label: "Billing", path: "billing", billingOnly: true },
+      {
+        label: "Auto signup",
+        path: "auto-signup",
+        // Self-hosted servers have one list of domains for all their teams.
+        visible: (viewer) =>
+          viewer.hosted ? viewer.canManage : viewer.isSuperuser,
+      },
+      { label: "Billing", path: "billing", visible: (viewer) => viewer.canPay },
     ],
   },
   {
@@ -51,31 +62,24 @@ const settingsNav: NavGroup[] = [
   },
   {
     label: "Server",
-    items: [{ label: "Teams", path: "teams", hostedStaffOnly: true }],
+    items: [
+      {
+        label: "Teams",
+        path: "teams",
+        visible: (viewer) => viewer.hosted && viewer.isSuperuser,
+      },
+    ],
   },
 ]
 
 export const settingsHome = settingsNav[0].items[0].path
 
 /** The settings groups this person can open. */
-export const visibleSettings = ({
-  isSuperuser,
-  canPay,
-  hosted,
-}: {
-  isSuperuser: boolean
-  canPay: boolean
-  hosted: boolean
-}): NavGroup[] =>
+export const visibleSettings = (viewer: Viewer): NavGroup[] =>
   settingsNav
     .map((group) => ({
       ...group,
-      items: group.items.filter(
-        (item) =>
-          (isSuperuser || !item.superuserOnly) &&
-          (canPay || !item.billingOnly) &&
-          ((hosted && isSuperuser) || !item.hostedStaffOnly),
-      ),
+      items: group.items.filter((item) => item.visible?.(viewer) ?? true),
     }))
     .filter((group) => group.items.length > 0)
 
