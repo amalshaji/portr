@@ -30,7 +30,7 @@ import { copyCodeToClipboard } from "@/lib/utils";
 
 export default function MyAccount() {
   const { team } = useParams<{ team: string }>();
-  const { currentUser, setCurrentUser } = useUserStore();
+  const { currentUser, setCurrentUser, authConfig } = useUserStore();
 
   const refetchCurrentUser = async () => {
     if (!team) return;
@@ -216,84 +216,86 @@ export default function MyAccount() {
         </Button>
       </Panel>
 
-      <Panel
-        icon={<KeySquare />}
-        title="Password"
-        description="Used to sign in to this console. Changing it signs out your other sessions."
-      >
-        {hasPassword && (
-          <div className="space-y-2">
-            <Label htmlFor="current_password">Current password</Label>
-            <Input
-              type="password"
-              id="current_password"
-              autoComplete="current-password"
-              className="sm:max-w-[calc(50%-0.5rem)]"
-              value={currentPassword}
-              onChange={(e) => setCurrentPassword(e.target.value)}
-              aria-invalid={currentPasswordError ? true : undefined}
-              aria-describedby={
-                currentPasswordError ? "current-password-error" : undefined
-              }
-            />
-            {currentPasswordError && (
-              <p
-                id="current-password-error"
-                role="alert"
-                className="text-xs text-destructive"
-              >
-                {currentPasswordError}
-              </p>
-            )}
-          </div>
-        )}
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <div className="space-y-2">
-            <Label htmlFor="password">New password</Label>
-            <Input
-              type="password"
-              id="password"
-              autoComplete="new-password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-            />
-          </div>
-
-          <div className="space-y-2">
-            <Label htmlFor="confirm_password">Confirm password</Label>
-            <Input
-              type="password"
-              id="confirm_password"
-              autoComplete="new-password"
-              value={confirmPassword}
-              onChange={(e) => setConfirmPassword(e.target.value)}
-              aria-invalid={passwordError ? true : undefined}
-              aria-describedby={passwordError ? "confirm-password-error" : undefined}
-            />
-            {passwordError && (
-              <p
-                id="confirm-password-error"
-                role="alert"
-                className="text-sm text-destructive"
-              >
-                {passwordError}
-              </p>
-            )}
-          </div>
-        </div>
-
-        <Button
-          onClick={changePassword}
-          disabled={
-            isChangingPassword || !password || (hasPassword && !currentPassword)
-          }
+      {authConfig?.password_enabled && (
+        <Panel
+          icon={<KeySquare />}
+          title="Password"
+          description="Used to sign in to this console. Changing it signs out your other sessions."
         >
-          {isChangingPassword && (
-            <LoaderCircle className="animate-spin" />
+          {hasPassword && (
+            <div className="space-y-2">
+              <Label htmlFor="current_password">Current password</Label>
+              <Input
+                type="password"
+                id="current_password"
+                autoComplete="current-password"
+                className="sm:max-w-[calc(50%-0.5rem)]"
+                value={currentPassword}
+                onChange={(e) => setCurrentPassword(e.target.value)}
+                aria-invalid={currentPasswordError ? true : undefined}
+                aria-describedby={
+                  currentPasswordError ? "current-password-error" : undefined
+                }
+              />
+              {currentPasswordError && (
+                <p
+                  id="current-password-error"
+                  role="alert"
+                  className="text-xs text-destructive"
+                >
+                  {currentPasswordError}
+                </p>
+              )}
+            </div>
           )}
-          {hasPassword ? "Update password" : "Add password"}
-        </Button>
-      </Panel>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div className="space-y-2">
+              <Label htmlFor="password">New password</Label>
+              <Input
+                type="password"
+                id="password"
+                autoComplete="new-password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+              />
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="confirm_password">Confirm password</Label>
+              <Input
+                type="password"
+                id="confirm_password"
+                autoComplete="new-password"
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                aria-invalid={passwordError ? true : undefined}
+                aria-describedby={passwordError ? "confirm-password-error" : undefined}
+              />
+              {passwordError && (
+                <p
+                  id="confirm-password-error"
+                  role="alert"
+                  className="text-sm text-destructive"
+                >
+                  {passwordError}
+                </p>
+              )}
+            </div>
+          </div>
+
+          <Button
+            onClick={changePassword}
+            disabled={
+              isChangingPassword || !password || (hasPassword && !currentPassword)
+            }
+          >
+            {isChangingPassword && (
+              <LoaderCircle className="animate-spin" />
+            )}
+            {hasPassword ? "Update password" : "Add password"}
+          </Button>
+        </Panel>
+      )}
 
       <Panel
         icon={<KeyRound />}

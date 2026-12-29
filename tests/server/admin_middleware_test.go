@@ -264,7 +264,7 @@ func TestRequireAuthRedirect_UnauthenticatedNonRootPath_RedirectsToRoot(t *testi
 
 	srv := NewTestServer(t, db)
 
-	req := httptest.NewRequest("GET", "/some/path", nil)
+	req := httptest.NewRequest("GET", "/some/path?a=1", nil)
 	// No session cookie
 	resp := DoRequest(t, srv, req)
 	defer resp.Body.Close()
@@ -274,8 +274,8 @@ func TestRequireAuthRedirect_UnauthenticatedNonRootPath_RedirectsToRoot(t *testi
 	}
 
 	location := resp.Header.Get("Location")
-	if location != "/" {
-		t.Fatalf("expected redirect to '/', got '%s'", location)
+	if location != "/?next=%2Fsome%2Fpath%3Fa%3D1" {
+		t.Fatalf("expected the sign-in page to lead back, got '%s'", location)
 	}
 }
 

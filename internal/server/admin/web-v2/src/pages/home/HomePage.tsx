@@ -1,21 +1,21 @@
-import { useState, useEffect } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import { Github, LoaderCircle, Eye, EyeOff, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import PortrMark from '@/components/PortrMark'
-import type { AuthConfig } from '@/types'
+import SignedOutPage from '@/components/SignedOutPage'
+import SignInButtons, { providerButton } from '@/components/SignInButtons'
+import { useAuthConfig } from '@/lib/auth-config'
+import { openPage, readNext } from '@/lib/next'
+import { rupees } from '@/pages/billing/api'
+import NotFound from '@/pages/NotFound'
 import { getResponseMessage } from './auth-errors'
 
-// White in either theme, with a stronger outline than other buttons.
-const providerButton =
-  'w-full border border-[#c9c9c9] bg-white text-black hover:bg-[#f2f2f2]'
-
-export default function HomePage() {
-  const [isSuperUserSignup, setIsSuperUserSignup] = useState(false)
-  const [githubAuthEnabled, setGithubAuthEnabled] = useState(false)
+/** The sign-in page. Hosted servers word it differently for new people. */
+export default function HomePage({ signUp = false }: { signUp?: boolean }) {
+  const { config, failed } = useAuthConfig()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [emailError, setEmailError] = useState('')
@@ -23,30 +23,13 @@ export default function HomePage() {
   const [loginLoading, setLoginLoading] = useState(false)
   const [showPassword, setShowPassword] = useState(false)
   const [rememberMe, setRememberMe] = useState(false)
-  const [message, setMessage] = useState('')
+  const [message, setMessage] = useState(() => {
+    const code = new URLSearchParams(window.location.search).get('code')
+    return code ? getResponseMessage(code) : ''
+  })
 
-  const navigate = useNavigate()
-
-  useEffect(() => {
-    const urlParams = new URLSearchParams(window.location.search)
-    const code = urlParams.get('code')
-    if (code) {
-      setMessage(getResponseMessage(code))
-    }
-
-    const getAuthConfig = async () => {
-      try {
-        const resp = await fetch('/api/v1/auth/auth-config')
-        const data: AuthConfig = await resp.json()
-        setIsSuperUserSignup(data.is_first_signup)
-        setGithubAuthEnabled(data.github_auth_enabled)
-      } catch (err) {
-        console.error('Failed to get auth config:', err)
-      }
-    }
-
-    getAuthConfig()
-  }, [])
+  const next = readNext()
+  const isSuperUserSignup = config?.is_first_signup ?? false
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -78,7 +61,8 @@ export default function HomePage() {
 
       if (res.ok) {
         const { redirect_to } = await res.json()
-        navigate(redirect_to)
+        // On a new server there is no page to go back to yet.
+        openPage((!isSuperUserSignup && next) || redirect_to)
       } else {
         const data = await res.json()
         setEmailError(data.email ?? '')
@@ -92,36 +76,26 @@ export default function HomePage() {
     }
   }
 
-  const nextParam = new URLSearchParams(window.location.search).get('next')
-  const githubHref = `/api/v1/auth/github${
-    nextParam ? `?next=${encodeURIComponent(nextParam)}` : ''
-  }`
-
-  return (
-    <div className="flex min-h-dvh flex-col">
-      <header className="mx-auto flex h-16 w-full max-w-[1120px] items-center px-4 sm:px-6">
-        <a
-          href="https://portr.dev"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="flex h-9 items-center gap-2 rounded-md text-[17px] font-semibold tracking-tight"
+  if (!config) {
+    return failed ? (
+      <SignedOutPage
+        title="Portr is not answering"
+        description="Check that the server is running, then try again."
+      >
+        <Button
+          size="lg"
+          variant="outline"
+          className="mt-8"
+          onClick={() => window.location.reload()}
         >
-          <PortrMark />
-          Portr
-        </a>
-      </header>
+          Try again
+        </Button>
+      </SignedOutPage>
+    ) : null
+  }
+  if (signUp && !config.hosted) return <NotFound />
 
-      <main className="mx-auto w-full max-w-[400px] flex-1 px-4 pt-[6vh] pb-20">
-        <h1 className="text-[32px] leading-tight font-semibold tracking-[-0.03em]">
-          {isSuperUserSignup ? 'Create the admin account' : 'Log in to Portr'}
-        </h1>
-        <p className="mt-2 mb-8 text-muted-foreground">
-          {isSuperUserSignup
-            ? 'This server has no admin yet. The account you create here becomes the superuser.'
-            : 'Use your account on this server.'}
-        </p>
-
-        {message && (
+  const errorBox = message && (
           <div
             id="error-message-box"
             role="alert"
@@ -137,7 +111,53 @@ export default function HomePage() {
               <X className="size-4" />
             </button>
           </div>
-        )}
+  )
+
+  if (config.hosted) {
+    const search = next ? `?next=${encodeURIComponent(next)}` : ''
+    return (
+      <SignedOutPage
+        title={signUp ? 'Create your account' : 'Log in to Portr'}
+        description={
+          !signUp
+            ? 'Use the account you signed up with.'
+            : config.lowest_price > 0
+              ? `You’ll choose a plan next, from ${rupees(config.lowest_price)} a month.`
+              : 'It only takes a GitHub or Google account.'
+        }
+      >
+        <div className="mt-8">
+          {errorBox}
+          <SignInButtons
+            github={config.github_auth_enabled}
+            google={config.google_auth_enabled}
+            next={next}
+          />
+        </div>
+        <p className="mt-8 text-sm text-muted-foreground">
+          {signUp ? 'Already have an account?' : 'New to Portr?'}{' '}
+          <Link
+            to={{ pathname: signUp ? '/' : '/signup', search }}
+            className="text-foreground underline underline-offset-4"
+          >
+            {signUp ? 'Log in' : 'Create an account'}
+          </Link>
+        </p>
+      </SignedOutPage>
+    )
+  }
+
+  return (
+    <SignedOutPage
+      title={isSuperUserSignup ? 'Create the admin account' : 'Log in to Portr'}
+      description={
+        isSuperUserSignup
+          ? 'This server has no admin yet. The account you create here becomes the superuser.'
+          : 'Use your account on this server.'
+      }
+    >
+      <div className="mt-8">
+        {errorBox}
 
         <form className="space-y-5" onSubmit={handleLogin} noValidate>
           <div className="space-y-2">
@@ -236,14 +256,12 @@ export default function HomePage() {
               <span className="h-px flex-1 bg-border" />
             </div>
 
-            {githubAuthEnabled ? (
-              <Button size="lg" asChild className={providerButton}>
-                <a href={githubHref}>
-                  <Github className="size-4" />
-                  Continue with GitHub
-                </a>
-              </Button>
-            ) : (
+            <SignInButtons
+              github={config.github_auth_enabled}
+              google={config.google_auth_enabled}
+              next={next}
+            />
+            {!config.github_auth_enabled && !config.google_auth_enabled && (
               <>
                 <Button
                   size="lg"
@@ -270,7 +288,7 @@ export default function HomePage() {
             </p>
           </>
         )}
-      </main>
-    </div>
+      </div>
+    </SignedOutPage>
   )
 }

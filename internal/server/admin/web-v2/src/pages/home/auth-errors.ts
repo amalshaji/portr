@@ -13,6 +13,13 @@ export const getResponseMessage = (code: string) => {
     'auto-signup-team-missing': 'Automatic signup is not fully configured.',
     'private-email': 'Your GitHub account does not have a verified email address.',
     'email-verification-failed': 'GitHub email verification is temporarily unavailable. Please try again.',
+    'other-account-connected':
+      'Your Portr account uses a different GitHub or Google account. Sign in with that one.',
+    'google-disabled': 'Google sign-in is turned off for this server.',
+    'google-cancelled': 'You did not finish signing in with Google.',
+    'google-failed': 'Google sign-in did not work. Try again.',
+    'google-email-not-accepted':
+      'Use a Gmail or Google Workspace address, or sign in another way.',
     'invalid-state': 'Broken oauth flow, please try again later.',
     'invalid-session': 'Your sign-in session expired. Start again.',
     'no-code': 'GitHub did not return an authorization code. Start again.',

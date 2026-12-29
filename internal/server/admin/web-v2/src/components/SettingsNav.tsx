@@ -24,7 +24,8 @@ function useSettings() {
     (state) => state.currentUser?.user.is_superuser ?? false,
   )
   const canPay = useUserStore(
-    (state) => state.billingEnabled && state.currentUser?.role === "owner",
+    (state) => Boolean(state.authConfig?.billing_enabled) &&
+      state.currentUser?.role === "owner",
   )
   return visibleSettings(isSuperuser, canPay)
 }

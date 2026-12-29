@@ -14,20 +14,12 @@ import {
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { slugFromName } from '@/lib/team-slug'
 
 interface NewTeamDialogProps {
   isOpen: boolean
   setIsOpen: (open: boolean) => void
 }
-
-/** The address the server is going to make from a team name. */
-const previewSlug = (name: string) =>
-  name
-    .toLowerCase()
-    .replace(/ /g, '-')
-    .replace(/[^a-z0-9-]+/g, '')
-    .replace(/-+/g, '-')
-    .replace(/^-|-$/g, '')
 
 export default function NewTeamDialog({ isOpen, setIsOpen }: NewTeamDialogProps) {
   const [teamName, setTeamName] = useState('')
@@ -39,7 +31,7 @@ export default function NewTeamDialog({ isOpen, setIsOpen }: NewTeamDialogProps)
   const handleTeamNameChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const name = e.target.value
     setTeamName(name)
-    setTeamSlug(previewSlug(name))
+    setTeamSlug(slugFromName(name))
   }
 
   const createTeam = async () => {

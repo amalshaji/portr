@@ -1,17 +1,17 @@
 import { create } from 'zustand'
-import type { CurrentTeamUser } from '@/types'
+import type { AuthConfig, CurrentTeamUser } from '@/types'
 
 interface UserStore {
   currentUser: CurrentTeamUser | null
   setCurrentUser: (user: CurrentTeamUser | null) => void
-  /** Only true on hosted servers that take payments. */
-  billingEnabled: boolean
-  setBillingEnabled: (enabled: boolean) => void
+  /** Null until it has loaded. Read it with useAuthConfig. */
+  authConfig: AuthConfig | null
+  setAuthConfig: (config: AuthConfig) => void
 }
 
 export const useUserStore = create<UserStore>((set) => ({
   currentUser: null,
   setCurrentUser: (user) => set({ currentUser: user }),
-  billingEnabled: false,
-  setBillingEnabled: (enabled) => set({ billingEnabled: enabled }),
+  authConfig: null,
+  setAuthConfig: (config) => set({ authConfig: config }),
 }))
