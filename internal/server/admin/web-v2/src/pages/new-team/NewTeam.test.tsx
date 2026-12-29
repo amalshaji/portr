@@ -45,7 +45,7 @@ describe("NewTeam", () => {
     await screen.findByLabelText("Team name")
     type("Team name", "R & D")
     create()
-    await waitFor(() => expect(openPage).toHaveBeenCalledWith("/r-d/billing"))
+    await waitFor(() => expect(openPage).toHaveBeenCalledWith("/r-d/choose-plan"))
     expect(sent("POST /team/")).toEqual([{ name: "R & D", slug: "r-d" }])
   })
 

@@ -155,3 +155,30 @@ export interface ClientTemplate {
   template: string
   updated_at: string | null
 }
+
+export interface TeamPlan {
+  /** Null while the team has no plan. */
+  plan: {
+    id: string
+    name: string
+    max_people: number
+    max_http_tunnels: number
+    max_tcp_tunnels: number
+    max_custom_domains: number
+    max_data_gb: number
+  } | null
+  /** From staff rather than from a payment. */
+  given: boolean
+  until: string | null
+  suspended: boolean
+  /** A payment failed. Tunnels pause at `pauses_at`, which can be over. */
+  overdue: boolean
+  pauses_at: string | null
+  /** Null without a plan. In bytes. */
+  data: {
+    used: number
+    limit: number
+    period_start: string
+    period_end: string
+  } | null
+}

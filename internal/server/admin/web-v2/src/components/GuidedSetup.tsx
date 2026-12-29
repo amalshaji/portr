@@ -5,15 +5,15 @@ import Panel from "@/components/Panel"
 import SegmentedControl from "@/components/SegmentedControl"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
+import {
+  installCommands,
+  loginCommand,
+  tunnelCommand,
+} from "@/lib/client-commands"
 import type { SetupState } from "@/hooks/use-team-overview"
 
 type InstallMethod = "script" | "homebrew"
 type ConnectMethod = "browser" | "key"
-
-const installCommands: Record<InstallMethod, string> = {
-  script: "curl -sSf https://install.portr.dev | sh",
-  homebrew: "brew install amalshaji/taps/portr",
-}
 
 const installOptions = [
   { value: "script" as const, label: "Install script" },
@@ -24,14 +24,6 @@ const connectOptions = [
   { value: "browser" as const, label: "Browser" },
   { value: "key" as const, label: "Secret key" },
 ]
-
-// The client goes to this server when no other one is named.
-const defaultServer = "app.portr.dev"
-
-const loginCommand = (host: string) =>
-  host === defaultServer
-    ? "portr auth login"
-    : `portr auth login --remote ${host}`
 
 function Step({
   title,
@@ -163,7 +155,7 @@ export default function GuidedSetup({
           title="3. Start a tunnel"
           description="Run portr -h to see every tunnel command."
         >
-          <Command command="portr http 3000" copyLabel="Copy tunnel command" />
+          <Command command={tunnelCommand} copyLabel="Copy tunnel command" />
         </Step>
       </ol>
     </Panel>

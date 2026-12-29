@@ -2,20 +2,11 @@ import { useEffect, useState } from "react"
 import { useParams } from "react-router-dom"
 import { LoaderCircle } from "lucide-react"
 import { toast } from "sonner"
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
-import { openCheckout, type CheckoutSubscription } from "@/lib/razorpay"
+import { refreshTeamPlan } from "@/hooks/use-team-plan"
 import { useUserStore } from "@/lib/store"
+import { AgreeDialog, Confirm, Confirming, RefundNote } from "./PaymentParts"
 import PlanCards from "./PlanCards"
 import { CurrentPlan, Invoices, UsagePanel } from "./PlanDetails"
 import {
@@ -28,110 +19,33 @@ import {
   type Plan,
   type Subscription,
 } from "./api"
-
-// Razorpay tells the server about a payment by itself, usually in seconds.
-const CONFIRM_TRIES = 15
-const CONFIRM_EVERY_MS = 2000
-
-/** A prepared payment. With starts_at the first charge is on a later day. */
-interface Started extends CheckoutSubscription {
-  starts_at: string | null
-}
+import { usePlanPayment } from "./use-plan-payment"
 
 export default function Billing() {
   const { team = "" } = useParams<{ team: string }>()
   const currentUser = useUserStore((state) => state.currentUser)
   const isOwner = currentUser?.role === "owner"
   const [data, setData] = useState<BillingData | null>(null)
-  const [error, setError] = useState("")
-  const [busy, setBusy] = useState("")
-  // A payment that starts later, which the owner has to agree to first.
-  const [agree, setAgree] = useState<{ plan: Plan; started: Started } | null>(
-    null,
-  )
+  const [loadError, setLoadError] = useState("")
   const [cancelling, setCancelling] = useState(false)
-  // A payment that Razorpay has not told the server about yet.
-  const [confirming, setConfirming] = useState<{
-    plan: string
-    late: boolean
-  } | null>(null)
+  const payment = usePlanPayment(team, (loaded) => {
+    setData(loaded)
+    // Other pages stop saying that tunnels are paused.
+    void refreshTeamPlan(team)
+    toast.success("Your plan is up to date")
+  })
+  const { run, choose, busy, confirming } = payment
 
   useEffect(() => {
     if (!isOwner) return
     let current = true
     loadBilling(team)
       .then((loaded) => current && setData(loaded))
-      .catch((err: Error) => current && setError(err.message))
+      .catch((err: Error) => current && setLoadError(err.message))
     return () => {
       current = false
     }
   }, [team, isOwner])
-
-  useEffect(() => {
-    if (!confirming || confirming.late) return
-    let tries = 0
-    let current = true
-    const timer = setInterval(() => {
-      tries += 1
-      if (tries > CONFIRM_TRIES) {
-        setConfirming({ ...confirming, late: true })
-        return
-      }
-      loadBilling(team)
-        .then((loaded) => {
-          const { next_plan, overdue } = loaded.subscription
-          if (!current || next_plan !== confirming.plan || overdue) return
-          setData(loaded)
-          setConfirming(null)
-          toast.success("Your plan is up to date")
-        })
-        // The next try asks again.
-        .catch(() => {})
-    }, CONFIRM_EVERY_MS)
-    return () => {
-      current = false
-      clearInterval(timer)
-    }
-  }, [confirming, team])
-
-  const run = async (name: string, action: () => Promise<void>) => {
-    setBusy(name)
-    setError("")
-    try {
-      await action()
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "The payment failed")
-    } finally {
-      setBusy("")
-    }
-  }
-
-  const approve = async (plan: Plan, started: Started) => {
-    const payment = await openCheckout(
-      started,
-      { description: `${plan.name} plan`, email: currentUser?.user.email },
-      (message) => toast.error(message),
-    )
-    if (!payment) {
-      toast.info("Payment cancelled")
-      return
-    }
-    await billingRequest(team, "verify-payment", {
-      razorpay_subscription_id: payment.razorpay_subscription_id,
-      razorpay_payment_id: payment.razorpay_payment_id,
-      razorpay_signature: payment.razorpay_signature,
-    })
-    setConfirming({ plan: plan.id, late: false })
-  }
-
-  const choose = (plan: Plan) =>
-    run(plan.id, async () => {
-      const started = await billingRequest<Started>(team, "subscribe", {
-        plan: plan.id,
-      })
-      if (started.starts_at) setAgree({ plan, started })
-      else await approve(plan, started)
-    })
 
   const cancel = () =>
     run("cancel", async () => {
@@ -152,13 +66,14 @@ export default function Billing() {
     )
   }
 
+  const error = payment.error || loadError
   const find = (id?: string) => data?.plans.find((plan) => plan.id === id)
   const subscription = data?.subscription
   const next = find(subscription?.next_plan)
   // Without a paid plan in force, an unpaid renewal still says which one it was.
   const plan = find(subscription?.plan) ?? next
   const given = find(data?.given_plan)
-  const waiting = !!busy || !!confirming
+  const waiting = payment.waiting
   const paused =
     !!subscription?.pauses_at && new Date(subscription.pauses_at) <= new Date()
 
@@ -220,13 +135,7 @@ export default function Billing() {
           {error}
         </p>
       )}
-      {confirming && (
-        <p role="status" className="rounded-xl border p-5 font-medium">
-          {confirming.late
-            ? "Approved, but Razorpay has not confirmed it yet. Refresh this page in a few minutes. You don’t need to pay again."
-            : "Approved. Waiting for Razorpay to confirm it."}
-        </p>
-      )}
+      {confirming && <Confirming late={confirming.late} />}
       {!data && !error && <Skeleton className="h-96 w-full rounded-xl" />}
       {data && subscription && (
         <>
@@ -277,6 +186,7 @@ export default function Billing() {
             <PlanCards plans={data.plans} action={action} />
             {!plan && (
               <p className="mt-6 text-sm text-muted-foreground">
+                {data.invoices.length === 0 && <RefundNote />}
                 Plans renew every month. You can change or cancel your plan
                 later.
               </p>
@@ -314,18 +224,7 @@ export default function Billing() {
           )}
         </>
       )}
-      <Confirm
-        open={!!agree}
-        onClose={() => setAgree(null)}
-        title={agree ? agreeTitle(agree.plan, plan) : ""}
-        body={agree ? agreeBody(agree.plan, agree.started, plan) : ""}
-        dismiss="Not now"
-        action="Continue"
-        onConfirm={() => {
-          if (!agree) return
-          void run(agree.plan.id, () => approve(agree.plan, agree.started))
-        }}
-      />
+      <AgreeDialog payment={payment} current={plan} />
       <Confirm
         open={cancelling}
         onClose={() => setCancelling(false)}
@@ -340,58 +239,5 @@ export default function Billing() {
         onConfirm={() => void cancel()}
       />
     </>
-  )
-}
-
-const agreeTitle = (chosen: Plan, current?: Plan) =>
-  !current || chosen.id === current.id
-    ? `Keep ${chosen.name}?`
-    : `${chosen.id === "team" ? "Upgrade" : "Move"} to ${chosen.name}?`
-
-function agreeBody(chosen: Plan, started: Started, current?: Plan) {
-  const day = longDate(started.starts_at!)
-  const price = rupees(chosen.amount)
-  const check =
-    "To check your payment method, Razorpay may take a few rupees now and give them back."
-  if (current && chosen.id === "team" && current.id !== "team") {
-    return `Team starts as soon as you approve it. What is left of your ${current.name} payment covers the days until ${day}. Then ${price} is charged every month. ${check}`
-  }
-  const change =
-    current && chosen.id !== current.id
-      ? `${chosen.name} starts on ${day}. Until then you keep ${current.name}.`
-      : "You approve a new payment."
-  return `${change} The first ${price} is charged on ${day}, and then every month. ${check}`
-}
-
-function Confirm({
-  open,
-  onClose,
-  title,
-  body,
-  dismiss,
-  action,
-  onConfirm,
-}: {
-  open: boolean
-  onClose: () => void
-  title: string
-  body: string
-  dismiss: string
-  action: string
-  onConfirm: () => void
-}) {
-  return (
-    <AlertDialog open={open} onOpenChange={(next) => !next && onClose()}>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>{title}</AlertDialogTitle>
-          <AlertDialogDescription>{body}</AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel>{dismiss}</AlertDialogCancel>
-          <AlertDialogAction onClick={onConfirm}>{action}</AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
   )
 }
