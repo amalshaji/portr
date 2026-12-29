@@ -62,8 +62,15 @@ func NewTestDB(t *testing.T) (*gorm.DB, func()) {
 		&models.CustomDomain{},
 		&models.Subscription{},
 		&models.Invoice{},
+		&models.Plan{},
 	); err != nil {
 		t.Fatalf("failed to auto migrate admin models: %v", err)
+	}
+	if err := db.Create(&[]models.Plan{
+		{ID: models.PlanSolo, Name: "Solo", MonthlyPrice: 9900, MaxPeople: 1, MaxHTTPTunnels: 3, MaxTCPTunnels: 1, MaxCustomDomains: 1, MaxDataGB: 10},
+		{ID: models.PlanTeam, Name: "Team", MonthlyPrice: 49900, MaxPeople: 10, MaxHTTPTunnels: 20, MaxTCPTunnels: 5, MaxCustomDomains: 1, MaxDataGB: 50},
+	}).Error; err != nil {
+		t.Fatalf("failed to add plans: %v", err)
 	}
 	if err := db.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS "idx_connection_active_subdomain_unique"
 ON "connection" (LOWER("subdomain"))
@@ -186,6 +193,14 @@ func CreateSessionForUser(t *testing.T, db *gorm.DB, user *models.User) *models.
 // SessionCookieValue returns the cookie header value to authenticate requests with the session.
 func SessionCookieValue(s *models.Session) string {
 	return fmt.Sprintf("%s=%s", middleware.SessionCookie, s.Token)
+}
+
+// givePlan sets the plan that staff give a team. Empty takes it back.
+func givePlan(t *testing.T, db *gorm.DB, team *models.Team, plan string) {
+	t.Helper()
+	if err := db.Model(team).Update("given_plan", plan).Error; err != nil {
+		t.Fatalf("give plan: %v", err)
+	}
 }
 
 // CreateTeamAndTeamUser creates a team and adds the provided user as a TeamUser with the given role.

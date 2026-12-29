@@ -18,6 +18,7 @@ import (
 	"github.com/amalshaji/portr/internal/server/admin/api/connection"
 	"github.com/amalshaji/portr/internal/server/admin/api/customdomain"
 	"github.com/amalshaji/portr/internal/server/admin/api/invite"
+	"github.com/amalshaji/portr/internal/server/admin/api/plan"
 	"github.com/amalshaji/portr/internal/server/admin/api/subdomain"
 	"github.com/amalshaji/portr/internal/server/admin/api/team"
 	"github.com/amalshaji/portr/internal/server/admin/api/teamdomain"
@@ -161,6 +162,9 @@ func (s *Server) setupRoutes() {
 	s.setupConfigRoutes(v1)
 	if !s.config.Hosted {
 		s.setupAutoSignupRoutes(v1)
+	}
+	if s.config.Hosted {
+		s.setupPlanRoutes(v1)
 	}
 	s.setupCLIRoutes(v1)
 	s.setupAdminRoutes(v1)
@@ -351,12 +355,18 @@ func (s *Server) setupAdminRoutes(v1 fiber.Router) {
 	adminGroup.Post("/users", teamHandler.AddUserWithAPIKey)
 }
 
+func (s *Server) setupPlanRoutes(v1 fiber.Router) {
+	handler := plan.NewHandler(s.db.DB)
+	v1.Get("/team/plan", s.auth.RequireTeamUser, handler.Get)
+	v1.Put("/staff/teams/:id/plan", s.auth.RequireSuperuser, handler.Give)
+}
+
 func (s *Server) setupBillingRoutes(v1 fiber.Router) {
 	// Outside the group below, because Razorpay has no user.
 	messages := billing.NewMessageHandler(s.db.DB, s.config.Razorpay.WebhookSecret)
 	v1.Post("/razorpay/webhook", messages.Receive)
 
-	handler := billing.NewHandler(s.config)
+	handler := billing.NewHandler(s.db.DB, s.config)
 	group := v1.Group("/billing", s.auth.RequireTeamUser, handler.RequireOwner)
 
 	group.Get("/plans", handler.ListPlans)
