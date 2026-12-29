@@ -116,6 +116,9 @@ After adding or changing the webhook, make one payment and check that its invoic
 appears in the team's billing page. With a wrong secret, Portr refuses every
 message, and the monitoring notices only when the first renewal is missing.
 
+Test payments turn on real plans. Before you use live keys, make sure that no team
+still has a plan from a test payment.
+
 ## 6. Start
 
 ```bash
