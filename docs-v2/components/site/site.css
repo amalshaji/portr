@@ -1,0 +1,154 @@
+/* The hosted website: black, white and grey. --live is the logo's cyan and
+ * only marks traffic that is flowing. */
+.portr-site {
+  --background: #fff;
+  --foreground: #000;
+  --primary: #000;
+  --primary-foreground: #fff;
+  --muted: #f2f2f2;
+  --muted-foreground: #5f5f5f;
+  --accent: #f2f2f2;
+  --border: #e6e6e6;
+  --input: #d4d4d4;
+  --ring: #0b7d83;
+  --destructive: #c8102e;
+  --subtle: #fafafa;
+  --live: #39cbd1;
+  --live-ink: #0b7d83;
+
+  --portr-focus: var(--ring);
+  --portr-radius-md: 6px;
+  --portr-radius-frame: 12px;
+  --font-mono: var(--portr-font-code);
+
+  min-height: 100dvh;
+  background: var(--background);
+  color: var(--foreground);
+  font-family: "DM Sans Variable", system-ui, sans-serif;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+.dark .portr-site {
+  --background: #000;
+  --foreground: #ededed;
+  --primary: #ededed;
+  --primary-foreground: #000;
+  --muted: #1a1a1a;
+  --muted-foreground: #a1a1a1;
+  --accent: #1a1a1a;
+  --border: #242424;
+  --input: #3a3a3a;
+  --ring: #39cbd1;
+  --destructive: #ff6166;
+  --subtle: #0a0a0a;
+  --live-ink: #5fdfe4;
+}
+
+/* In a layer, so that classes such as truncate still win. */
+@layer base {
+  .portr-site * {
+    min-width: 0;
+  }
+
+  .portr-site :is(h1, h2) {
+    text-wrap: balance;
+  }
+
+  .portr-site p {
+    text-wrap: pretty;
+  }
+
+  .portr-site button {
+    cursor: pointer;
+  }
+}
+
+.portr-site__wrap {
+  width: 100%;
+  max-width: 1120px;
+  margin-inline: auto;
+  padding-inline: 24px;
+}
+
+.portr-site__packet {
+  offset-path: var(--route);
+  offset-distance: 60%;
+  offset-rotate: 0deg;
+}
+
+@media (max-width: 640px) {
+  .portr-site__wrap {
+    padding-inline: 16px;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .portr-site__packet {
+    animation: portr-site-cross 3.6s linear infinite;
+  }
+
+  .portr-site__new-row {
+    animation: portr-site-row 0.28s ease-out;
+  }
+}
+
+@keyframes portr-site-cross {
+  from {
+    offset-distance: 0%;
+  }
+  to {
+    offset-distance: 100%;
+  }
+}
+
+@keyframes portr-site-row {
+  from {
+    background: color-mix(in oklab, var(--live) 28%, transparent);
+  }
+  to {
+    background: transparent;
+  }
+}
+
+.portr-site__legal > * {
+  max-width: 68ch;
+}
+
+.portr-site__legal h1 {
+  font-size: clamp(2.25rem, 6vw, 3.25rem);
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  line-height: 1;
+}
+
+.portr-site__legal .portr-site__legal-intro {
+  margin-block: 20px 12px;
+  color: var(--muted-foreground);
+  font-size: 1.125rem;
+}
+
+.portr-site__legal h2 {
+  margin-block: 40px 8px;
+  font-size: 1.25rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.portr-site__legal :is(p, ul) + :is(p, ul) {
+  margin-block-start: 12px;
+}
+
+.portr-site__legal ul {
+  padding-inline-start: 20px;
+  list-style: disc;
+}
+
+.portr-site__legal li + li {
+  margin-block-start: 6px;
+}
+
+.portr-site__legal a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}

@@ -1,3 +1,4 @@
+import { hostedSite, LEGAL_PAGES, legalPages } from '@/lib/legal-pages';
 import { source } from '@/lib/source';
 import type { MetadataRoute } from 'next';
 
@@ -20,6 +21,24 @@ export default function sitemap(): MetadataRoute.Sitemap {
       changeFrequency: 'weekly' as const,
       priority: 0.9,
     },
+    ...(hostedSite
+      ? [
+          {
+            url: `${baseUrl}/pricing`,
+            lastModified: new Date(),
+            changeFrequency: 'weekly' as const,
+            priority: 0.9,
+          },
+        ]
+      : []),
+    ...(legalPages
+      ? LEGAL_PAGES.map(([, path]) => ({
+          url: `${baseUrl}${path}`,
+          lastModified: new Date(),
+          changeFrequency: 'monthly' as const,
+          priority: 0.3,
+        }))
+      : []),
   ];
 
   // Dynamic documentation pages from Fumadocs source

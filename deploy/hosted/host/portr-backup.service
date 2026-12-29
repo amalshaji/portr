@@ -1,0 +1,11 @@
+[Unit]
+Description=Back up the Portr database
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/portr/deploy/hosted
+ExecStart=/usr/bin/docker compose run --rm backup
+TimeoutStartSec=1h
