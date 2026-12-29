@@ -1,10 +1,12 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"database/sql"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
 	"strconv"
@@ -108,6 +110,25 @@ func newApp() *cli.App {
 					database := db.New(&cfg.Database)
 					database.Connect()
 					return givePlan(c.Context, database.Conn, c.Args().Get(0), c.Args().Get(1), c.Args().Get(2))
+				},
+			},
+			{
+				Name:      "refund",
+				Usage:     "Give a hosted team's payment back",
+				ArgsUsage: "<payment id, such as pay_123>",
+				Action: func(c *cli.Context) error {
+					if c.NArg() != 1 {
+						return errors.New("usage: portrd refund <payment id, such as pay_123>")
+					}
+					cfg := configpkg.Load("")
+					if !cfg.Admin.BillingEnabled() {
+						return errors.New("this server takes no payments")
+					}
+					database := db.New(&cfg.Database)
+					database.Connect()
+					keys := cfg.Admin.Razorpay
+					subscriptions := services.NewSubscriptionService(database.Conn, services.NewRazorpayService(keys.APIURL, keys.KeyID, keys.KeySecret))
+					return refund(c.Context, subscriptions, c.Args().First(), c.App.Reader, c.App.Writer)
 				},
 			},
 			{
@@ -227,6 +248,42 @@ func givePlan(ctx context.Context, database *gorm.DB, slug, plan, lastDay string
 		return fmt.Errorf("failed to change the plan: %w", err)
 	}
 	log.Info("Changed the plan given to the team", "team", team.Slug, "plan", plan, "last_day", lastDay)
+	return nil
+}
+
+// refund shows a payment and gives it back only after a typed yes, because a
+// refund cannot be undone.
+func refund(ctx context.Context, subscriptions *services.SubscriptionService, paymentID string, in io.Reader, out io.Writer) error {
+	payment, err := subscriptions.Payment(ctx, paymentID)
+	if errors.Is(err, services.ErrPaymentNotFound) {
+		return fmt.Errorf("no payment has the id %s, copy it from Razorpay's dashboard", paymentID)
+	}
+	if err != nil {
+		return fmt.Errorf("failed to find the payment: %w", err)
+	}
+	effect := "The team's plan does not change."
+	if payment.EndsPlan {
+		effect = "The plan that this payment pays for ends now."
+	}
+	fmt.Fprintf(out, "Team:    %s (%s)\nPayment: %s, %s plan, paid on %s\nAmount:  %.2f %s\n",
+		payment.Team.Name, payment.Team.Slug, payment.RazorpayPaymentID, payment.Plan, payment.PaidAt.Format(time.DateOnly),
+		float64(payment.Amount)/100, payment.Currency)
+	if payment.RefundedAt != nil {
+		fmt.Fprintf(out, "This payment was already refunded on %s.\n", payment.RefundedAt.Format(time.DateOnly))
+		return nil
+	}
+	fmt.Fprintf(out, "%s A refund cannot be undone.\nType yes to refund: ", effect)
+	answer, err := bufio.NewReader(in).ReadString('\n')
+	if err != nil && !errors.Is(err, io.EOF) {
+		return fmt.Errorf("failed to read the answer: %w", err)
+	}
+	if strings.TrimSpace(answer) != "yes" {
+		return errors.New("nothing was refunded")
+	}
+	if _, err := subscriptions.Refund(ctx, paymentID); err != nil {
+		return fmt.Errorf("failed to refund, run the command again: %w", err)
+	}
+	log.Info("Refunded a payment", "payment", paymentID, "team", payment.Team.Slug)
 	return nil
 }
 

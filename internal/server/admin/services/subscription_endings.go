@@ -129,6 +129,39 @@ func (s *SubscriptionService) saveStatus(ctx context.Context, row *models.Subscr
 		Updates(map[string]any{"status": status, "status_at": time.Now().UTC()}).Error
 }
 
+// Payment is what staff check before they refund a payment.
+type Payment struct {
+	models.Invoice
+	// Team may be deleted already.
+	Team models.Team
+	// EndsPlan is true when the team's plan runs on this payment.
+	EndsPlan bool
+}
+
+// Payment finds a payment without changing anything.
+func (s *SubscriptionService) Payment(ctx context.Context, paymentID string) (*Payment, error) {
+	db := s.db.WithContext(ctx)
+	var payment Payment
+	err := db.Where("razorpay_payment_id = ?", paymentID).First(&payment.Invoice).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, ErrPaymentNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := db.Unscoped().Where("id = ?", payment.TeamID).Limit(1).Find(&payment.Team).Error; err != nil {
+		return nil, err
+	}
+	rows, err := s.runsOn(db, &payment.Invoice)
+	if err != nil {
+		return nil, err
+	}
+	payment.EndsPlan = slices.ContainsFunc(rows, func(row models.Subscription) bool {
+		return canCharge(&row) || row.PaidUntil != nil && row.PaidUntil.After(time.Now())
+	})
+	return &payment, nil
+}
+
 // Refund gives a whole payment back. If it is the one that the team's plan runs
 // on, the plan ends now.
 func (s *SubscriptionService) Refund(ctx context.Context, paymentID string) (*models.Invoice, error) {
