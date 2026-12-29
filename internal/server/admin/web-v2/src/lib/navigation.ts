@@ -23,7 +23,12 @@ export const mainNav: (NavItem & { icon: LucideIcon })[] = [
 
 export interface NavGroup {
   label: string
-  items: (NavItem & { superuserOnly?: boolean; billingOnly?: boolean })[]
+  items: (NavItem & {
+    superuserOnly?: boolean
+    billingOnly?: boolean
+    /** For the people who run a hosted server. */
+    hostedStaffOnly?: boolean
+  })[]
 }
 
 /** Everything else lives in Settings, grouped in its own sidebar. */
@@ -44,22 +49,35 @@ const settingsNav: NavGroup[] = [
     label: "You",
     items: [{ label: "Your account", path: "my-account" }],
   },
+  {
+    label: "Server",
+    items: [{ label: "Teams", path: "teams", hostedStaffOnly: true }],
+  },
 ]
 
 export const settingsHome = settingsNav[0].items[0].path
 
 /** The settings groups this person can open. */
-export const visibleSettings = (
-  isSuperuser: boolean,
-  canPay: boolean,
-): NavGroup[] =>
-  settingsNav.map((group) => ({
-    ...group,
-    items: group.items.filter(
-      (item) =>
-        (isSuperuser || !item.superuserOnly) && (canPay || !item.billingOnly),
-    ),
-  }))
+export const visibleSettings = ({
+  isSuperuser,
+  canPay,
+  hosted,
+}: {
+  isSuperuser: boolean
+  canPay: boolean
+  hosted: boolean
+}): NavGroup[] =>
+  settingsNav
+    .map((group) => ({
+      ...group,
+      items: group.items.filter(
+        (item) =>
+          (isSuperuser || !item.superuserOnly) &&
+          (canPay || !item.billingOnly) &&
+          ((hosted && isSuperuser) || !item.hostedStaffOnly),
+      ),
+    }))
+    .filter((group) => group.items.length > 0)
 
 /** Which page an address points at, whatever the person's role. */
 export const findPage = (pathname: string) => {
