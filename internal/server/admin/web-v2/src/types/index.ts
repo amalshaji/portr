@@ -31,7 +31,15 @@ export interface TeamUser {
   deleted_at: string | null
   team: Team
   user: User
+  role: "owner" | "admin" | "member"
+}
+
+/** An emailed invite that nobody has accepted yet. */
+export interface TeamInvite {
+  id: number
+  email: string
   role: "admin" | "member"
+  expired: boolean
 }
 
 export interface AutoSignupSettings {

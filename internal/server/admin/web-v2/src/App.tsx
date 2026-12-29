@@ -4,6 +4,7 @@ import { Toaster } from 'sonner'
 import { startThemeSync, useThemeStore } from '@/lib/theme'
 import HomePage from './pages/home/HomePage'
 import LinkAccount from './pages/home/LinkAccount'
+import AcceptInvite from './pages/invite/AcceptInvite'
 import NewTeam from './pages/new-team/NewTeam'
 import AppPage from './pages/app/AppPage'
 import NotFound from './pages/NotFound'
@@ -20,6 +21,7 @@ function App() {
         <Route path="/" element={<HomePage />} />
         <Route path="/signup" element={<HomePage signUp />} />
         <Route path="/link-account" element={<LinkAccount />} />
+        <Route path="/invite" element={<AcceptInvite />} />
         <Route path="/new-team" element={<NewTeam />} />
         <Route path="/:team/*" element={<AppPage />} />
         <Route path="*" element={<NotFound />} />
