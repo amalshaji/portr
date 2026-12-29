@@ -181,7 +181,7 @@ func TestDeleteTeam_EndsAccessAndKeepsTheAddresses(t *testing.T) {
 	}
 	givePlan(t, d.db, next, models.PlanTeam)
 	name := "acme"
-	if _, err := services.NewConnectionService(d.db, true, "").Create(context.Background(), &other, models.ConnectionTypeHTTP, &name); err != services.ErrSubdomainReserved {
+	if _, err := services.NewConnectionService(d.db, true, "").Create(context.Background(), &other, models.ConnectionTypeHTTP, &name, ""); err != services.ErrSubdomainReserved {
 		t.Fatalf("opening the old name: %v", err)
 	}
 }

@@ -2,6 +2,7 @@ package sshd
 
 import (
 	"context"
+	"time"
 
 	"github.com/amalshaji/portr/internal/server/access"
 	"github.com/amalshaji/portr/internal/server/db"
@@ -36,4 +37,27 @@ func (s *SshServer) LiveSessions() []access.Session {
 		return true
 	})
 	return sessions
+}
+
+// lostSessionTimeout bounds the wait for the end of a lost client's tunnel.
+const lostSessionTimeout = 5 * time.Second
+
+// closeLostSessions ends what is left of a tunnel whose client came back, and
+// waits until its forward is gone. The server can take a while to notice that a
+// client is gone.
+func (s *SshServer) closeLostSessions(current ssh.Context, connectionID string) {
+	s.sessions.Range(func(key, value any) bool {
+		ctx := key.(ssh.Context)
+		if ctx == current || value.(*db.Connection).ID != connectionID {
+			return true
+		}
+		if conn, ok := ctx.Value(ssh.ContextKeyConn).(*gossh.ServerConn); ok {
+			_ = conn.Close()
+		}
+		return true
+	})
+	deadline := time.Now().Add(lostSessionTimeout)
+	for len(s.leases(connectionID)) > 0 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
 }

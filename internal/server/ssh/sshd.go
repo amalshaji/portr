@@ -143,6 +143,10 @@ func (s *SshServer) activateForward(ctx ssh.Context, host string, port uint32) e
 	}
 
 	connectionID := reservedConnection.ID
+	if reservedConnection.Reconnecting {
+		s.closeLostSessions(ctx, connectionID)
+		reservedConnection.Reconnecting = false
+	}
 	defer s.transitions.Lock(connectionID)()
 
 	active := s.leases(connectionID)

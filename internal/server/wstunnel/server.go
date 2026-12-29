@@ -358,6 +358,9 @@ func (m *Manager) handle(conn *websocket.Conn) {
 // tunnels.
 func (m *Manager) registerSession(ctx context.Context, sess *session) error {
 	conn := sess.connection
+	if conn.Reconnecting {
+		m.closeLostSessions(conn.ID)
+	}
 	var listener net.Listener
 	switch conn.Type {
 	case string(constants.Http):
@@ -387,6 +390,23 @@ func (m *Manager) registerSession(ctx context.Context, sess *session) error {
 		sess.goWorker(func() { m.acceptTCP(sess, listener) })
 	}
 	return nil
+}
+
+// closeLostSessions ends what is left of a tunnel whose client came back. The
+// server can take a while to notice that a client is gone.
+func (m *Manager) closeLostSessions(connectionID string) {
+	m.mu.RLock()
+	var lost []*session
+	for _, sess := range m.sessions {
+		if sess.connection.ID == connectionID {
+			lost = append(lost, sess)
+		}
+	}
+	m.mu.RUnlock()
+	for _, sess := range lost {
+		sess.setEndReason("client reconnected")
+		m.unregisterSession(sess)
+	}
 }
 
 func (m *Manager) activateSession(ctx context.Context, sess *session) error {

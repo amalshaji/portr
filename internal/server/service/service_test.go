@@ -119,7 +119,7 @@ func TestGetReservedConnectionChecksClosedConnectionsAgain(t *testing.T) {
 	reserveFor(2, nil)
 	check("another team's reservation after its member left", false)
 	reserveFor(1, member.ID)
-	if err := database.Model(&connection).Update("closed_at", time.Now().Add(-reopenWindow-time.Hour)).Error; err != nil {
+	if err := database.Model(&connection).Update("closed_at", time.Now().Add(-models.ReopenWindow-time.Hour)).Error; err != nil {
 		t.Fatalf("age connection: %v", err)
 	}
 	check("closed long ago", false)
