@@ -25,6 +25,23 @@ func (f fakeMembers) Members(context.Context, []uint) (map[uint]Member, error) {
 	return f.current, f.err
 }
 
+func TestCloseRevokedClosesOnlyTCPTunnels(t *testing.T) {
+	closed := make(chan string, 3)
+	session := func(id, kind string, member uint) Session {
+		return Session{ConnectionID: id, TeamUserID: member, SecretKey: "key", Type: kind, Close: func() { closed <- id }}
+	}
+	refused := errors.New("admins only")
+	tunnels := fakeTunnels{session("member-http", "http", 1), session("member-tcp", "tcp", 1), session("admin-tcp", "tcp", 2)}
+	members := fakeMembers{current: map[uint]Member{1: {SecretKey: "key", TCPRefused: refused}, 2: {SecretKey: "key"}}}
+	if err := CloseRevoked(context.Background(), tunnels, members); err != nil {
+		t.Fatal(err)
+	}
+	close(closed)
+	if id := <-closed; id != "member-tcp" || len(closed) != 0 {
+		t.Fatalf("closed %q and %d more", id, len(closed))
+	}
+}
+
 func TestCloseRevoked(t *testing.T) {
 	var mu sync.Mutex
 	var closed []string

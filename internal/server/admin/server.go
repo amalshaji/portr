@@ -22,6 +22,7 @@ import (
 	"github.com/amalshaji/portr/internal/server/admin/api/subdomain"
 	"github.com/amalshaji/portr/internal/server/admin/api/team"
 	"github.com/amalshaji/portr/internal/server/admin/api/teamdomain"
+	"github.com/amalshaji/portr/internal/server/admin/api/tunnelaccess"
 	usageAPI "github.com/amalshaji/portr/internal/server/admin/api/usage"
 	"github.com/amalshaji/portr/internal/server/admin/api/user"
 	"github.com/amalshaji/portr/internal/server/admin/db"
@@ -171,6 +172,9 @@ func (s *Server) setupRoutes() {
 	if !s.config.Hosted {
 		s.setupAutoSignupRoutes(v1)
 	}
+	tunnelAccess := tunnelaccess.NewHandler(s.db.DB)
+	v1.Get("/team/tunnel-access", s.auth.RequireTeamUser, tunnelAccess.Get)
+	v1.Patch("/team/tunnel-access", s.auth.RequireAdmin, tunnelAccess.Update)
 	v1.Get("/usage", s.auth.RequireTeamUser, usageAPI.NewHandler(s.db.DB, s.config).Get)
 	if s.config.Hosted {
 		s.setupPlanRoutes(v1)

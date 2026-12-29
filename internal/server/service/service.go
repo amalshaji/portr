@@ -51,6 +51,11 @@ func (s *Service) GetReservedConnectionById(ctx context.Context, connectionId st
 		}
 		connection.Team = team
 	}
+	if connection.Type == string(constants.Tcp) {
+		if err := teamrules.CheckTCP(ctx, s.db.Conn, connection.CreatedBy.ID); err != nil {
+			return nil, err
+		}
+	}
 	if err := s.checkUsable(ctx, &connection); err != nil {
 		return nil, err
 	}
@@ -106,32 +111,29 @@ func (s *Service) checkUsable(ctx context.Context, connection *db.Connection) er
 // Members returns the listed members as they are now. Those who have left their
 // team are missing from the result.
 func (s *Service) Members(ctx context.Context, teamUserIDs []uint) (map[uint]access.Member, error) {
-	current := make(map[uint]access.Member, len(teamUserIDs))
-	for ids := range slices.Chunk(teamUserIDs, 500) {
-		var members []db.TeamUser
-		if err := s.db.Conn.WithContext(ctx).Select("id", "secret_key", "team_id").Where("id IN ?", ids).Find(&members).Error; err != nil {
+	members, err := teamrules.LoadMembers(ctx, s.db.Conn, teamUserIDs)
+	if err != nil {
+		return nil, err
+	}
+	var rules map[uint]teamrules.Rules
+	if s.Hosted {
+		teamIDs := make([]uint, 0, len(members))
+		for _, member := range members {
+			teamIDs = append(teamIDs, member.TeamID)
+		}
+		slices.Sort(teamIDs)
+		if rules, err = teamrules.Load(ctx, s.db.Conn, slices.Compact(teamIDs)); err != nil {
 			return nil, err
 		}
-		var rules map[uint]teamrules.Rules
+	}
+	current := make(map[uint]access.Member, len(members))
+	for id, member := range members {
+		entry := access.Member{SecretKey: member.SecretKey, TeamID: member.TeamID, TCPRefused: member.RefuseTCP()}
 		if s.Hosted {
-			teamIDs := make([]uint, 0, len(members))
-			for _, member := range members {
-				teamIDs = append(teamIDs, uint(member.TeamID))
-			}
-			slices.Sort(teamIDs)
-			var err error
-			if rules, err = teamrules.Load(ctx, s.db.Conn, slices.Compact(teamIDs)); err != nil {
-				return nil, err
-			}
+			entry.Team = rules[member.TeamID]
+			entry.Refused = teamrules.Refused(rules, member.TeamID)
 		}
-		for _, member := range members {
-			entry := access.Member{SecretKey: member.SecretKey, TeamID: uint(member.TeamID)}
-			if s.Hosted {
-				entry.Team = rules[entry.TeamID]
-				entry.Refused = teamrules.Refused(rules, uint(member.TeamID))
-			}
-			current[member.ID] = entry
-		}
+		current[id] = entry
 	}
 	return current, nil
 }

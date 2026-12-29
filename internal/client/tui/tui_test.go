@@ -274,3 +274,19 @@ func TestViewCountsRoutes(t *testing.T) {
 		t.Fatalf("expected %q in view, got %q", want, view)
 	}
 }
+
+func TestViewWarnsAboutTCPTunnels(t *testing.T) {
+	view := func(kind constants.ConnectionType, reason string) string {
+		tunnel := testTunnel()
+		tunnel.Type = kind
+		return model{width: 1000, tunnels: map[string]*tunnelStatus{
+			"8765": {config: &tunnel, clientConfig: testClientConfig(tunnel), healthy: true, active: 1, poolSize: 1, reason: reason},
+		}}.View()
+	}
+	if !strings.Contains(view(constants.Tcp, ""), TCPWarning) {
+		t.Error("an open TCP tunnel has no warning")
+	}
+	if strings.Contains(view(constants.Http, ""), TCPWarning) || strings.Contains(view(constants.Tcp, "The team is suspended"), TCPWarning) {
+		t.Error("the warning is shown with an HTTP tunnel or a refused one")
+	}
+}
