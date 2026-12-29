@@ -71,7 +71,7 @@ func (h *forwardedTCPHandler) HandleSSHRequest(ctx sshserver.Context, _ *sshserv
 	case "tcpip-forward":
 		return h.open(ctx, req)
 	case "cancel-tcpip-forward":
-		return h.cancel(req)
+		return h.cancel(ctx, req)
 	default:
 		return false, nil
 	}
@@ -153,7 +153,7 @@ func (h *forwardedTCPHandler) open(ctx sshserver.Context, req *gossh.Request) (b
 	return true, gossh.Marshal(&remoteForwardSuccess{BindPort: boundPort})
 }
 
-func (h *forwardedTCPHandler) cancel(req *gossh.Request) (bool, []byte) {
+func (h *forwardedTCPHandler) cancel(ctx sshserver.Context, req *gossh.Request) (bool, []byte) {
 	var payload remoteForwardCancelRequest
 	if err := gossh.Unmarshal(req.Payload, &payload); err != nil {
 		return false, nil
@@ -166,6 +166,7 @@ func (h *forwardedTCPHandler) cancel(req *gossh.Request) (bool, []byte) {
 	if forward == nil {
 		return true, nil
 	}
+	ctx.SetValue(stoppedContextKey{}, true)
 	forward.close()
 	return true, nil
 }

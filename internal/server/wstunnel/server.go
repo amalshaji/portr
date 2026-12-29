@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/amalshaji/portr/internal/constants"
@@ -50,7 +51,8 @@ type Manager struct {
 	shutdownDone chan struct{}
 	shuttingDown bool
 	// Usage counts traffic, if it is set before the first tunnel opens.
-	Usage *usage.Counter
+	Usage     *usage.Counter
+	onHTTPEnd func(subdomain string, teamID uint, dropped bool)
 }
 
 type connectionService interface {
@@ -85,6 +87,7 @@ type session struct {
 	listener  net.Listener
 	closed    chan struct{}
 	closeOnce sync.Once
+	stopped   atomic.Bool // ended on purpose, so the client won't be back soon
 	reasonMu  sync.Mutex
 	reason    string
 }
@@ -204,6 +207,7 @@ func (m *Manager) Shutdown(ctx context.Context) error {
 				closing.Go(func() {
 					defer func() { <-slots }()
 					sess.setEndReason("server shutting down")
+					sess.stopped.Store(true)
 					m.unregisterSession(sess)
 				})
 			}
@@ -228,6 +232,21 @@ func (m *Manager) HasHTTPBackend(subdomain string) bool {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	return len(m.bySub[subdomain]) > 0
+}
+
+// OnHTTPEnd sets what to call when the last client of a subdomain is gone. It
+// must be set before the first tunnel opens.
+func (m *Manager) OnHTTPEnd(ended func(subdomain string, teamID uint, dropped bool)) {
+	m.onHTTPEnd = ended
+}
+
+// HTTPReady reports whether a client of the subdomain can take a request now.
+// After a network loss that nobody was told about, clients look connected but
+// don't answer.
+func (m *Manager) HTTPReady(subdomain string) bool {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return slices.ContainsFunc(m.bySub[subdomain], func(sess *session) bool { return !sess.isQuiet() })
 }
 
 // HTTPTeam returns the team whose tunnel is open on the subdomain.
@@ -344,6 +363,14 @@ func (m *Manager) handle(conn *websocket.Conn) {
 		sess.serveLegacyFrames(conn)
 		return
 	}
+	go func() {
+		// Clients never open streams, except to say that they stop.
+		if _, err := sess.mux.AcceptStream(); err == nil {
+			sess.setEndReason("stopped by the client")
+			sess.stopped.Store(true)
+			m.unregisterSession(sess)
+		}
+	}()
 	go sess.watchPeer(peerPingInterval, peerDeadAfter, func() { m.unregisterSession(sess) })
 	select {
 	case <-sess.mux.CloseChan():
@@ -544,6 +571,9 @@ func (m *Manager) unrouteSession(sess *session) {
 	if len(list) == 0 {
 		delete(m.bySub, subdomain)
 		delete(m.rrIdx, subdomain)
+		if m.onHTTPEnd != nil {
+			m.onHTTPEnd(subdomain, uint(sess.connection.CreatedBy.TeamID), !sess.stopped.Load())
+		}
 		return
 	}
 	m.bySub[subdomain] = list
@@ -586,11 +616,13 @@ func (m *Manager) nextHTTPSession(subdomain string) (*session, error) {
 
 	list := m.bySub[subdomain]
 	start := m.rrIdx[subdomain]
-	for offset := range list {
-		idx := (start + offset) % len(list)
-		if list[idx].acquireWorker() {
-			m.rrIdx[subdomain] = (idx + 1) % len(list)
-			return list[idx], nil
+	for _, quiet := range []bool{false, true} {
+		for offset := range list {
+			idx := (start + offset) % len(list)
+			if list[idx].isQuiet() == quiet && list[idx].acquireWorker() {
+				m.rrIdx[subdomain] = (idx + 1) % len(list)
+				return list[idx], nil
+			}
 		}
 	}
 	return nil, fmt.Errorf("route not found")

@@ -233,7 +233,7 @@ func (s *Client) monitorTransport(ctx context.Context, transport tunnelSession) 
 	for {
 		select {
 		case <-ctx.Done():
-			_ = transport.Close()
+			_ = stopSession(transport)
 			<-serveErr
 			return errClientShuttingDown
 		case err := <-serveErr:

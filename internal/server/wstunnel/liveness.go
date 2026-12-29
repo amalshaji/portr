@@ -11,8 +11,12 @@ import (
 // over two minutes, longer than clients retry by default, and behind a reverse
 // proxy it only covers the hop to the proxy.
 const (
-	peerPingInterval = 15 * time.Second
+	peerPingInterval = time.Second
 	peerDeadAfter    = 45 * time.Second
+
+	// peerQuietAfter is when a client gets no more requests until something
+	// arrives from it. The pings above keep every reachable client below this.
+	peerQuietAfter = 2500 * time.Millisecond
 )
 
 // trafficConn records when bytes last arrived. Any traffic proves the client is
@@ -41,9 +45,16 @@ func (c *trafficConn) idle() time.Duration {
 	return time.Since(c.opened) - time.Duration(c.lastRead.Load())
 }
 
+// isQuiet reports whether nothing has arrived from the client for a while.
+// Protocol v1 has no server ping, so its clients never count as quiet.
+func (s *session) isQuiet() bool {
+	return s.mux != nil && s.traffic.idle() >= peerQuietAfter
+}
+
 // watchPeer pings a quiet client and calls onDead once nothing has arrived for
 // deadAfter. Protocol v1 has no server ping, so only v2 sessions use it.
 func (s *session) watchPeer(interval, deadAfter time.Duration, onDead func()) {
+	var pinging atomic.Bool
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
@@ -58,9 +69,12 @@ func (s *session) watchPeer(interval, deadAfter time.Duration, onDead func()) {
 			onDead()
 			return
 		}
-		if idle >= interval {
+		if idle >= interval && pinging.CompareAndSwap(false, true) {
 			// The reply counts as traffic; a missing one shows up as idle time.
-			go func() { _, _ = s.mux.Ping() }()
+			go func() {
+				defer pinging.Store(false)
+				_, _ = s.mux.Ping()
+			}()
 		}
 	}
 }

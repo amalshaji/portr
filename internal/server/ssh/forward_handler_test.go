@@ -15,8 +15,9 @@ import (
 type fakeSSHContext struct {
 	context.Context
 	sync.Mutex
-	user   string
-	values map[any]any
+	user     string
+	valuesMu sync.Mutex
+	values   map[any]any
 }
 
 func (c *fakeSSHContext) User() string                        { return c.user }
@@ -26,8 +27,14 @@ func (c *fakeSSHContext) ServerVersion() string               { return "server" 
 func (c *fakeSSHContext) RemoteAddr() net.Addr                { return testNetworkAddr("remote") }
 func (c *fakeSSHContext) LocalAddr() net.Addr                 { return testNetworkAddr("local") }
 func (c *fakeSSHContext) Permissions() *sshserver.Permissions { return &sshserver.Permissions{} }
-func (c *fakeSSHContext) SetValue(key, value any)             { c.values[key] = value }
+func (c *fakeSSHContext) SetValue(key, value any) {
+	c.valuesMu.Lock()
+	defer c.valuesMu.Unlock()
+	c.values[key] = value
+}
 func (c *fakeSSHContext) Value(key any) any {
+	c.valuesMu.Lock()
+	defer c.valuesMu.Unlock()
 	if value, ok := c.values[key]; ok {
 		return value
 	}

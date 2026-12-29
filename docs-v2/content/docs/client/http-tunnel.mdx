@@ -225,6 +225,18 @@ When you run the HTTP tunnel command:
 3. Starts the request inspector interface locally
 4. Routes all incoming requests through the tunnel to your local service
 
+## When the connection drops
+
+Portr reconnects by itself and the tunnel keeps its address. New requests that
+arrive in the meantime wait up to 10 seconds and then go to your local service,
+each of them once. If the tunnel isn't back by then, visitors get a `503` with a
+`Retry-After` header.
+
+A request that was already on its way when the connection dropped also gets a
+`503`. Portr never sends it again, because your service may have received it.
+
+Requests don't wait for a tunnel that you stopped yourself.
+
 ## Inspector Features
 
 The Portr inspector provides powerful debugging capabilities:
