@@ -55,6 +55,13 @@ func (s *TeamService) Create(ctx context.Context, userID uint, name string) (*mo
 	if err != nil {
 		return nil, err
 	}
+	suspended, err := s.ownsSuspendedTeam(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	if suspended {
+		return nil, ErrOwnsSuspendedTeam
+	}
 
 	base := models.MakeSlug(name)
 	if len(base) > maxTeamSlugLength {

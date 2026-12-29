@@ -29,6 +29,8 @@ type Team struct {
 	// SuspendedAt is set while the team may not run tunnels. It is only used on
 	// hosted servers.
 	SuspendedAt *time.Time `json:"-"`
+	// SuspendedReason is a note for staff. The team never sees it.
+	SuspendedReason string `gorm:"type:text;not null;default:''" json:"-"`
 }
 
 func (Team) TableName() string {

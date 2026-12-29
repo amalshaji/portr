@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
@@ -146,16 +147,16 @@ func TestDeleteTeam_EndsAccessAndKeepsTheAddresses(t *testing.T) {
 	tunnels := service.New(&serverdb.Db{Conn: d.db})
 	d.call(d.owner.UserID, "DELETE", teamPath, `{"name":" Acme "}`, http.StatusOK)
 
-	// The tunnel server closes the tunnels of keys that are missing here.
-	keys, err := tunnels.SecretKeys(context.Background(), []uint{d.owner.ID, d.admin.ID, d.member.ID})
-	if err != nil || len(keys) != 0 {
-		t.Fatalf("keys left: %v, error %v", keys, err)
+	// The tunnel server closes the tunnels of members that are missing here.
+	members, err := tunnels.Members(context.Background(), []uint{d.owner.ID, d.admin.ID, d.member.ID})
+	if err != nil || len(members) != 0 {
+		t.Fatalf("members left: %v, error %v", members, err)
 	}
 	if _, err := tunnels.GetReservedConnectionById(context.Background(), d.connection.ID); err == nil {
 		t.Fatal("a tunnel can reconnect")
 	}
 	d.call(d.owner.UserID, "GET", teamPath+"users", "", http.StatusForbidden)
-	request, _ := http.NewRequest("GET", "/api/v1/user/me/teams", nil)
+	request := httptest.NewRequest("GET", "/api/v1/user/me/teams", nil)
 	request.Header.Set("Cookie", SessionCookieValue(CreateSessionForUser(t, d.db, &models.User{Model: models.Model{ID: d.owner.UserID}})))
 	if body := readBody(t, DoRequest(t, d.srv, request)); strings.Contains(body, "acme") {
 		t.Fatalf("the owner still sees %s", body)
@@ -175,7 +176,7 @@ func TestDeleteTeam_EndsAccessAndKeepsTheAddresses(t *testing.T) {
 		t.Fatalf("reserving the old name: %v", err)
 	}
 	name := "acme"
-	if _, err := services.NewConnectionService(d.db, true).Create(context.Background(), &other, models.ConnectionTypeHTTP, &name); err != services.ErrSubdomainReserved {
+	if _, err := services.NewConnectionService(d.db, true, "").Create(context.Background(), &other, models.ConnectionTypeHTTP, &name); err != services.ErrSubdomainReserved {
 		t.Fatalf("opening the old name: %v", err)
 	}
 }

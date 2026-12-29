@@ -59,6 +59,9 @@ const ConnectPath = "/link-account"
 // InvitePath is the page that emailed team invites open.
 const InvitePath = "/invite"
 
+// ReportAbusePath is the page where anyone can report a tunnel.
+const ReportAbusePath = "/report-abuse"
+
 // CLILoginPath is the page that portr auth login opens.
 const CLILoginPath = "/cli/login"
 
@@ -67,7 +70,7 @@ func (m *AuthMiddleware) opensSignedOut(path string) bool {
 	switch path {
 	case "/", CLILoginPath:
 		return true
-	case ConnectPath, InvitePath:
+	case ConnectPath, InvitePath, ReportAbusePath:
 		return m.hosted
 	}
 	return false
