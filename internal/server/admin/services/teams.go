@@ -23,6 +23,8 @@ var (
 	ErrTeamNameRequired = errors.New("team name is required")
 	ErrTeamNameTooLong  = errors.New("team name is too long")
 	ErrTeamNameTaken    = errors.New("team name is taken")
+	ErrTeamSlugInvalid  = errors.New("team URL is not usable")
+	ErrTeamSlugTaken    = errors.New("team URL is taken")
 )
 
 // reservedTeamSlugs would collide with the console's own pages, or pass a
@@ -52,9 +54,10 @@ func (s *TeamService) WithBilling(billing *SubscriptionService) *TeamService {
 }
 
 // Create makes a team with the user as its first member. On hosted servers the
-// creator owns the team, and a name that is already used gets its own slug. On
-// self-hosted servers names are unique and the creator is an admin.
-func (s *TeamService) Create(ctx context.Context, userID uint, name string) (*models.Team, error) {
+// creator owns the team and may choose its slug. Without a choice it follows the
+// name, and a name that is already used gets its own slug. On self-hosted servers
+// names are unique, the slug always follows the name and the creator is an admin.
+func (s *TeamService) Create(ctx context.Context, userID uint, name, chosenSlug string) (*models.Team, error) {
 	if !s.hosted {
 		return s.createWithUniqueName(ctx, userID, name)
 	}
@@ -69,6 +72,20 @@ func (s *TeamService) Create(ctx context.Context, userID uint, name string) (*mo
 	}
 	if suspended {
 		return nil, ErrOwnsSuspendedTeam
+	}
+
+	if chosenSlug != "" {
+		if chosenSlug != models.MakeSlug(chosenSlug) || len(chosenSlug) > maxTeamSlugLength {
+			return nil, ErrTeamSlugInvalid
+		}
+		if slices.Contains(reservedTeamSlugs, chosenSlug) {
+			return nil, ErrTeamSlugTaken
+		}
+		team, err := s.create(ctx, &models.Team{Name: name, Slug: chosenSlug}, userID, models.RoleOwner)
+		if isTeamConflict(err, "slug") {
+			return nil, ErrTeamSlugTaken
+		}
+		return team, err
 	}
 
 	base := models.MakeSlug(name)

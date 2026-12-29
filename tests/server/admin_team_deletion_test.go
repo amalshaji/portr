@@ -171,7 +171,7 @@ func TestDeleteTeam_EndsAccessAndKeepsTheAddresses(t *testing.T) {
 	if open, err := services.NewTeamDomainService(d.db, nil).Open(context.Background(), stranger); err != nil || len(open) != 0 {
 		t.Fatalf("open to %v, error %v", open, err)
 	}
-	next, err := services.NewTeamService(d.db, true).Create(context.Background(), stranger.ID, "Acme")
+	next, err := services.NewTeamService(d.db, true).Create(context.Background(), stranger.ID, "Acme", "")
 	if err != nil || next.Slug == d.team.Slug {
 		t.Fatalf("the next Acme is at %v, error %v", next, err)
 	}

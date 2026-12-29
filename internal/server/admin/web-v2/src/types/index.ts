@@ -50,6 +50,14 @@ export interface AutoSignupDomain {
 export interface AuthConfig {
   is_first_signup: boolean
   github_auth_enabled: boolean
+  google_auth_enabled: boolean
+  password_enabled: boolean
+  /** One server for many teams, where anyone can sign up. */
+  hosted: boolean
+  /** Only true on hosted servers that take payments. */
+  billing_enabled: boolean
+  /** The cheapest plan's monthly price in paise, or 0. */
+  lowest_price: number
 }
 
 export type ConnectionStatus = "reserved" | "active" | "closed"

@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { useParams } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
 import { Plus } from "lucide-react";
 import {
   Select,
@@ -16,10 +16,13 @@ const NEW_TEAM = "+new";
 
 export default function TeamSelector({ onNewTeam }: { onNewTeam: () => void }) {
   const { setOpenMobile } = useSidebar();
-  // Only superusers can create teams, the same rule the server applies.
-  const canCreate = useUserStore(
+  const navigate = useNavigate();
+  const hosted = useUserStore((state) => state.authConfig?.hosted ?? false);
+  const isSuperuser = useUserStore(
     (state) => state.currentUser?.user.is_superuser ?? false
   );
+  // The same rule the server applies.
+  const canCreate = hosted || isSuperuser;
   const { team: currentTeamSlug } = useParams<{ team: string }>();
   const [teams, setTeams] = useState<Team[]>([]);
   const [currentTeam, setCurrentTeam] = useState<Team | null>(null);
@@ -57,7 +60,9 @@ export default function TeamSelector({ onNewTeam }: { onNewTeam: () => void }) {
   const switchTeams = (value: string) => {
     if (value === NEW_TEAM) {
       setOpenMobile(false);
-      onNewTeam();
+      // Hosted teams have their own page, because they need a plan next.
+      if (hosted) navigate("/new-team");
+      else onNewTeam();
       return;
     }
     window.location.href = `/${value}/overview`;
