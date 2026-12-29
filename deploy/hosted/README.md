@@ -159,12 +159,14 @@ plan allows business use.
 
 3. Start the test tunnel. Customers can't use the name `uptime`, only Portr
    staff can. Create a new account just for this tunnel, not your own, so you can
-   replace its key without affecting anything else. Add it to Portr's own team,
-   make it staff with the first command below, then sign in as it, reserve
-   `uptime` and copy its key:
+   replace its key without affecting anything else. Add it to Portr's own team.
+   The first two commands below make it staff and give the team a plan, because a
+   team without one can't open tunnels. Then sign in as it, reserve `uptime` and
+   copy its key:
 
    ```bash
    docker compose exec dashboard ./portrd make-superuser <the account's email>
+   docker compose exec dashboard ./portrd give-plan <the team's name in its dashboard address> team
    cp monitor.env.example monitor.env
    cp canary.example.yaml secrets/canary.yaml    # add the key
    sed -i 's/^COMPOSE_PROFILES=.*/COMPOSE_PROFILES=canary/' .env
