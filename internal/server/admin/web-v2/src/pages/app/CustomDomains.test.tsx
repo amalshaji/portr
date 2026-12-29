@@ -20,6 +20,7 @@ const domain = {
   domain: "dev.kirana.in",
   subdomain: "hooks",
   cname_target: "abc.domains.example.test",
+  zone: "kirana.in",
   status: "waiting",
   failing_since: null,
 }
@@ -102,6 +103,24 @@ describe("CustomDomains", () => {
         await screen.findByRole("link", { name: "Reserve a subdomain" })
       ).getAttribute("href"),
     ).toBe("/acme/reserved-domains")
+  })
+
+  it("leads to Reserved domains when no subdomain is left to pick", async () => {
+    open([{ ...domain, status: "active", subdomain: "" }], {
+      "GET /reserved-subdomains/": reserved([]),
+    })
+    expect(
+      await screen.findByRole("link", { name: "Reserve a subdomain" }),
+    ).toBeTruthy()
+    expect(screen.queryByRole("combobox")).toBeNull()
+  })
+
+  it("names the record as the registered domain's DNS needs it", async () => {
+    open([
+      { ...domain, domain: "dev.app.kirana.co.in", zone: "kirana.co.in" },
+    ])
+    expect(await screen.findByText("dev.app")).toBeTruthy()
+    expect(screen.getByText(/manage DNS for kirana.co.in:/)).toBeTruthy()
   })
 
   it("shows until when a domain without its record works", async () => {

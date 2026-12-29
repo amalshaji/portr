@@ -118,6 +118,7 @@ export default function CustomDomains() {
                 {domains.map((domain) => (
                   <CustomDomainRow
                     key={domain.id}
+                    team={team}
                     domain={domain}
                     baseDomain={names.baseDomain}
                     reservations={names.reservations}
