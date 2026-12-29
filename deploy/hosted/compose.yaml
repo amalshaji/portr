@@ -1,0 +1,110 @@
+# Hosted Portr: app.portr.dev and portr.space. For your own server, use
+# docker-compose.prod.yaml instead.
+name: portr
+
+x-hardening: &hardening
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  # journald keeps logs for 30 days, see host/journald.conf.
+  logging:
+    driver: journald
+
+# The dashboard and the tunnel server run apart, so that a dashboard update
+# doesn't drop tunnels. Both read the same settings.
+x-portr: &portr
+  <<: *hardening
+  # The host network carries 10,000 TCP tunnel ports without a proxy process
+  # for each. The firewalls keep 8000, 8001 and other internal ports private.
+  network_mode: host
+  env_file: server.env
+  volumes:
+    - ./secrets/db-ca.crt:/etc/portr/db-ca.crt:ro
+  tmpfs: [/tmp]
+  # Portr closes its tunnels within about 10 seconds.
+  stop_grace_period: 20s
+  restart: unless-stopped
+
+x-settings: &settings
+  PORTR_HOSTED: "true"
+  PORTR_DOMAIN: app.portr.dev
+  PORTR_TUNNEL_DOMAIN: portr.space
+  PORTR_REGION: in
+  PORTR_SERVER_URL: app.portr.dev
+  PORTR_TRANSPORT: websocket
+  PORTR_WS_URL: tunnel.portr.space
+  PORTR_ADMIN_PORT: "8000"
+  PORTR_PROXY_PORT: "8001"
+  # TEMPORARY until a load test on the real server. Without these, one busy
+  # tunnel could use up the server for everyone. 0 means no limit.
+  PORTR_MAX_TCP_CONNECTIONS_PER_TUNNEL: "100"
+  PORTR_MAX_HTTP_REQUESTS_PER_TUNNEL: "100"
+  PORTR_MAX_CLIENTS_PER_TUNNEL: "20"
+
+services:
+  dashboard:
+    <<: *portr
+    image: amalshaji/portr:${DASHBOARD_VERSION:?set DASHBOARD_VERSION in .env to a released version}
+    command: ["start", "admin"]
+    environment:
+      <<: *settings
+      # Only the dashboard changes the database's structure.
+      PORTR_AUTO_MIGRATE: "true"
+      # The 1 GB database allows about 22 connections. Backups need some too.
+      PORTR_DB_MAX_CONNECTIONS: "7"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/api/v1/healthcheck"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 40s
+      start_interval: 2s
+
+  tunnel:
+    <<: *portr
+    image: amalshaji/portr:${TUNNEL_VERSION:?set TUNNEL_VERSION in .env to a released version}
+    command: ["start", "tunnel"]
+    environment:
+      <<: *settings
+      PORTR_AUTO_MIGRATE: "false"
+      PORTR_DB_MAX_CONNECTIONS: "10"
+    # Wait until the dashboard has updated the database.
+    depends_on:
+      dashboard:
+        condition: service_healthy
+    healthcheck:
+      # Any answer means that it is running. An unknown name gets a 404.
+      test: ["CMD", "curl", "-sS", "-o", "/dev/null", "http://127.0.0.1:8001/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 40s
+      start_interval: 2s
+
+  caddy:
+    <<: *hardening
+    build: ./caddy
+    network_mode: host
+    cap_add: [NET_BIND_SERVICE]
+    env_file: caddy.env
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    tmpfs: [/run/caddy]
+    restart: unless-stopped
+
+  # Started by host/portr-backup.timer, never by `docker compose up`.
+  backup:
+    <<: *hardening
+    build: ./backup
+    profiles: [backup]
+    env_file: backup.env
+    volumes:
+      - ./secrets/db-ca.crt:/etc/portr/db-ca.crt:ro
+      - backup_work:/work
+
+volumes:
+  caddy_data: {}
+  caddy_config: {}
+  backup_work: {}
