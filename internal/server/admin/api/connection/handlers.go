@@ -179,8 +179,9 @@ func (h *Handler) GetConnections(c *fiber.Ctx) error {
 	}
 
 	return c.JSON(fiber.Map{
-		"count": total,
-		"data":  items,
+		"count":       total,
+		"data":        items,
+		"base_domain": h.config.TunnelDomain,
 	})
 }
 

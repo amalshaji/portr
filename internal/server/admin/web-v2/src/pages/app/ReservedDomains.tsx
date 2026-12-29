@@ -1,11 +1,10 @@
 import { useState } from "react"
 import { useParams } from "react-router-dom"
-import { Check, Globe } from "lucide-react"
+import { Check } from "lucide-react"
 import { toast } from "sonner"
 import { ReleaseReservationDialog } from "@/components/reserved-domains/ReleaseReservationDialog"
 import { ReservationForm } from "@/components/reserved-domains/ReservationForm"
 import { ReservationList } from "@/components/reserved-domains/ReservationList"
-import Panel from "@/components/Panel"
 import { useReservedDomains } from "@/hooks/use-reserved-domains"
 import type { ReservedSubdomain } from "@/types"
 
@@ -49,46 +48,34 @@ export default function ReservedDomains() {
   }
 
   return (
-    <div className="mx-auto w-full max-w-5xl space-y-7">
-      <header className="flex items-start gap-3">
-        <div className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-md border border-border bg-muted/50">
-          <Globe className="size-4" aria-hidden="true" />
-        </div>
-        <div>
-          <h2 className="text-xl font-semibold">Reserved domains</h2>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Reserve a subdomain so your tunnel keeps the same URL every time you
-            start it.
-          </p>
-        </div>
-      </header>
+    <div className="space-y-6">
+      <p className="max-w-[62ch] text-muted-foreground">
+        Reserve a subdomain so your tunnel keeps the same URL every time you
+        start it.
+      </p>
 
-      <Panel flush>
-        <ReservationForm
-          baseDomain={baseDomain}
-          count={reservations.length}
-          limit={limit}
-          loading={loading}
-          submitting={submitting}
-          onReserve={reserveAndNotify}
-        />
-        <ReservationList
-          reservations={reservations}
-          baseDomain={baseDomain}
-          loading={loading}
-          loadError={loadError}
-          onRetry={() => void loadReservations()}
-          onRelease={setReleaseTarget}
-        />
-      </Panel>
+      <ReservationForm
+        baseDomain={baseDomain}
+        count={reservations.length}
+        limit={limit}
+        loading={loading}
+        submitting={submitting}
+        onReserve={reserveAndNotify}
+      />
+      <ReservationList
+        reservations={reservations}
+        baseDomain={baseDomain}
+        loading={loading}
+        loadError={loadError}
+        onRetry={() => void loadReservations()}
+        onRelease={setReleaseTarget}
+      />
 
-      <div className="flex items-start gap-2 text-xs text-muted-foreground">
-        <Check className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-        <p>
-          Reservations are unique across this Portr deployment. Other credentials
-          cannot claim them.
-        </p>
-      </div>
+      <p className="flex items-start gap-2 text-sm text-muted-foreground">
+        <Check className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+        A reserved name is yours alone. Nobody else on this server can claim it,
+        and only your own secret key can use it.
+      </p>
 
       <ReleaseReservationDialog
         reservation={releaseTarget}

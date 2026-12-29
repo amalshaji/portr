@@ -87,6 +87,9 @@ func TestGetConnections_AsTeamUser_ReturnsConnections(t *testing.T) {
 	if !strings.Contains(bodyStr, conn.ID) {
 		t.Fatalf("expected response to contain connection id %s, response: %s", conn.ID, bodyStr)
 	}
+	if !strings.Contains(bodyStr, `"base_domain":"example.test"`) {
+		t.Fatalf("expected response to contain the tunnel domain, response: %s", bodyStr)
+	}
 }
 
 func TestGetConnections_NoTrailingSlashSucceeds(t *testing.T) {

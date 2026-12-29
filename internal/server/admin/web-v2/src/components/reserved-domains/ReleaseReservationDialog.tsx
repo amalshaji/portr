@@ -37,7 +37,7 @@ export function ReleaseReservationDialog({
     >
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>Release this subdomain?</AlertDialogTitle>
+          <AlertDialogTitle>Release {fullDomain}?</AlertDialogTitle>
           <AlertDialogDescription>
             {reservation?.claim_status === "idle"
               ? `${fullDomain} will become available to other users.`
