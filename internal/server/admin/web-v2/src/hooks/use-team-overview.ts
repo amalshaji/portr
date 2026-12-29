@@ -61,6 +61,8 @@ interface TeamOverview {
   totalConnections: number
   activeConnections: number
   teamMembers: number
+  /** Whether the server can count requests and data. */
+  countsTraffic: boolean
   loading: boolean
 }
 
@@ -70,6 +72,7 @@ const EMPTY: TeamOverview = {
   totalConnections: 0,
   activeConnections: 0,
   teamMembers: 0,
+  countsTraffic: false,
   loading: true,
 }
 
@@ -106,9 +109,10 @@ export function useTeamOverview(team?: string, liveLimit = 5) {
         setOverview({
           liveConnections: live.data ?? [],
           baseDomain: live.base_domain ?? "",
-                  totalConnections: all.count ?? 0,
+          totalConnections: all.count ?? 0,
           activeConnections: stats.team_stats?.active_connections ?? 0,
           teamMembers: stats.team_stats?.team_members ?? 0,
+          countsTraffic: stats.team_stats?.counts_traffic ?? false,
           loading: false,
         })
       } catch (error) {

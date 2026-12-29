@@ -12,6 +12,8 @@ interface LineChartProps {
   unit: string
   /** The top of the scale. The bottom is always zero. */
   max: number
+  /** Names a point in time. The default is its time of day. */
+  label?: (time: number) => string
 }
 
 const HEIGHT = 176
@@ -26,7 +28,13 @@ const clock = (time: number, seconds = false) =>
 const number = (value: number) => +value.toFixed(1)
 
 /** One line over time. Pointing at it shows the exact value. */
-export default function LineChart({ title, data, unit, max }: LineChartProps) {
+export default function LineChart({
+  title,
+  data,
+  unit,
+  max,
+  label,
+}: LineChartProps) {
   const plot = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(400)
   const [picked, setPicked] = useState<number | null>(null)
@@ -41,6 +49,7 @@ export default function LineChart({ title, data, unit, max }: LineChartProps) {
   }, [])
 
   const last = data.length - 1
+  const name = label ?? clock
   const x = (index: number) => (last ? (index / last) * width : 0)
   const y = (value: number) => HEIGHT - (value / max) * HEIGHT
   // A single reading has no line to draw yet, so it gets a dot.
@@ -55,7 +64,7 @@ export default function LineChart({ title, data, unit, max }: LineChartProps) {
   return (
     <div className="p-5">
       <p className="sr-only">
-        {title} is {number(data[last].value)} {unit} at {clock(data[last].time)}.
+        {title} is {number(data[last].value)} {unit} at {name(data[last].time)}.
       </p>
       <div
         aria-hidden="true"
@@ -125,14 +134,14 @@ export default function LineChart({ title, data, unit, max }: LineChartProps) {
               <b className="font-semibold text-foreground">
                 {number(data[marked].value)} {unit}
               </b>{" "}
-              {clock(data[marked].time, true)}
+              {label ? label(data[marked].time) : clock(data[marked].time, true)}
             </div>
           )}
         </div>
         <span />
         <div className="mt-2 flex justify-between tabular-nums">
-          <span>{clock(data[0].time)}</span>
-          {last > 0 && <span>{clock(data[last].time)}</span>}
+          <span>{name(data[0].time)}</span>
+          {last > 0 && <span>{name(data[last].time)}</span>}
         </div>
       </div>
     </div>

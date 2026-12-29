@@ -1,3 +1,4 @@
+import { useState } from "react"
 import { Link, useParams } from "react-router-dom"
 import { ArrowRight, Copy, LoaderCircle } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -6,13 +7,18 @@ import GuidedSetup from "@/components/GuidedSetup"
 import Panel from "@/components/Panel"
 import ConnectionAddress from "@/components/ConnectionAddress"
 import Stats from "@/components/Stats"
+import BusiestAddresses from "@/components/usage/BusiestAddresses"
+import TeamNumbers from "@/components/usage/TeamNumbers"
+import TrafficPanel from "@/components/usage/TrafficPanel"
+import { useUsage } from "@/hooks/use-usage"
 import { useSetupScript, useTeamOverview } from "@/hooks/use-team-overview"
 import StatusDot from "@/components/StatusDot"
 import { publicAddress } from "@/lib/connections"
 import { relativeTime } from "@/lib/humanize"
 import { personName } from "@/lib/people"
 import { useUserStore } from "@/lib/store"
-import { copyCodeToClipboard } from "@/lib/utils"
+import type { UsageRange } from "@/lib/usage"
+import { cn, copyCodeToClipboard } from "@/lib/utils"
 import type { Connection } from "@/types"
 
 const headline =
@@ -115,8 +121,16 @@ export default function Overview() {
     totalConnections,
     activeConnections,
     teamMembers,
+    countsTraffic,
     loading,
   } = useTeamOverview(team)
+
+  const [range, setRange] = useState<UsageRange>("7d")
+  const byTime = useUsage(
+    countsTraffic && totalConnections > 0 ? team : undefined,
+    range,
+    "time",
+  )
 
   const teamName = currentUser?.team?.name || team
 
@@ -187,41 +201,58 @@ export default function Overview() {
         </div>
       </PageHead>
 
-      <Stats items={readouts} />
+      {countsTraffic && team ? (
+        <>
+          <TeamNumbers
+            team={team}
+            range={range}
+            members={teamMembers}
+            byTime={byTime}
+          />
+          <TrafficPanel usage={byTime} range={range} onRange={setRange} />
+        </>
+      ) : (
+        <Stats items={readouts} />
+      )}
 
-      <Panel
-        title="Live now"
-        flush
-        action={
-          <Button
-            asChild
-            variant="ghost"
-            size="sm"
-            className="-my-1 text-muted-foreground"
-          >
-            <Link to={`/${team}/connections`}>
-              All connections
-              <ArrowRight />
-            </Link>
-          </Button>
-        }
-      >
-        {liveConnections.length === 0 ? (
-          <p className="px-6 py-12 text-center text-muted-foreground">
-            Nothing is running. Tunnels appear here within seconds.
-          </p>
-        ) : (
-          <ul className="divide-y">
-            {liveConnections.map((connection) => (
-              <LiveTunnel
-                key={connection.id}
-                connection={connection}
-                baseDomain={baseDomain}
-              />
-            ))}
-          </ul>
+      <div className={cn("grid gap-6", countsTraffic && "lg:grid-cols-2")}>
+        <Panel
+          title="Live now"
+          flush
+          action={
+            <Button
+              asChild
+              variant="ghost"
+              size="sm"
+              className="-my-1 text-muted-foreground"
+            >
+              <Link to={`/${team}/connections`}>
+                All connections
+                <ArrowRight />
+              </Link>
+            </Button>
+          }
+        >
+          {liveConnections.length === 0 ? (
+            <p className="px-6 py-12 text-center text-muted-foreground">
+              Nothing is running. Tunnels appear here within seconds.
+            </p>
+          ) : (
+            <ul className="divide-y">
+              {liveConnections.map((connection) => (
+                <LiveTunnel
+                  key={connection.id}
+                  connection={connection}
+                  baseDomain={baseDomain}
+                />
+              ))}
+            </ul>
+          )}
+        </Panel>
+        {countsTraffic && team && (
+          <BusiestAddresses team={team} range={range} baseDomain={baseDomain} />
         )}
-      </Panel>
+      </div>
 
       <Panel flush>
         <Link

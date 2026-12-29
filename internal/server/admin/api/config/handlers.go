@@ -204,6 +204,8 @@ func (h *Handler) GetStats(c *fiber.Ctx) error {
 	teamStats := fiber.Map{
 		"active_connections": activeConnections,
 		"team_members":       teamMembers,
+		// SSH tunnels carry traffic that the server cannot count.
+		"counts_traffic": h.config.Transport == serverConfig.TransportWebSocket,
 	}
 
 	// On a hosted server the machine's load is not the team's business.

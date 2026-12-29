@@ -119,11 +119,6 @@ export interface ReservedSubdomainsResponse {
   base_domain: string
 }
 
-export interface DashboardStats {
-  activeConnections: number
-  totalUsers: number
-}
-
 export interface ChartDataPoint {
   timestamp: string
   value: number
