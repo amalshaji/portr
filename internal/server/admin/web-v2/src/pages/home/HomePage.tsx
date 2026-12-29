@@ -6,9 +6,12 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import PortrMark from '@/components/PortrMark'
-import ThemeToggle from '@/components/ThemeToggle'
 import type { AuthConfig } from '@/types'
 import { getResponseMessage } from './auth-errors'
+
+// White in either theme, with a stronger outline than other buttons.
+const providerButton =
+  'w-full border border-[#c9c9c9] bg-white text-black hover:bg-[#f2f2f2]'
 
 export default function HomePage() {
   const [isSuperUserSignup, setIsSuperUserSignup] = useState(false)
@@ -96,7 +99,7 @@ export default function HomePage() {
 
   return (
     <div className="flex min-h-dvh flex-col">
-      <header className="mx-auto flex h-16 w-full max-w-[1120px] items-center justify-between gap-4 px-4 sm:px-6">
+      <header className="mx-auto flex h-16 w-full max-w-[1120px] items-center px-4 sm:px-6">
         <a
           href="https://portr.dev"
           target="_blank"
@@ -106,10 +109,9 @@ export default function HomePage() {
           <PortrMark />
           Portr
         </a>
-        <ThemeToggle />
       </header>
 
-      <main className="mx-auto w-full max-w-[432px] flex-1 px-4 pt-[6vh] pb-20">
+      <main className="mx-auto w-full max-w-[400px] flex-1 px-4 pt-[6vh] pb-20">
         <h1 className="text-[32px] leading-tight font-semibold tracking-[-0.03em]">
           {isSuperUserSignup ? 'Create the admin account' : 'Log in to Portr'}
         </h1>
@@ -235,7 +237,7 @@ export default function HomePage() {
             </div>
 
             {githubAuthEnabled ? (
-              <Button variant="outline" size="lg" asChild className="w-full">
+              <Button size="lg" asChild className={providerButton}>
                 <a href={githubHref}>
                   <Github className="size-4" />
                   Continue with GitHub
@@ -244,10 +246,9 @@ export default function HomePage() {
             ) : (
               <>
                 <Button
-                  variant="outline"
                   size="lg"
                   disabled
-                  className="w-full"
+                  className={providerButton}
                   aria-describedby="github-disabled-hint"
                 >
                   <Github className="size-4" />

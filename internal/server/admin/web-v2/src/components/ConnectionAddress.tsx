@@ -1,3 +1,4 @@
+import { tcpHost } from "@/lib/connections"
 import type { Connection } from "@/types"
 
 /**
@@ -13,11 +14,9 @@ export default function ConnectionAddress({
 }) {
   if (connection.type === "tcp") {
     if (!connection.port) return "TCP tunnel"
-    // TCP tunnels have ports of their own, whatever port the domain is on.
-    const host = baseDomain.split(":")[0]
     return (
       <>
-        <span className="text-muted-foreground">{host}:</span>
+        <span className="text-muted-foreground">{tcpHost(baseDomain)}:</span>
         {connection.port}
       </>
     )

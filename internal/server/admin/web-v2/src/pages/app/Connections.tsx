@@ -19,13 +19,13 @@ import {
 import { Button } from "@/components/ui/button";
 import ConnectionType from "@/components/ConnectionType";
 import ConnectionAddress from "@/components/ConnectionAddress";
-import DateField from "@/components/DateField";
 import Panel from "@/components/Panel";
 import SegmentedControl from "@/components/SegmentedControl";
 import StatusDot from "@/components/StatusDot";
 import { Pagination } from "@/components/ui/pagination";
 import { Skeleton } from "@/components/ui/skeleton";
-import { formatDuration, relativeTime } from "@/lib/humanize";
+import { dayAndTime, relativeTime, shortDuration } from "@/lib/humanize";
+import { personName } from "@/lib/people";
 import { cn, updateQueryParam } from "@/lib/utils";
 import type { Connection } from "@/types";
 
@@ -35,12 +35,14 @@ const filters = [
 ];
 
 // Phones show the address, its age and its duration. Wider screens add the rest.
-const typeColumn = "max-sm:hidden";
+const typeColumn = "max-sm:hidden xl:w-[11%]";
 // The address takes the spare width and is cut short before the others are.
-const routeColumn = "w-full max-w-0 max-sm:pl-5";
+// Wide screens have room to space the columns evenly instead.
+const tableClass = "xl:table-fixed";
+const routeColumn = "w-full max-w-0 max-sm:pl-5 xl:w-1/3";
 const openedColumn = "hidden md:table-cell";
-const durationColumn = "max-sm:pr-5 max-sm:text-right";
-const openedByColumn = "hidden sm:table-cell";
+const durationColumn = "max-sm:pr-5 max-sm:text-right xl:w-[15%]";
+const openedByColumn = "hidden truncate sm:table-cell";
 
 const columns = [
   { label: "Type", className: typeColumn },
@@ -124,10 +126,15 @@ export default function Connections() {
 
   const isActive = (connection: Connection) => connection.status === "active";
 
+  const opened = (connection: Connection) =>
+    isActive(connection)
+      ? relativeTime(connection.created_at)
+      : dayAndTime(connection.created_at);
+
   const duration = (connection: Connection) => {
     if (isActive(connection)) return "Live";
     if (!connection.started_at || !connection.closed_at) return "—";
-    return formatDuration(
+    return shortDuration(
       new Date(connection.closed_at).getTime() -
         new Date(connection.started_at).getTime()
     );
@@ -157,7 +164,7 @@ export default function Connections() {
               setPageNo(1);
             }}
           >
-            <SelectTrigger className="w-20" id="page-size">
+            <SelectTrigger className="w-20 data-[size=default]:h-9" id="page-size">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -172,7 +179,7 @@ export default function Connections() {
 
       <Panel flush>
         {connectionsLoading ? (
-          <Table aria-label="Loading connections">
+          <Table aria-label="Loading connections" className={tableClass}>
             {tableHead}
             <TableBody>
               {Array.from({ length: pageSize }).map((_, index) => (
@@ -205,7 +212,7 @@ export default function Connections() {
             )}
           </div>
         ) : (
-          <Table>
+          <Table className={tableClass}>
             {tableHead}
             <TableBody>
               {connections.map((connection) => (
@@ -224,11 +231,21 @@ export default function Connections() {
                       </span>
                     </span>
                     <span className="ml-[18px] block text-xs text-muted-foreground md:hidden">
-                      {relativeTime(connection.created_at)}
+                      {opened(connection)}
                     </span>
                   </TableCell>
-                  <TableCell className={openedColumn}>
-                    <DateField date={connection.created_at} />
+                  <TableCell
+                    className={cn(
+                      "text-muted-foreground tabular-nums",
+                      openedColumn
+                    )}
+                  >
+                    <time
+                      dateTime={connection.created_at}
+                      title={new Date(connection.created_at).toLocaleString()}
+                    >
+                      {opened(connection)}
+                    </time>
                   </TableCell>
                   <TableCell
                     className={cn(
@@ -239,11 +256,7 @@ export default function Connections() {
                     {duration(connection)}
                   </TableCell>
                   <TableCell className={openedByColumn}>
-                    {connection.created_by.user.first_name
-                      ? `${connection.created_by.user.first_name} ${
-                          connection.created_by.user.last_name || ""
-                        }`
-                      : connection.created_by.user.email}
+                    {personName(connection.created_by.user)}
                   </TableCell>
                 </TableRow>
               ))}
