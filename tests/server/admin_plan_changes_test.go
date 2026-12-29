@@ -500,8 +500,12 @@ func TestPaymentReminders(t *testing.T) {
 	const day = 24 * time.Hour
 	team, _ := p.subscribe("team")
 	p.message(team, "active", time.Now().Add(day))
-	if got := send(-time.Hour) + send(2*time.Hour); got != "" {
+	// A UPI renewal can take 36 hours without having failed.
+	if got := send(-time.Hour) + send(2*time.Hour) + send(47*time.Hour); got != "" {
 		t.Fatalf("a normal renewal sent\n%s", got)
+	}
+	if state := p.call("GET", "billing/subscription", "", http.StatusOK); state["plan"] != "team" || state["overdue"] != false {
+		t.Fatalf("during a normal renewal the owner sees %v", state)
 	}
 	p.message(team, "pending", time.Time{})
 	for _, step := range []struct {
@@ -537,6 +541,16 @@ func TestPaymentReminders(t *testing.T) {
 	p.call("POST", "billing/cancel", "", http.StatusOK)
 	if got := send(4 * day); got != "" {
 		t.Fatalf("after cancelling\n%s", got)
+	}
+}
+
+// Razorpay's message about a failure can be lost.
+func TestLateWithoutAMessage(t *testing.T) {
+	p := newPlanTest(t)
+	team, _ := p.subscribe("team")
+	p.message(team, "active", time.Now().Add(-49*time.Hour))
+	if state := p.call("GET", "billing/subscription", "", http.StatusOK); state["plan"] != "team" || state["overdue"] != true {
+		t.Fatalf("the owner sees %v", state)
 	}
 }
 
