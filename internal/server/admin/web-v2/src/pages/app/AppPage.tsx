@@ -14,6 +14,7 @@ import Metrics from "./Metrics"
 import MyAccount from "./MyAccount"
 import Overview from "./Overview"
 import ReservedDomains from "./ReservedDomains"
+import TeamsPage from "./TeamsPage"
 import UsersPage from "./UsersPage"
 
 export default function AppPage() {
@@ -64,6 +65,7 @@ export default function AppPage() {
         <Route path="/my-account" element={<MyAccount />} />
         <Route path="/users" element={<UsersPage />} />
         <Route path="/auto-signup" element={<AutoSignupSettings />} />
+        {config?.hosted && <Route path="/teams" element={<TeamsPage />} />}
         {config?.billing_enabled && (
           <Route path="/billing" element={<Billing />} />
         )}

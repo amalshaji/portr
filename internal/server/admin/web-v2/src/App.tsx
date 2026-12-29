@@ -6,6 +6,7 @@ import HomePage from './pages/home/HomePage'
 import LinkAccount from './pages/home/LinkAccount'
 import NewTeam from './pages/new-team/NewTeam'
 import CliLoginPage from './pages/cli/CliLoginPage'
+import ReportAbuse from './pages/report-abuse/ReportAbuse'
 import AppPage from './pages/app/AppPage'
 import NotFound from './pages/NotFound'
 
@@ -22,6 +23,7 @@ function App() {
         <Route path="/signup" element={<HomePage signUp />} />
         <Route path="/link-account" element={<LinkAccount />} />
         <Route path="/new-team" element={<NewTeam />} />
+        <Route path="/report-abuse" element={<ReportAbuse />} />
         <Route path="/cli/login" element={<CliLoginPage />} />
         <Route path="/:team/*" element={<AppPage />} />
         <Route path="*" element={<NotFound />} />

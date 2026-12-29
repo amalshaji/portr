@@ -14,6 +14,17 @@ export interface Team {
   id: number
   name: string
   slug: string
+  /** Its tunnels cannot open until staff lift the suspension. */
+  suspended?: boolean
+}
+
+/** What staff see about a team. */
+export interface StaffTeam {
+  id: number
+  name: string
+  slug: string
+  suspended_at?: string
+  suspended_reason?: string
 }
 
 export interface CurrentTeamUser {

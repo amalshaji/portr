@@ -62,7 +62,7 @@ func TestHostedTeams_ShareNamesButNotAddresses(t *testing.T) {
 		return body["slug"].(string)
 	}
 
-	for slug, want := range map[string]string{"acme-labs": "", "acme-labs ": "slug_invalid", "Acme": "slug_invalid", "login": "slug_taken"} {
+	for slug, want := range map[string]string{"acme-labs": "", "acme-labs ": "slug_invalid", "Acme": "slug_invalid", "report-abuse": "slug_taken"} {
 		status, body, _ := callJSON(t, srv, "POST", "/api/v1/team/", fmt.Sprintf(`{"name":"Chosen","slug":%q}`, slug), session, "")
 		if want == "" && (status != http.StatusOK || body["slug"] != slug) || want != "" && body["code"] != want {
 			t.Errorf("chosen slug %q: status %d, body %v", slug, status, body)
