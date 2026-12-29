@@ -77,6 +77,29 @@ func TestStaffGiveTeamsAPlan(t *testing.T) {
 		t.Fatalf("the plan outlived being taken back: %d", status)
 	}
 
+	// A failed payment shows until when tunnels stay open, and then that they
+	// are paused. A plan from staff hides it.
+	paidUntil := time.Now().Add(-24 * time.Hour).UTC()
+	if err := db.Create(&models.Subscription{TeamID: team.ID, RazorpayID: "sub_late", Plan: "solo", Status: "pending", StatusAt: paidUntil, PaidUntil: &paidUntil}).Error; err != nil {
+		t.Fatal(err)
+	}
+	getPlan := func() map[string]any {
+		t.Helper()
+		_, body, _ := callJSON(t, srv, "GET", "/api/v1/team/plan", "", ownerSession, team.Slug)
+		return body
+	}
+	if body := getPlan(); body["overdue"] != true || body["pauses_at"] == nil || body["plan"] == nil {
+		t.Fatalf("a late payment: %v", body)
+	}
+	db.Model(&models.Subscription{}).Where("razorpay_id = ?", "sub_late").Update("paid_until", paidUntil.Add(-8*24*time.Hour))
+	if body := getPlan(); body["overdue"] != true || body["plan"] != nil {
+		t.Fatalf("an unpaid team: %v", body)
+	}
+	callJSON(t, srv, "PUT", path, `{"plan":"team"}`, staffSession, "")
+	if body := getPlan(); body["overdue"] != false || body["pauses_at"] != nil {
+		t.Fatalf("a given plan: %v", body)
+	}
+
 	selfHosted := NewTestServer(t, db)
 	if status, _, _ := callJSON(t, selfHosted, "PUT", path, `{"plan":"team"}`, staffSession, ""); status != http.StatusNotFound && status != http.StatusMethodNotAllowed {
 		t.Errorf("a self-hosted server has the plan route: %d", status)

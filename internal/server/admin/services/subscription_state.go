@@ -25,7 +25,12 @@ type SubscriptionState struct {
 }
 
 func (s *SubscriptionService) State(ctx context.Context, teamID uint) (*SubscriptionState, error) {
-	db, now := s.db.WithContext(ctx), time.Now()
+	return LoadSubscriptionState(ctx, s.db, teamID)
+}
+
+// LoadSubscriptionState works without Razorpay, from what it told us before.
+func LoadSubscriptionState(ctx context.Context, db *gorm.DB, teamID uint) (*SubscriptionState, error) {
+	db, now := db.WithContext(ctx), time.Now()
 	var state SubscriptionState
 	paid, err := PaidSubscription(db, teamID, now)
 	if err != nil {

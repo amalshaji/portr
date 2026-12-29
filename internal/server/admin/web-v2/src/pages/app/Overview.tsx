@@ -6,15 +6,18 @@ import { Skeleton } from "@/components/ui/skeleton"
 import GuidedSetup from "@/components/GuidedSetup"
 import Panel from "@/components/Panel"
 import ConnectionAddress from "@/components/ConnectionAddress"
+import { PlanAction } from "@/components/PlanNotice"
 import Stats from "@/components/Stats"
 import BusiestAddresses from "@/components/usage/BusiestAddresses"
 import TeamNumbers from "@/components/usage/TeamNumbers"
 import TrafficPanel from "@/components/usage/TrafficPanel"
 import { useUsage } from "@/hooks/use-usage"
 import { useSetupScript, useTeamOverview } from "@/hooks/use-team-overview"
+import { useTeamPlan } from "@/hooks/use-team-plan"
 import StatusDot from "@/components/StatusDot"
 import { publicAddress } from "@/lib/connections"
 import { relativeTime } from "@/lib/humanize"
+import { planProblem } from "@/lib/paused"
 import { personName } from "@/lib/people"
 import { useUserStore } from "@/lib/store"
 import type { UsageRange } from "@/lib/usage"
@@ -133,6 +136,9 @@ export default function Overview() {
   )
 
   const teamName = currentUser?.team?.name || team
+  const plan = useTeamPlan(team)
+  const problem = plan && planProblem(plan, teamName ?? "")
+  const paused = problem?.paused ? problem : null
 
   // Which page this is depends on whether the team has ever connected, so hold
   // a neutral frame rather than flashing the wrong one.
@@ -150,7 +156,7 @@ export default function Overview() {
   }
 
   // First run: the whole page is the setup path, because nothing else exists yet.
-  if (totalConnections === 0) {
+  if (totalConnections === 0 && !paused) {
     return (
       <div className="space-y-6">
         <div className="py-4">
@@ -171,6 +177,10 @@ export default function Overview() {
     )
   }
 
+  let running = `${activeConnections} tunnels running`
+  if (activeConnections === 0) running = "No tunnels running right now"
+  if (activeConnections === 1) running = "1 tunnel running"
+
   const readouts = [
     { label: "Active tunnels", value: activeConnections },
     { label: "Team members", value: teamMembers },
@@ -180,23 +190,22 @@ export default function Overview() {
   return (
     <div className="space-y-6">
       <PageHead
-        title={
-          activeConnections === 0
-            ? "No tunnels running right now"
-            : activeConnections === 1
-              ? "1 tunnel running"
-              : `${activeConnections} tunnels running`
-        }
+        title={paused?.title ?? running}
         description={
-          activeConnections === 0
+          paused?.text ??
+          (activeConnections === 0
             ? "Start a tunnel from the Portr client and it appears here within seconds."
-            : "Everything your team is sharing right now."
+            : "Everything your team is sharing right now.")
         }
       >
-        <div className="flex flex-wrap gap-2">
-          <Button asChild>
-            <Link to={`/${team}/connections`}>View connections</Link>
-          </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          {paused ? (
+            <PlanAction problem={paused} />
+          ) : (
+            <Button asChild>
+              <Link to={`/${team}/connections`}>View connections</Link>
+            </Button>
+          )}
           <DocsLink />
         </div>
       </PageHead>
@@ -235,7 +244,9 @@ export default function Overview() {
         >
           {liveConnections.length === 0 ? (
             <p className="px-6 py-12 text-center text-muted-foreground">
-              Nothing is running. Tunnels appear here within seconds.
+              {paused
+                ? "Nothing is running."
+                : "Nothing is running. Tunnels appear here within seconds."}
             </p>
           ) : (
             <ul className="divide-y">

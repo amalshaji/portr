@@ -1,10 +1,13 @@
 import { useEffect } from "react"
-import { Route, Routes, useParams } from "react-router-dom"
+import { Route, Routes, useLocation, useParams } from "react-router-dom"
 import AppLayout from "@/components/AppLayout"
+import PlanGate from "@/components/PlanGate"
 import { useAuthConfig } from "@/lib/auth-config"
 import { openPage } from "@/lib/next"
 import { useUserStore } from "@/lib/store"
 import Billing from "../billing/Billing"
+import ChoosePlan from "../new-team/ChoosePlan"
+import FirstTunnel from "../new-team/FirstTunnel"
 import AutoSignupSettings from "../auto-signup/AutoSignupSettings"
 import TeamAutoSignup from "../auto-signup/TeamAutoSignup"
 import NotFound from "../NotFound"
@@ -57,36 +60,43 @@ export default function AppPage() {
     getLoggedInUser()
   }, [team, setCurrentUser])
 
+  // The steps for a new team fill the whole page.
+  const step = useLocation().pathname.split("/")[2]
+  if (config?.hosted && step === "choose-plan") return <ChoosePlan />
+  if (config?.hosted && step === "first-tunnel") return <FirstTunnel />
+
   return (
     <AppLayout>
-      <Routes>
-        <Route path="/overview" element={<Overview />} />
-        <Route path="/connect" element={<Connect />} />
-        <Route path="/metrics" element={<Metrics />} />
-        <Route path="/connections" element={<Connections />} />
-        <Route path="/reserved-domains" element={<ReservedDomains />} />
-        <Route path="/custom-domains" element={<CustomDomains />} />
-        <Route path="/client-template" element={<ClientTemplate />} />
-        <Route path="/tunnel-access" element={<TunnelAccess />} />
-        <Route path="/my-account" element={<MyAccount />} />
-        <Route path="/general" element={<General />} />
-        <Route path="/users" element={<UsersPage />} />
-        <Route
-          path="/auto-signup"
-          element={
-            config?.hosted ? (
-              <TeamAutoSignup />
-            ) : (
-              (config || failed) && <AutoSignupSettings />
-            )
-          }
-        />
-        {config?.hosted && <Route path="/teams" element={<TeamsPage />} />}
-        {config?.billing_enabled && (
-          <Route path="/billing" element={<Billing />} />
-        )}
-        <Route path="*" element={<NotFound />} />
-      </Routes>
+      <PlanGate>
+        <Routes>
+          <Route path="/overview" element={<Overview />} />
+          <Route path="/connect" element={<Connect />} />
+          <Route path="/metrics" element={<Metrics />} />
+          <Route path="/connections" element={<Connections />} />
+          <Route path="/reserved-domains" element={<ReservedDomains />} />
+          <Route path="/custom-domains" element={<CustomDomains />} />
+          <Route path="/client-template" element={<ClientTemplate />} />
+          <Route path="/tunnel-access" element={<TunnelAccess />} />
+          <Route path="/my-account" element={<MyAccount />} />
+          <Route path="/general" element={<General />} />
+          <Route path="/users" element={<UsersPage />} />
+          <Route
+            path="/auto-signup"
+            element={
+              config?.hosted ? (
+                <TeamAutoSignup />
+              ) : (
+                (config || failed) && <AutoSignupSettings />
+              )
+            }
+          />
+          {config?.hosted && <Route path="/teams" element={<TeamsPage />} />}
+          {config?.billing_enabled && (
+            <Route path="/billing" element={<Billing />} />
+          )}
+          <Route path="*" element={<NotFound />} />
+        </Routes>
+      </PlanGate>
     </AppLayout>
   )
 }

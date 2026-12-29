@@ -1,5 +1,6 @@
 import { CircleAlert } from "lucide-react"
 import HandoverNotice from "@/components/HandoverNotice"
+import PlanNotice from "@/components/PlanNotice"
 import Notice from "@/components/Notice"
 import { useUserStore } from "@/lib/store"
 
@@ -15,6 +16,7 @@ export default function TeamNotices() {
           Contact support to find out why.
         </Notice>
       )}
+      {!team?.suspended && <PlanNotice />}
       <HandoverNotice />
     </>
   )

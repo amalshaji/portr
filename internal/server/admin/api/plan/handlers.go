@@ -30,6 +30,10 @@ type planResponse struct {
 	// Until is when the paid or given time ends, or null if it has no end.
 	Until     *time.Time `json:"until"`
 	Suspended bool       `json:"suspended"`
+	// Overdue is true when a payment failed. Tunnels pause at PausesAt, which
+	// can be in the past. A given plan keeps them open.
+	Overdue  bool       `json:"overdue"`
+	PausesAt *time.Time `json:"pauses_at"`
 	// Data is null without a plan.
 	Data *teamrules.Data `json:"data"`
 }
@@ -77,6 +81,15 @@ func (h *Handler) respond(c *fiber.Ctx, teamID uint) error {
 	}
 	team := rules[teamID]
 	response := planResponse{Given: team.PlanGiven, Until: team.PlanUntil, Suspended: team.Suspended, Data: team.Data}
+	if !team.PlanGiven {
+		payments, err := services.LoadSubscriptionState(c.UserContext(), h.db, teamID)
+		if err != nil {
+			return h.unavailable(c, err)
+		}
+		if payments.Overdue {
+			response.Overdue, response.PausesAt = true, payments.PausesAt
+		}
+	}
 	if team.Plan != "" {
 		response.Plan = &models.Plan{}
 		if err := h.db.WithContext(c.UserContext()).First(response.Plan, "id = ?", team.Plan).Error; err != nil {

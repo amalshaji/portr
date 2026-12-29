@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { AuthConfig, CurrentTeamUser } from '@/types'
+import type { AuthConfig, CurrentTeamUser, TeamPlan } from '@/types'
 
 interface UserStore {
   currentUser: CurrentTeamUser | null
@@ -7,6 +7,8 @@ interface UserStore {
   /** Null until it has loaded. Read it with useAuthConfig. */
   authConfig: AuthConfig | null
   setAuthConfig: (config: AuthConfig) => void
+  /** What useTeamPlan loaded last. The plan is null when that failed. */
+  teamPlan: { team: string; plan: TeamPlan | null } | null
 }
 
 export const useUserStore = create<UserStore>((set) => ({
@@ -14,6 +16,7 @@ export const useUserStore = create<UserStore>((set) => ({
   setCurrentUser: (user) => set({ currentUser: user }),
   authConfig: null,
   setAuthConfig: (config) => set({ authConfig: config }),
+  teamPlan: null,
 }))
 
 /** Whether the person may change this team: its owner, admins and superusers. */

@@ -38,7 +38,7 @@ func planFor(p models.Plan) plan {
 		people,
 		count(p.MaxHTTPTunnels, "HTTP or WebSocket tunnel") + " at once",
 		count(p.MaxTCPTunnels, "TCP tunnel") + " at once",
-		"Reserved subdomains",
+		"Reserved subdomains, no plan limit",
 		count(p.MaxCustomDomains, "custom domain"),
 		data,
 	}

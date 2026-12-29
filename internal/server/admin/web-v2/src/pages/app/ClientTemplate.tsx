@@ -4,8 +4,10 @@ import { FileCode, LoaderCircle } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
+import NeedsTeamPlan from "@/components/NeedsTeamPlan"
 import Panel from "@/components/Panel"
 import YamlEditor from "@/components/YamlEditor"
+import { useTeamPlan } from "@/hooks/use-team-plan"
 import { useUserStore } from "@/lib/store"
 import type { ClientTemplate as ClientTemplateType } from "@/types"
 
@@ -22,6 +24,7 @@ groups:
 export default function ClientTemplate() {
   const { team } = useParams<{ team: string }>()
   const { currentUser } = useUserStore()
+  const plan = useTeamPlan(team)?.plan
   const canEdit = currentUser?.role !== "member"
 
   const [template, setTemplate] = useState("")
@@ -91,6 +94,15 @@ export default function ClientTemplate() {
     } finally {
       setSaving(false)
     }
+  }
+
+  if (plan?.id === "solo") {
+    return (
+      <NeedsTeamPlan title="Share one setup with your team">
+        Client templates give everyone the same tunnels and groups. They come
+        with the Team plan, along with invites and roles.
+      </NeedsTeamPlan>
+    )
   }
 
   if (loading) {

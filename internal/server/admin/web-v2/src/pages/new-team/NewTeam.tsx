@@ -103,7 +103,7 @@ export default function NewTeam() {
     <CreateTeamForm
       onCreated={(slug) =>
         // Without a plan the team cannot open tunnels yet.
-        openPage(`/${slug}/${config.billing_enabled ? "billing" : "overview"}`)
+        openPage(`/${slug}/${config.billing_enabled ? "choose-plan" : "overview"}`)
       }
     />
   )
