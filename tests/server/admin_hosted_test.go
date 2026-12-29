@@ -179,6 +179,9 @@ func TestHosted_SignedInPersonCreatesAndOwnsATeam(t *testing.T) {
 	if status, _, _ := callJSON(t, srv, "GET", "/signup", "", nil, ""); status != http.StatusOK {
 		t.Fatalf("expected the sign-up page to open signed out, got %d", status)
 	}
+	if _, _, resp := callJSON(t, srv, "GET", "/login", "", nil, ""); resp.Header.Get("Location") != "/" {
+		t.Fatalf("expected /login to lead to the sign-in page, got %q", resp.Header.Get("Location"))
+	}
 	status, body, _ := callJSON(t, srv, "POST", "/api/v1/team/", `{"name":"Acme"}`, session, "")
 	if status != http.StatusOK || body["slug"] != "acme" {
 		t.Fatalf("create team: status %d, body %v", status, body)

@@ -36,7 +36,7 @@ import { useTeamPlan } from "@/hooks/use-team-plan";
 import { openPage } from "@/lib/next";
 import { initials, personName } from "@/lib/people";
 import { errorText, request } from "@/lib/request";
-import { useUserStore } from "@/lib/store";
+import { useCanManage, useUserStore } from "@/lib/store";
 import { toast } from "sonner";
 import { Pagination } from "@/components/ui/pagination";
 import type { TeamInvite, TeamUser } from "@/types";
@@ -123,9 +123,7 @@ export default function UsersPage() {
     handlePageChange(1);
   }, [team, hosted]);
 
-  const canManage =
-    Boolean(currentUser) &&
-    (currentUser?.role !== "member" || currentUser.user.is_superuser);
+  const canManage = useCanManage();
 
   const getInvites = useCallback(async () => {
     if (!team || !hosted || !canManage) return;

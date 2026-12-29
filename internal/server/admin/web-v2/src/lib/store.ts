@@ -15,3 +15,11 @@ export const useUserStore = create<UserStore>((set) => ({
   authConfig: null,
   setAuthConfig: (config) => set({ authConfig: config }),
 }))
+
+/** Whether the person may change this team: its owner, admins and superusers. */
+export const useCanManage = () =>
+  useUserStore(
+    ({ currentUser }) =>
+      currentUser !== null &&
+      (currentUser.role !== "member" || currentUser.user.is_superuser),
+  )
