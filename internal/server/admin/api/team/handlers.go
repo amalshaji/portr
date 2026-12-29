@@ -10,6 +10,7 @@ import (
 	"github.com/amalshaji/portr/internal/server/admin/ratelimit"
 	"github.com/amalshaji/portr/internal/server/admin/services"
 	serverConfig "github.com/amalshaji/portr/internal/server/config"
+	"github.com/amalshaji/portr/internal/server/support"
 	"github.com/charmbracelet/log"
 	"github.com/gofiber/fiber/v2"
 	"github.com/gofiber/fiber/v2/middleware/session"
@@ -268,7 +269,7 @@ func teamNameError(c *fiber.Ctx, err error, failure string) error {
 	switch {
 	case errors.Is(err, services.ErrOwnsSuspendedTeam):
 		return c.Status(fiber.StatusForbidden).JSON(fiber.Map{
-			"error": "You own a suspended team, so you can't create another one. Contact support",
+			"error": "You own a suspended team, so you can't create another one. " + support.Contact(),
 			"code":  "team_suspended",
 		})
 	case errors.Is(err, services.ErrTeamNameRequired):

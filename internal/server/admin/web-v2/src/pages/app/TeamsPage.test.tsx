@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -9,6 +10,7 @@ import {
 import { MemoryRouter } from "react-router-dom"
 import TeamNotices from "@/components/TeamNotices"
 import { useUserStore } from "@/lib/store"
+import type { AuthConfig } from "@/types"
 import TeamsPage from "./TeamsPage"
 
 const acme = { id: 1, name: "Acme", slug: "acme" }
@@ -67,7 +69,7 @@ const choose = async (team: string, item: string) => {
 
 afterEach(() => {
   cleanup()
-  useUserStore.setState({ currentUser: null })
+  useUserStore.setState({ currentUser: null, authConfig: null })
   vi.unstubAllGlobals()
 })
 
@@ -104,6 +106,20 @@ describe("TeamsPage", () => {
     fireEvent.click(dialog.getByRole("button", { name: "Suspend team" }))
     expect(await screen.findByText("Reason: malware")).toBeInTheDocument()
     expect(screen.getByText(notice)).toBeInTheDocument()
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "deleted. Contact support to find out why.",
+    )
+    act(() =>
+      useUserStore.setState({
+        authConfig: { support_email: "help@example.com" } as AuthConfig,
+      }),
+    )
+    expect(
+      screen.getByRole("link", { name: "help@example.com" }),
+    ).toHaveAttribute("href", "mailto:help@example.com")
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "deleted. Write to help@example.com to find out why.",
+    )
     expect(fetchMock.mock.calls[1][0]).toBe("/api/v1/team/suspend")
     expect(JSON.parse(String(fetchMock.mock.calls[1][1]?.body))).toEqual({
       slug: "acme",

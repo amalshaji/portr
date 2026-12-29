@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -112,6 +113,20 @@ func TestRefusalsSayHowToGetMore(t *testing.T) {
 	} {
 		if err == nil || err.Error() != want {
 			t.Errorf("got %v, want %s", err, want)
+		}
+	}
+}
+
+func TestRefusalsNameTheSupportAddress(t *testing.T) {
+	t.Setenv("PORTR_SUPPORT_EMAIL", " help@example.com ")
+	team := Rules{Plan: models.PlanTeam, Limits: models.Plan{Name: "Team", MaxPeople: 10, MaxDataGB: 50}, Data: &Data{Used: 1, Limit: 1}}
+	suspended := Rules{Suspended: true}.RefuseTunnels()
+	if !errors.Is(suspended, ErrSuspended) || errors.Is(suspended, ErrNoPlan) {
+		t.Errorf("not recognised as suspended: %v", suspended)
+	}
+	for _, err := range []error{suspended, team.RefusePerson(10), team.RefuseTunnels()} {
+		if !strings.Contains(err.Error(), "Write to help@example.com") {
+			t.Errorf("no address in %q", err)
 		}
 	}
 }

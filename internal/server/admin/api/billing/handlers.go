@@ -166,7 +166,7 @@ func (h *Handler) Subscribe(c *fiber.Ctx) error {
 	var tooMany services.SoloTooManyPeopleError
 	switch {
 	case errors.Is(err, teamrules.ErrSuspended):
-		return fail(c, fiber.StatusForbidden, teamrules.ErrSuspended.Message)
+		return fail(c, fiber.StatusForbidden, teamrules.Suspended().Message)
 	case errors.Is(err, services.ErrRenewingNow):
 		return fail(c, fiber.StatusConflict, "Your plan renews within the hour. Change it after that.")
 	case errors.Is(err, services.ErrAlreadySubscribed):

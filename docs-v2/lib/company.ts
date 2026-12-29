@@ -18,7 +18,7 @@ export const COMPANY: Record<
   address: null,
   courtCity: null,
   phone: null,
-  supportEmail: null,
+  supportEmail: "support@portr.dev",
   grievanceOfficer: null,
   emailProvider: "Resend",
   backupProvider: null,

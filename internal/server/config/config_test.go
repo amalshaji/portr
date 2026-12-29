@@ -48,6 +48,17 @@ func TestValidateHosted(t *testing.T) {
 	}
 }
 
+func TestSupportEmailSetting(t *testing.T) {
+	admin := AdminConfig{Hosted: true, Debug: true, SMTP: SMTPConfig{Host: "smtp.example.com", From: "hello@example.com"}}
+	config := &Config{Transport: TransportWebSocket, Admin: admin, Database: DatabaseConfig{Driver: "sqlite"}}
+	for email, valid := range map[string]bool{"": true, "help@example.com": true, "help": false, "Help <help@example.com>": false} {
+		t.Setenv("PORTR_SUPPORT_EMAIL", email)
+		if err := config.validateHosted(); (err == nil) != valid {
+			t.Errorf("%q: valid = %v, got error %v", email, valid, err)
+		}
+	}
+}
+
 func TestHostedNeedsAPrivateDatabaseConnection(t *testing.T) {
 	for _, name := range []string{"PGSSLMODE", "PGHOST", "PGSSLROOTCERT"} {
 		t.Setenv(name, "")

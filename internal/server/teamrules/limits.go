@@ -5,6 +5,7 @@ import (
 
 	"github.com/amalshaji/portr/internal/constants"
 	"github.com/amalshaji/portr/internal/server/admin/models"
+	"github.com/amalshaji/portr/internal/server/support"
 )
 
 // CodePeopleLimit is the code of a refusal because the team is full.
@@ -79,7 +80,7 @@ func (r Rules) full(code, allowed string) *Refusal {
 		}
 		return &Refusal{code, fmt.Sprintf("The %s plan allows %s. The team's owner can move to the Team plan in the dashboard", r.Limits.Name, allowed)}
 	}
-	return &Refusal{code, fmt.Sprintf("The %s plan allows %s. Contact support if your team needs more", r.Limits.Name, allowed)}
+	return &Refusal{code, fmt.Sprintf("The %s plan allows %s. %s if your team needs more", r.Limits.Name, allowed, support.Contact())}
 }
 
 func count(number int, thing string) string {
