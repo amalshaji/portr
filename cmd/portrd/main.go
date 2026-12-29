@@ -115,6 +115,16 @@ func newApp() *cli.App {
 				},
 			},
 			{
+				Name:  "check-payments",
+				Usage: "Print a problem with a hosted server's payments, or nothing",
+				Action: func(c *cli.Context) error {
+					cfg := configpkg.Load("")
+					database := db.New(&cfg.Database)
+					database.Connect()
+					return checkPayments(c.Context, database.Conn, c.App.Writer)
+				},
+			},
+			{
 				Name:      "refund",
 				Usage:     "Give a hosted team's payment back",
 				ArgsUsage: "<payment id, such as pay_123>",
@@ -251,6 +261,19 @@ func givePlan(ctx context.Context, database *gorm.DB, slug, plan, lastDay string
 	}
 	log.Info("Changed the plan given to the team", "team", team.Slug, "plan", plan, "last_day", lastDay)
 	return nil
+}
+
+// checkPayments is for the server's monitoring, which sends the output to another
+// company. It must not name a team, a payment or a subscription.
+func checkPayments(ctx context.Context, database *gorm.DB, out io.Writer) error {
+	missing, err := services.MissingPaymentMessages(ctx, database)
+	if err != nil {
+		return fmt.Errorf("failed to check payments: %w", err)
+	}
+	if missing > 0 {
+		_, err = fmt.Fprintf(out, "%dx no message from Razorpay about a payment that was due\n", missing)
+	}
+	return err
 }
 
 // refund shows a payment and gives it back only after a typed yes, because a

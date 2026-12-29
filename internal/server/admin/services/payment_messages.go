@@ -104,7 +104,7 @@ func (s *PaymentMessageService) Handle(ctx context.Context, body []byte, signatu
 	}
 	var message paymentMessage
 	if err := json.Unmarshal(body, &message); err != nil {
-		log.Error("Could not read a payment message", "error", err)
+		log.Error("Could not read a payment message", "alert", "payments", "error", err)
 		return nil
 	}
 	if !strings.HasPrefix(message.Event, "subscription.") {
@@ -124,7 +124,7 @@ func (s *PaymentMessageService) Handle(ctx context.Context, body []byte, signatu
 	}
 	// The message itself is saved. An hourly job tries this again.
 	if err := s.settle(ctx, teamID); err != nil {
-		log.Error("Failed to end replaced subscriptions", "team_id", teamID, "error", err)
+		log.Error("Failed to end replaced subscriptions", "alert", "payments", "team_id", teamID, "error", err)
 	}
 	return nil
 }
@@ -149,7 +149,7 @@ func apply(tx *gorm.DB, message *paymentMessage, teamID uint, plan string) error
 		return err
 	}
 	if subscription.TeamID != teamID {
-		log.Error("Ignored a payment message that moves a subscription to another team", "subscription", entity.ID, "team_id", subscription.TeamID)
+		log.Error("Ignored a payment message that moves a subscription to another team", "alert", "payments", "subscription", entity.ID, "team_id", subscription.TeamID)
 		return nil
 	}
 
@@ -157,7 +157,7 @@ func apply(tx *gorm.DB, message *paymentMessage, teamID uint, plan string) error
 		subscription.Status, subscription.StatusAt, subscription.Plan = entity.Status, sentAt, plan
 	}
 	if teamGone && canCharge(&subscription) {
-		log.Error("A deleted team has a subscription that can still charge, cancel it in Razorpay", "subscription", entity.ID, "team_id", teamID)
+		log.Error("A deleted team has a subscription that can still charge, cancel it in Razorpay", "alert", "payments", "subscription", entity.ID, "team_id", teamID)
 	}
 	// An authorized payment has not been taken yet.
 	payment := &message.Payload.Payment.Entity
@@ -194,7 +194,7 @@ func apply(tx *gorm.DB, message *paymentMessage, teamID uint, plan string) error
 			}
 		}
 	} else if message.Event == "subscription.charged" {
-		log.Error("Ignored a charge without a payment that was taken", "subscription", entity.ID, "payment", payment.ID, "status", payment.Status)
+		log.Error("Ignored a charge without a payment that was taken", "alert", "payments", "subscription", entity.ID, "payment", payment.ID, "status", payment.Status)
 	}
 	if subscription.StartsAt != nil && subscription.PaidUntil == nil && isApproved(subscription.Status) {
 		subscription.PaidUntil = subscription.StartsAt
@@ -232,7 +232,7 @@ func warnIfReplaced(tx *gorm.DB, subscription *models.Subscription, paymentID st
 	}
 	for i := range newer {
 		if isApproved(newer[i].Status) {
-			log.Error("A replaced subscription was charged, refund the payment", "team_id", subscription.TeamID, "payment", paymentID, "subscription", subscription.RazorpayID)
+			log.Error("A replaced subscription was charged, refund the payment", "alert", "payments", "team_id", subscription.TeamID, "payment", paymentID, "subscription", subscription.RazorpayID)
 		}
 	}
 	return nil

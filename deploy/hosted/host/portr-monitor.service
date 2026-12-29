@@ -1,9 +1,11 @@
 [Unit]
-Description=Check Portr's server, database and certificates
+Description=Check Portr's server, database, certificates and payments
 After=docker.service network-online.target
 Wants=network-online.target
 
 [Service]
 Type=oneshot
-ExecStart=/opt/portr/deploy/hosted/monitor.sh server database certificates
+ExecStart=/opt/portr/deploy/hosted/monitor.sh server database certificates payments
+StateDirectory=portr-monitor
+StateDirectoryMode=0700
 TimeoutStartSec=4min

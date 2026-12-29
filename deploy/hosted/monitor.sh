@@ -15,6 +15,7 @@ set +a
 DISK_LIMIT="${DISK_LIMIT:-85}"
 MEMORY_LIMIT="${MEMORY_LIMIT:-90}"
 CERTIFICATE_DAYS="${CERTIFICATE_DAYS:-10}"
+STATE_DIRECTORY="${STATE_DIRECTORY:-/var/lib/portr-monitor}"
 
 # Each check prints one line per problem and nothing when all is well.
 
@@ -61,12 +62,40 @@ check_email() {
 	fi
 }
 
+# Without Razorpay's keys, as in the beta, there are no payments to check.
+takes_payments() {
+	grep -qE '^PORTR_RAZORPAY_KEY_ID=.' server.env 2>/dev/null
+}
+
+# The monitoring service is another company, so tell it only the kind of problem
+# and how often. The ids are in the log and in payment-problems.
+check_payments() {
+	local log="$STATE_DIRECTORY/payment-log" problems="$STATE_DIRECTORY/payment-problems"
+	docker compose exec -T dashboard ./portrd check-payments 2>/dev/null ||
+		echo "could not look for missing payment messages"
+
+	# An error is logged once, so keep it until staff delete the file. The place in
+	# the log moves on only after the errors are saved.
+	mkdir -p "$STATE_DIRECTORY"
+	touch "$problems"
+	[ ! -f "$log" ] || cp "$log" "$log.new"
+	if journalctl --quiet --output=cat --cursor-file="$log.new" CONTAINER_NAME=portr-dashboard-1 >"$log.lines" &&
+		{ grep -E '^[0-9/]+ [0-9:]+ ERRO [^=]+ alert=payments( |$)' "$log.lines" >>"$problems" || [ $? = 1 ]; }; then
+		[ ! -f "$log.new" ] || mv "$log.new" "$log"
+	else
+		echo "could not read the dashboard's log"
+	fi
+	rm -f "$log.lines"
+	sed -E 's/^[^ ]+ [^ ]+ ERRO ([^=]+) alert=payments.*/\1/' "$problems" | sort | uniq -c | sed -E 's/^ *([0-9]+) /\1x /'
+}
+
 failed=0
 for check in "$@"; do
 	if ! declare -F "check_$check" >/dev/null; then
 		echo "unknown check: $check" >&2
 		exit 2
 	fi
+	[ "$check" != payments ] || takes_payments || continue
 	problems="$("check_$check")"
 	heartbeat="HEARTBEAT_${check^^}"
 	url="${!heartbeat:-}"

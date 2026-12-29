@@ -125,7 +125,7 @@ func (s *SubscriptionService) cancel(ctx context.Context, row *models.Subscripti
 	current, err := s.razorpay.GetSubscription(ctx, row.RazorpayID)
 	if errors.Is(err, ErrRazorpayNotFound) {
 		// Made with other API keys, such as test keys, so these cannot reach it.
-		log.Error("Razorpay does not know a subscription that has to end", "team_id", row.TeamID, "subscription", row.RazorpayID)
+		log.Error("Razorpay does not know a subscription that has to end", "alert", "payments", "team_id", row.TeamID, "subscription", row.RazorpayID)
 		return s.saveStatus(ctx, row, "cancelled")
 	}
 	if err == nil && !slices.Contains(finalStatuses, current.Status) {

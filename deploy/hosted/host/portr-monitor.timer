@@ -1,5 +1,5 @@
 [Unit]
-Description=Check Portr's server, database and certificates every 5 minutes
+Description=Check Portr's server, database, certificates and payments every 5 minutes
 
 [Timer]
 OnCalendar=*:0/5
