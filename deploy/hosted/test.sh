@@ -10,6 +10,7 @@ project="portr-test-$$"
 cleanup() {
 	docker rm -f "$project-old" "$project-new" "$project-store" >/dev/null 2>&1 || true
 	docker network rm "$project" >/dev/null 2>&1 || true
+	[ -z "${heartbeats:-}" ] || kill "$heartbeats" 2>/dev/null || true
 	rm -rf "$work"
 }
 trap cleanup EXIT
@@ -22,7 +23,7 @@ fi
 echo "== compose.yaml"
 cp "$here/compose.yaml" "$work/"
 for name in server caddy backup; do cp "$here/$name.env.example" "$work/$name.env"; done
-DASHBOARD_VERSION=1.0.0 TUNNEL_VERSION=1.0.0 docker compose -f "$work/compose.yaml" --profile backup config >"$work/config"
+DASHBOARD_VERSION=1.0.0 TUNNEL_VERSION=1.0.0 docker compose -f "$work/compose.yaml" --profile backup --profile canary config >"$work/config"
 tunnel="$(sed -n '/^  tunnel:/,/^  [a-z]/p' "$work/config")"
 for limit in PORTR_MAX_TCP_CONNECTIONS_PER_TUNNEL PORTR_MAX_HTTP_REQUESTS_PER_TUNNEL PORTR_MAX_CLIENTS_PER_TUNNEL; do
 	# The tunnel server enforces the limits. Missing or 0 means no limit.
@@ -105,5 +106,35 @@ if run "${restore[@]}" 2>/dev/null; then
 	echo "restore overwrote a database that has data" >&2
 	exit 1
 fi
+
+echo "== monitor.sh reports a failure"
+cat >"$work/heartbeats.py" <<'PY'
+import http.server, sys
+
+class Heartbeats(http.server.BaseHTTPRequestHandler):
+    def do_POST(self):
+        body = self.rfile.read(int(self.headers["Content-Length"])).decode()
+        with open(sys.argv[1] + "/heartbeats", "a") as file:
+            print(self.path, body, file=file)
+        self.send_response(200)
+        self.end_headers()
+
+server = http.server.HTTPServer(("127.0.0.1", 0), Heartbeats)
+with open(sys.argv[1] + "/port", "w") as file:
+    print(server.server_port, file=file)
+server.serve_forever()
+PY
+python3 "$work/heartbeats.py" "$work" &
+heartbeats=$!
+until [ -s "$work/port" ]; do sleep 0.1; done
+cp "$here/monitor.sh" "$work/"
+# There is no Portr project in this folder, so its services are missing.
+if (cd "$work" && DASHBOARD_VERSION=1.0.0 TUNNEL_VERSION=1.0.0 COMPOSE_PROJECT_NAME="$project" \
+	HEARTBEAT_SERVER="http://127.0.0.1:$(cat port)/server" ./monitor.sh server 2>/dev/null); then
+	echo "monitor.sh passed without a running server" >&2
+	exit 1
+fi
+grep -q '^/server/fail .*' "$work/heartbeats"
+grep -q 'caddy is not created' "$work/heartbeats"
 
 echo "ok"

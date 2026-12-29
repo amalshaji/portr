@@ -31,13 +31,12 @@ install -Dm644 "$here/sshd.conf" /etc/ssh/sshd_config.d/00-portr.conf
 install -Dm644 "$here/journald.conf" /etc/systemd/journald.conf.d/portr.conf
 install -Dm644 "$here/sysctl.conf" /etc/sysctl.d/60-portr.conf
 install -Dm644 "$here/apt.conf" /etc/apt/apt.conf.d/20auto-upgrades
-install -Dm644 "$here/portr-backup.service" /etc/systemd/system/portr-backup.service
-install -Dm644 "$here/portr-backup.timer" /etc/systemd/system/portr-backup.timer
+install -m644 "$here"/portr-*.service "$here"/portr-*.timer /etc/systemd/system/
 sshd -t
 sysctl --quiet --system
 
 systemctl daemon-reload
 systemctl reload-or-restart ssh
 systemctl restart systemd-journald
-systemctl enable --now docker portr-backup.timer
+systemctl enable --now docker portr-backup.timer portr-monitor.timer portr-monitor-email.timer
 echo "ready"
