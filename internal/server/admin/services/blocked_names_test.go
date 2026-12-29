@@ -52,7 +52,7 @@ func TestAgreedNamesAreBlocked(t *testing.T) {
 
 // A name that is not written the way names are stored would never match.
 func TestBlockedNamesAreValidSubdomains(t *testing.T) {
-	for _, list := range [][]string{blockedNames, blockedBrands, lureWords, reservedTeamSlugs} {
+	for _, list := range [][]string{blockedNames, blockedBrands, lureWords, signOutNames, reservedTeamSlugs} {
 		for _, name := range list {
 			if utils.ValidateSubdomain(name) != nil {
 				t.Errorf("%q can never match", name)

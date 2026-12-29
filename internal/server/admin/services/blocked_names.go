@@ -17,10 +17,10 @@ const BlockedSubdomainMessage = "This subdomain can't be used, because it could 
 var blockedNames = []string{
 	"administrator", "autoconfig", "autodiscover", "broadcasthost", "cdn",
 	"checkout", "console", "dns", "email", "ftp", "gateway", "hostmaster",
-	"imap", "internal", "isatap", "localdomain", "localhost", "log-in", "log-out", "logoff", "logon",
+	"imap", "internal", "isatap", "localdomain", "localhost", "log-in", "logon",
 	"mail", "mx", "ns", "ns1", "ns2", "oauth", "password", "pay", "payment",
 	"payments", "pop", "pop3", "postmaster", "proxy", "register", "root",
-	"secure", "sign-in", "sign-out", "sign-up", "signin", "signout", "smtp", "ssh", "sso", "system",
+	"secure", "sign-in", "sign-up", "signin", "smtp", "ssh", "sso", "system",
 	"tunnel", "tunnels", "uptime", "verify", "vpn", "webmail", "webmaster", "wpad", "ws",
 }
 
@@ -49,6 +49,9 @@ var lureWords = []string{
 	"verification", "verify", "wallet",
 }
 
+// signOutNames are other ways to write logout.
+var signOutNames = []string{"log-out", "logoff", "sign-out", "signout"}
+
 var lookalikeDigits = strings.NewReplacer("0", "o", "1", "l", "3", "e", "4", "a", "5", "s", "7", "t")
 
 // IsBlockedSubdomain reports whether hosted servers refuse a name that is
@@ -57,6 +60,7 @@ func IsBlockedSubdomain(name string) bool {
 	return slices.Contains(blockedNames, name) ||
 		slices.Contains(reservedTeamSlugs, name) ||
 		strings.HasPrefix(name, "xn--") || // shows as other letters in a browser
+		slices.Contains(signOutNames, name) ||
 		imitatesPortr(name) || imitatesPortr(lookalikeDigits.Replace(name)) ||
 		imitatesBrand(name) || imitatesBrand(lookalikeDigits.Replace(name))
 }
