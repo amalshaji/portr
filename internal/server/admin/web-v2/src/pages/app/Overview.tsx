@@ -1,6 +1,5 @@
-import { Fragment } from "react"
 import { Link, useParams } from "react-router-dom"
-import { ArrowRight, ExternalLink, Globe2, Terminal } from "lucide-react"
+import { ArrowRight, ExternalLink } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import GuidedSetup from "@/components/GuidedSetup"
@@ -9,66 +8,45 @@ import RouteLine, {
   connectionRouteName,
   connectionRouteState,
 } from "@/components/RouteLine"
+import Stats from "@/components/Stats"
 import { useSetupScript, useTeamOverview } from "@/hooks/use-team-overview"
 import { relativeTime } from "@/lib/humanize"
-import { cn } from "@/lib/utils"
 
-/** The page's anchor in both states: eyebrow, display headline, actions, and a
- *  strip along the bottom — the tunnel diagram on first run, the workspace
- *  readouts once the team has connected. */
-function Hero({
-  team,
-  eyebrow,
+/** The page's headline in both states, with its actions beside it. */
+function PageHead({
   title,
   description,
   children,
 }: {
-  team?: string
-  eyebrow: string
   title: string
   description: string
-  children: React.ReactNode
+  children?: React.ReactNode
 }) {
   return (
-    <section className="dark overflow-hidden rounded-lg border border-border bg-[var(--portr-night-deep)] text-foreground">
-      <div className="grid gap-8 p-6 sm:p-8 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-start">
-        <div className="max-w-2xl">
-          <p className="eyebrow flex items-center gap-2">
-            <span className="size-1.5 rounded-full bg-signal-live" />
-            {eyebrow}
-          </p>
-          <h2 className="mt-4 max-w-xl text-[clamp(2rem,4vw,3.25rem)] leading-[1.04] font-semibold">
-            {title}
-          </h2>
-          <p className="mt-4 max-w-lg text-sm leading-6 text-muted-foreground">
-            {description}
-          </p>
-        </div>
-
-        <div className="flex flex-wrap gap-2 lg:justify-end">
-          <Button asChild>
-            <Link to={`/${team}/connections`}>
-              View connections
-              <ArrowRight className="size-4" />
-            </Link>
-          </Button>
-          <Button asChild variant="outline">
-            <a
-              href="https://portr.dev/docs/client"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Client docs
-              <ExternalLink className="size-3.5" />
-            </a>
-          </Button>
-        </div>
+    <div className="flex flex-wrap items-end justify-between gap-5 pt-3 pb-1">
+      <div>
+        <h2 className="text-[clamp(1.9rem,4vw,2.75rem)] leading-[1.05] font-semibold tracking-[-0.03em]">
+          {title}
+        </h2>
+        <p className="mt-3 max-w-[58ch] text-muted-foreground">{description}</p>
       </div>
+      {children}
+    </div>
+  )
+}
 
-      <div className="border-t border-border bg-card/40 px-6 py-5 sm:px-8">
-        {children}
-      </div>
-    </section>
+function DocsLink() {
+  return (
+    <Button asChild variant="outline">
+      <a
+        href="https://portr.dev/docs/client"
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        Client docs
+        <ExternalLink className="size-3.5" />
+      </a>
+    </Button>
   )
 }
 
@@ -104,10 +82,10 @@ export default function Overview() {
       <div className="space-y-6">
         <div className="grid gap-3 sm:grid-cols-3">
           {[0, 1, 2].map((item) => (
-            <Skeleton key={item} className="h-20 rounded-md" />
+            <Skeleton key={item} className="h-20 rounded-xl" />
           ))}
         </div>
-        <Skeleton className="h-56 rounded-md" />
+        <Skeleton className="h-56 rounded-xl" />
       </div>
     )
   }
@@ -116,79 +94,12 @@ export default function Overview() {
   if (totalConnections === 0) {
     return (
       <div className="space-y-6">
-        <Hero
-          team={team}
-          eyebrow={`${team || "Workspace"} setup`}
+        <PageHead
           title="Bring your first tunnel online"
           description="Install the Portr client, connect it to this workspace, then turn any local service into a shareable endpoint."
         >
-          <div
-            aria-label="Tunnel route from local service through Portr to a public URL"
-            className="overflow-x-auto"
-          >
-            <div className="grid min-w-[34rem] grid-cols-[1fr_auto_1fr_auto_1fr] items-center gap-3">
-              {[
-                {
-                  Icon: Terminal,
-                  title: "Local service",
-                  detail: "localhost",
-                  mono: true,
-                },
-                {
-                  Icon: null,
-                  title: "Portr relay",
-                  detail: "Encrypted route",
-                  mono: false,
-                },
-                {
-                  Icon: Globe2,
-                  title: "Public URL",
-                  detail: "Shareable endpoint",
-                  mono: false,
-                },
-              ].map(({ Icon, title, detail, mono }, index) => (
-                <Fragment key={title}>
-                  {index > 0 && (
-                    <ArrowRight className="size-4 text-signal-live/60" />
-                  )}
-                  <div
-                    className={cn(
-                      "flex items-center gap-3 rounded-md border p-3.5",
-                      Icon
-                        ? "border-border bg-background/40"
-                        : "border-signal-live/25 bg-signal-live/10",
-                    )}
-                  >
-                    <span className="flex size-9 shrink-0 items-center justify-center rounded-sm bg-[var(--portr-night-deep)] text-muted-foreground">
-                      {Icon ? (
-                        <Icon className="size-4" />
-                      ) : (
-                        <img
-                          src={`${import.meta.env.BASE_URL}portr-mark.svg`}
-                          alt=""
-                          className="size-6"
-                        />
-                      )}
-                    </span>
-                    <span className="min-w-0">
-                      <span className="block text-xs font-semibold">
-                        {title}
-                      </span>
-                      <span
-                        className={cn(
-                          "block text-[0.65rem] text-muted-foreground",
-                          mono && "data",
-                        )}
-                      >
-                        {detail}
-                      </span>
-                    </span>
-                  </div>
-                </Fragment>
-              ))}
-            </div>
-          </div>
-        </Hero>
+          <DocsLink />
+        </PageHead>
 
         <FirstRunSetup team={team} />
       </div>
@@ -203,9 +114,7 @@ export default function Overview() {
 
   return (
     <div className="space-y-6">
-      <Hero
-        team={team}
-        eyebrow={`${team || "Workspace"} workspace`}
+      <PageHead
         title={
           activeConnections === 0
             ? "No tunnels running right now"
@@ -219,26 +128,26 @@ export default function Overview() {
             : "Live routes are serving traffic through this workspace right now."
         }
       >
-        <dl className="grid gap-3 sm:grid-cols-3">
-          {readouts.map(({ label, value }) => (
-            <div
-              key={label}
-              className="rounded-md border border-border bg-background/40 p-3.5"
-            >
-              <dt className="eyebrow">{label}</dt>
-              <dd className="tabular mt-1 font-display text-2xl font-semibold">
-                {value}
-              </dd>
-            </div>
-          ))}
-        </dl>
-      </Hero>
+        <div className="flex flex-wrap gap-2">
+          <Button asChild>
+            <Link to={`/${team}/connections`}>View connections</Link>
+          </Button>
+          <DocsLink />
+        </div>
+      </PageHead>
+
+      <Stats items={readouts} />
 
       <Panel
         title="Recent routes"
         flush
         action={
-          <Button asChild variant="ghost" size="sm">
+          <Button
+            asChild
+            variant="ghost"
+            size="sm"
+            className="-my-1 text-muted-foreground"
+          >
             <Link to={`/${team}/connections`}>
               All connections
               <ArrowRight className="size-3.5" />
@@ -255,14 +164,14 @@ export default function Overview() {
             {connections.map((connection) => (
               <li
                 key={connection.id}
-                className="flex items-center gap-4 px-4 py-3.5"
+                className="flex items-center gap-4 px-5 py-3.5"
               >
                 <RouteLine
                   name={connectionRouteName(connection)}
                   state={connectionRouteState(connection)}
-                  className="min-w-0 max-w-2xl flex-1"
+                  className="flex-1"
                 />
-                <span className="data w-20 shrink-0 text-right text-xs text-muted-foreground">
+                <span className="w-20 shrink-0 text-right text-sm text-muted-foreground">
                   {relativeTime(connection.started_at ?? connection.created_at)}
                 </span>
               </li>
@@ -274,13 +183,13 @@ export default function Overview() {
       <Panel flush>
         <Link
           to={`/${team}/connect`}
-          className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left outline-none transition-colors hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring"
+          className="flex w-full items-center justify-between gap-3 px-5 py-4 text-left transition-colors -outline-offset-2 hover:bg-subtle"
         >
           <span>
-            <span className="block text-sm font-semibold">
+            <span className="block font-medium">
               Connect another machine
             </span>
-            <span className="block text-xs text-muted-foreground">
+            <span className="block text-sm text-muted-foreground">
               Install the client and authenticate it against this team.
             </span>
           </span>

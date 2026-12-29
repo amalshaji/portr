@@ -53,7 +53,7 @@ export function Pagination({
   const visiblePages = getVisiblePages();
 
   return (
-    <div className="flex items-center justify-center space-x-2">
+    <div className="flex items-center justify-center gap-1 sm:gap-2">
       <Button
         variant="outline"
         size="sm"
@@ -61,12 +61,12 @@ export function Pagination({
         disabled={currentPage <= 1}
       >
         <ChevronLeft className="h-4 w-4" />
-        Previous
+        <span className="max-sm:sr-only">Previous</span>
       </Button>
 
       {visiblePages.map((page, index) =>
         page === "ellipsis" ? (
-          <div key={`ellipsis-${index}`} className="flex items-center px-3">
+          <div key={`ellipsis-${index}`} className="flex items-center px-1 sm:px-3">
             <MoreHorizontal className="h-4 w-4" />
           </div>
         ) : (
@@ -75,7 +75,7 @@ export function Pagination({
             variant={page === currentPage ? "default" : "outline"}
             size="sm"
             onClick={() => onPageChange(page)}
-            className="w-10"
+            className="w-9 sm:w-10"
           >
             {page}
           </Button>
@@ -88,7 +88,7 @@ export function Pagination({
         onClick={() => onPageChange(currentPage + 1)}
         disabled={currentPage >= totalPages}
       >
-        Next
+        <span className="max-sm:sr-only">Next</span>
         <ChevronRight className="h-4 w-4" />
       </Button>
     </div>

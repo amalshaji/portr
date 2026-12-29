@@ -133,7 +133,7 @@ export default function UsersPage() {
       <div className="space-y-5">
         <div className="flex items-center justify-between gap-3">
           <p className="text-sm text-muted-foreground">
-            People with access to <span className="data">{team}</span> and what
+            People with access to {team} and what
             they can do.
           </p>
           <Button
@@ -162,7 +162,7 @@ export default function UsersPage() {
                     <TableRow key={index}>
                       <TableCell>
                         <div className="flex items-center gap-3">
-                          <Skeleton className="size-8 rounded-sm" />
+                          <Skeleton className="size-8 rounded-full" />
                           <div className="space-y-1.5">
                             <Skeleton className="h-3.5 w-32" />
                             <Skeleton className="h-3 w-44" />
@@ -202,7 +202,7 @@ export default function UsersPage() {
                     <TableRow key={teamUser.id}>
                       <TableCell>
                         <div className="flex items-center gap-3">
-                          <div className="flex size-8 items-center justify-center overflow-hidden rounded-sm bg-muted">
+                          <div className="flex size-8 items-center justify-center overflow-hidden rounded-full border bg-muted">
                             {teamUser.user.github_user?.github_avatar_url ? (
                               <img
                                 src={
@@ -212,7 +212,7 @@ export default function UsersPage() {
                                 className="size-8 object-cover"
                               />
                             ) : (
-                              <span className="data text-xs font-semibold">
+                              <span className="text-xs font-medium">
                                 {teamUser.user.first_name
                                   ? teamUser.user.first_name
                                       .charAt(0)
@@ -229,7 +229,7 @@ export default function UsersPage() {
                                   }`
                                 : teamUser.user.email}
                             </p>
-                            <p className="data flex items-center gap-1 truncate text-xs text-muted-foreground">
+                            <p className="flex items-center gap-1 truncate text-xs text-muted-foreground">
                               <Mail className="size-3 shrink-0" />
                               {teamUser.user.email}
                             </p>

@@ -23,6 +23,7 @@ import {
 } from "lucide-react"
 import AppLayout from "@/components/AppLayout"
 import NewTeamDialog from "@/components/NewTeamDialog"
+import PortrMark from "@/components/PortrMark"
 import SidebarLink from "@/components/SidebarLink"
 import TeamSelector from "@/components/TeamSelector"
 import ThemeToggle from "@/components/ThemeToggle"
@@ -125,7 +126,7 @@ export default function AppPage() {
     items: typeof operateNav,
   ) => (
     <SidebarGroup className="pt-1 first:pt-2">
-      <SidebarGroupLabel className="eyebrow h-6 px-2.5">
+      <SidebarGroupLabel className="h-7 px-2.5 font-normal text-muted-foreground">
         {label}
       </SidebarGroupLabel>
       <SidebarGroupContent>
@@ -157,15 +158,9 @@ export default function AppPage() {
           aria-label="Portr overview"
           className="flex h-9 items-center gap-2.5 rounded-md px-2 outline-none transition-colors hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-sidebar-ring group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0"
         >
-          <span className="flex size-7 shrink-0 items-center justify-center rounded-sm bg-[var(--portr-night-deep)]">
-            <img
-              src={`${import.meta.env.BASE_URL}portr-mark.svg`}
-              alt=""
-              className="size-5"
-            />
-          </span>
+          <PortrMark />
           <span className="min-w-0 group-data-[collapsible=icon]:hidden">
-            <span className="block text-sm font-semibold tracking-tight text-foreground">
+            <span className="block text-[15px] font-semibold tracking-tight">
               Portr
             </span>
           </span>
@@ -179,7 +174,7 @@ export default function AppPage() {
 
         {currentUser?.user?.is_superuser && (
           <SidebarGroup className="pt-1">
-            <SidebarGroupLabel className="eyebrow h-6 px-2.5">
+            <SidebarGroupLabel className="h-7 px-2.5 font-normal text-muted-foreground">
               Admin
             </SidebarGroupLabel>
             <SidebarGroupContent>
@@ -188,7 +183,7 @@ export default function AppPage() {
                   <SidebarMenuButton
                     onClick={() => setNewTeamDialogOpen(true)}
                     tooltip="New team"
-                    className="h-9 gap-2.5 rounded-md px-2.5 text-sidebar-foreground/75"
+                    className="h-9 gap-2.5 rounded-md px-2.5 text-muted-foreground"
                   >
                     <PlusCircle className="size-4" />
                     <span>New team</span>
@@ -218,7 +213,7 @@ export default function AppPage() {
             <Button
               variant="ghost"
               asChild
-              className="h-9 w-full justify-start gap-2.5 rounded-md px-2.5 text-sm font-normal text-sidebar-foreground/75"
+              className="h-9 w-full justify-start gap-2.5 rounded-md px-2.5 text-sm font-normal text-muted-foreground"
             >
               <a
                 href="https://portr.dev/docs"
@@ -235,7 +230,7 @@ export default function AppPage() {
 
       <SidebarFooter className="gap-2 border-t border-sidebar-border p-2.5">
         <div className="flex items-center justify-between gap-2 group-data-[collapsible=icon]:hidden">
-          <span className="eyebrow">Theme</span>
+          <span className="pl-2 text-xs text-muted-foreground">Theme</span>
           <ThemeToggle />
         </div>
 
@@ -250,14 +245,14 @@ export default function AppPage() {
                 >
                   <div className="flex min-w-0 flex-1 items-center gap-2.5">
                     <div className="relative size-7 shrink-0">
-                      <div className="flex size-7 items-center justify-center rounded-sm bg-sidebar-primary text-sidebar-primary-foreground">
-                        <span className="data text-[0.65rem] font-semibold">
+                      <div className="flex size-7 items-center justify-center rounded-md bg-muted">
+                        <span className="text-[11px] font-semibold">
                           {avatarInitial}
                         </span>
                       </div>
                       {currentUser?.user?.github_user?.github_avatar_url && (
                         <img
-                          className="absolute inset-0 size-7 rounded-sm border object-cover bg-muted"
+                          className="absolute inset-0 size-7 rounded-md border object-cover bg-muted"
                           src={
                             currentUser.user.github_user.github_avatar_url
                           }
@@ -269,10 +264,10 @@ export default function AppPage() {
                       )}
                     </div>
                     <div className="min-w-0 flex-1 text-left group-data-[collapsible=icon]:hidden">
-                      <span className="block truncate text-xs font-medium">
+                      <span className="block truncate text-sm leading-4 font-medium">
                         {displayName}
                       </span>
-                      <span className="data block truncate text-[0.65rem] font-normal text-muted-foreground">
+                      <span className="block truncate text-xs leading-4 font-normal text-muted-foreground">
                         {currentUser?.user?.email || "Account"}
                       </span>
                     </div>

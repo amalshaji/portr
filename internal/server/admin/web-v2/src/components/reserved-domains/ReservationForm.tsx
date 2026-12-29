@@ -58,7 +58,7 @@ export function ReservationForm({
             Only your current team credential can use a name reserved here.
           </p>
         </div>
-        <p className="data shrink-0 text-xs text-muted-foreground">
+        <p className="shrink-0 text-sm text-muted-foreground tabular-nums">
           {count} / {limit}
         </p>
       </div>
@@ -95,15 +95,14 @@ export function ReservationForm({
               autoComplete="off"
               spellCheck={false}
               placeholder="my-project"
-              className="h-10 min-w-0 flex-1 bg-transparent px-3 font-mono text-sm outline-none placeholder:font-sans placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50"
+              className="h-8 min-w-0 flex-1 bg-transparent px-3 text-sm outline-none pointer-coarse:h-10 max-sm:text-base placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50"
             />
-            <span className="flex max-w-[55%] items-center border-l bg-muted/50 px-3 font-mono text-sm text-muted-foreground">
+            <span className="flex max-w-[55%] items-center border-l bg-subtle px-3 text-sm text-muted-foreground">
               .{baseDomain || "domain"}
             </span>
           </div>
           <Button
             type="submit"
-            className="h-10 sm:min-w-28"
             disabled={loading || submitting || atLimit || Boolean(validationError)}
           >
             {submitting ? <LoaderCircle className="animate-spin" /> : <Plus />}

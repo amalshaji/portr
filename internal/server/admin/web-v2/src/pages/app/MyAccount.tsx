@@ -303,7 +303,7 @@ export default function MyAccount() {
         description={
           <>
             Authenticates the Portr client against{" "}
-            <span className="data">{team}</span>.
+            {team}.
           </>
         }
       >
@@ -316,7 +316,7 @@ export default function MyAccount() {
               readOnly
               aria-label="Client secret key"
               value={secretKey}
-              className="data pr-10 text-sm"
+              className="pr-10 font-mono text-[13px] max-sm:text-base"
             />
             <Button
               variant="ghost"
@@ -335,8 +335,6 @@ export default function MyAccount() {
           </div>
           <Button
             variant="outline"
-            size="sm"
-            className="h-9"
             onClick={copySecretKey}
           >
             <Copy className="size-4" />

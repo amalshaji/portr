@@ -1,16 +1,16 @@
 import { useState } from "react"
 import {
   Check,
-  Copy,
   ExternalLink,
   LoaderCircle,
   RefreshCw,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
+import Command from "@/components/Command"
 import SegmentedControl from "@/components/SegmentedControl"
 import type { SetupState } from "@/hooks/use-team-overview"
-import { cn, copyCodeToClipboard } from "@/lib/utils"
+import { cn } from "@/lib/utils"
 
 type InstallMethod = "script" | "homebrew"
 
@@ -47,37 +47,6 @@ const steps = [
   },
 ]
 
-function CommandBlock({
-  command,
-  copyLabel,
-}: {
-  command: string
-  copyLabel: string
-}) {
-  return (
-    <div className="dark relative overflow-hidden rounded-md border border-border bg-[var(--portr-night-deep)]">
-      <div className="flex min-h-12 items-center gap-3 px-3.5 py-3 pr-12">
-        <span className="data shrink-0 select-none text-xs text-signal-live">
-          $
-        </span>
-        <code className="min-w-0 overflow-x-auto whitespace-nowrap text-[0.8rem] leading-6 text-foreground">
-          {command}
-        </code>
-      </div>
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon"
-        aria-label={copyLabel}
-        className="absolute top-1.5 right-1.5 size-8 text-muted-foreground hover:text-foreground"
-        onClick={() => copyCodeToClipboard(command)}
-      >
-        <Copy className="size-4" />
-      </Button>
-    </div>
-  )
-}
-
 function ClientSetup({
   team,
   setupState,
@@ -97,7 +66,7 @@ function ClientSetup({
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <p className="text-sm font-medium">1. Install the client</p>
-            <p className="mt-1 text-xs text-muted-foreground">
+            <p className="mt-1 text-sm text-muted-foreground">
               Pick the method that matches the machine you develop on.
             </p>
           </div>
@@ -110,7 +79,7 @@ function ClientSetup({
         </div>
 
         <div className="mt-3">
-          <CommandBlock
+          <Command
             command={installCommands[installMethod]}
             copyLabel="Copy install command"
           />
@@ -118,7 +87,7 @@ function ClientSetup({
             href="https://github.com/amalshaji/portr/releases"
             target="_blank"
             rel="noopener noreferrer"
-            className="mt-2 inline-flex items-center gap-1 text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+            className="mt-2 inline-flex items-center gap-1 text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
           >
             Prefer a binary? Open GitHub releases
             <ExternalLink className="size-3" />
@@ -128,9 +97,8 @@ function ClientSetup({
 
       <div>
         <p className="text-sm font-medium">2. Connect this workspace</p>
-        <p className="mt-1 text-xs text-muted-foreground">
-          Generated for the <span className="data">{team || "current"}</span>{" "}
-          team. Run it once per machine.
+        <p className="mt-1 text-sm text-muted-foreground">
+          Generated for the {team || "current"} team. Run it once per machine.
         </p>
 
         <div className="mt-3" aria-live="polite">
@@ -139,14 +107,14 @@ function ClientSetup({
           )}
 
           {setupState === "ready" && (
-            <CommandBlock command={setupScript} copyLabel="Copy setup command" />
+            <Command command={setupScript} copyLabel="Copy setup command" />
           )}
 
           {setupState === "error" && (
             <div className="flex flex-col gap-3 rounded-md border border-destructive/30 bg-destructive/10 p-4 sm:flex-row sm:items-center sm:justify-between">
               <div>
                 <p className="text-sm font-medium">Setup command unavailable</p>
-                <p className="mt-1 text-xs text-muted-foreground">
+                <p className="mt-1 text-sm text-muted-foreground">
                   Check the server connection, then generate it again.
                 </p>
               </div>
@@ -168,7 +136,7 @@ function ClientSetup({
 
       <div>
         <p className="text-sm font-medium">3. Start a tunnel</p>
-        <p className="mt-1 text-xs text-muted-foreground">
+        <p className="mt-1 text-sm text-muted-foreground">
           Run <code className="text-foreground">portr -h</code> to see the
           available tunnel commands.
         </p>
@@ -195,11 +163,10 @@ export default function GuidedSetup({
   showSteps = true,
 }: GuidedSetupProps) {
   return (
-    <section className="overflow-hidden rounded-md border border-border bg-card">
+    <section className="overflow-hidden rounded-xl border bg-card">
       <header className="flex flex-col gap-3 border-b border-border px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <p className="eyebrow">Guided setup</p>
-          <h2 className="mt-1 text-lg font-semibold">
+          <h2 className="font-semibold tracking-tight">
             Connect the Portr client
           </h2>
         </div>
@@ -208,7 +175,7 @@ export default function GuidedSetup({
             "flex w-fit items-center gap-2 rounded-full border px-2.5 py-1 text-xs font-medium",
             setupState === "error"
               ? "border-destructive/30 bg-destructive/10 text-destructive"
-              : "border-signal-live/30 bg-signal-live/10 text-foreground",
+              : "text-muted-foreground",
           )}
         >
           {setupState === "loading" ? (
@@ -226,7 +193,7 @@ export default function GuidedSetup({
         className={cn("grid", showSteps && "lg:grid-cols-[0.8fr_1.4fr]")}
       >
         {showSteps && (
-          <aside className="hidden border-r border-border bg-muted/40 p-6 lg:block">
+          <aside className="hidden border-r border-border bg-subtle p-6 lg:block">
             <ol className="space-y-1">
               {steps.map((step, index) => (
                 <li
@@ -238,7 +205,7 @@ export default function GuidedSetup({
                   )}
                   <span
                     className={cn(
-                      "data relative z-10 flex size-8 items-center justify-center rounded-sm border text-xs font-semibold",
+                      "relative z-10 flex size-8 items-center justify-center rounded-md border text-xs font-semibold",
                       index === 0
                         ? "border-primary bg-primary text-primary-foreground"
                         : "border-border bg-background text-muted-foreground",
@@ -248,7 +215,7 @@ export default function GuidedSetup({
                   </span>
                   <div className="pt-1">
                     <h3 className="text-sm font-medium">{step.title}</h3>
-                    <p className="mt-1 text-xs leading-5 text-muted-foreground">
+                    <p className="mt-1 text-sm leading-5 text-muted-foreground">
                       {step.description}
                     </p>
                   </div>

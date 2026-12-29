@@ -2,6 +2,7 @@ import { AlertCircle, Trash2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import RouteLine from "@/components/RouteLine"
+import StatusDot from "@/components/StatusDot"
 import type { ReservedSubdomain, SubdomainClaimStatus } from "@/types"
 
 interface ReservationListProps {
@@ -23,12 +24,6 @@ function statusLabel(status: SubdomainClaimStatus) {
   if (status === "active") return "Active"
   if (status === "starting") return "Starting"
   return "Reserved"
-}
-
-function statusClasses(status: SubdomainClaimStatus) {
-  if (status === "active") return "bg-signal-live"
-  if (status === "starting") return "bg-signal-idle"
-  return "bg-signal-unbound"
 }
 
 export function ReservationList({
@@ -71,12 +66,11 @@ export function ReservationList({
         </div>
       ) : reservations.length === 0 ? (
         <div className="border-t px-5 py-10 sm:px-6">
-          {/* A reserved name with nothing running is literally an unplugged
-              route — the empty state shows the shape it will take. */}
           <div className="mx-auto max-w-sm">
             <RouteLine
               name={`your-name.${baseDomain || "example.com"}`}
               state="unbound"
+              className="justify-center"
             />
             <p className="mt-4 text-center text-sm font-medium">
               No reserved domains yet
@@ -94,7 +88,7 @@ export function ReservationList({
               className="animate-in fade-in slide-in-from-top-1 flex flex-col gap-3 px-5 py-4 duration-200 motion-reduce:animate-none sm:flex-row sm:items-center sm:px-6"
             >
               <div className="min-w-0 flex-1">
-                <p className="data truncate text-sm font-medium">
+                <p className="truncate text-sm font-medium">
                   {reservation.subdomain}.{baseDomain}
                 </p>
                 <p className="mt-1 text-xs text-muted-foreground">
@@ -103,10 +97,7 @@ export function ReservationList({
               </div>
               <div className="flex items-center justify-between gap-5 sm:justify-end">
                 <span className="inline-flex items-center gap-2 text-xs text-muted-foreground">
-                  <span
-                    className={`size-1.5 rounded-full ${statusClasses(reservation.claim_status)}`}
-                    aria-hidden="true"
-                  />
+                  <StatusDot live={reservation.claim_status === "active"} />
                   {statusLabel(reservation.claim_status)}
                 </span>
                 <Button

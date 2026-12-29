@@ -7,11 +7,11 @@ interface DateFieldProps {
 
 export default function DateField({ date, format = 'DD MMM YYYY HH:mm' }: DateFieldProps) {
   if (!date) {
-    return <span className="data text-xs text-muted-foreground">—</span>
+    return <span className="text-sm text-muted-foreground tabular-nums">—</span>
   }
 
   return (
-    <time dateTime={date} className="data text-xs text-muted-foreground">
+    <time dateTime={date} className="text-sm text-muted-foreground tabular-nums">
       {moment(date).format(format)}
     </time>
   )
