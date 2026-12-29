@@ -29,12 +29,23 @@ type Proxy struct {
 	transport *http.Transport
 	tunnel    TunnelBackend
 	requests  *netutil.Limits
+	teams     map[string]uint // subdomain -> team of its backends
+
+	// Visitors decides who may open a tunnel. Nil lets everyone in.
+	Visitors Visitors
+}
+
+// Visitors answers a visitor who may not open the tunnel and returns nil, or
+// returns the request to pass on.
+type Visitors interface {
+	Admit(w http.ResponseWriter, r *http.Request, subdomain string, teamID uint) (admitted *http.Request, done func())
 }
 
 type TunnelBackend interface {
 	Endpoint() string
 	Handler() http.Handler
 	HasHTTPBackend(string) bool
+	HTTPTeam(string) (uint, bool)
 	ServeHTTPStream(string, http.ResponseWriter, *http.Request)
 }
 
@@ -59,6 +70,7 @@ func New(config *config.Config) *Proxy {
 		config:    config,
 		routes:    make(map[string][]string),
 		rrIdx:     make(map[string]int),
+		teams:     make(map[string]uint),
 		transport: transport,
 		requests:  netutil.NewLimits("requests at once", config.MaxHTTPRequests),
 	}
@@ -82,6 +94,25 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p.handleRequest(w, r)
+}
+
+// SetTeam records whose tunnel serves a subdomain, until its last backend goes.
+func (p *Proxy) SetTeam(subdomain string, teamID uint) {
+	p.lock.Lock()
+	defer p.lock.Unlock()
+	p.teams[subdomain] = teamID
+}
+
+func (p *Proxy) teamOf(subdomain string) (uint, bool) {
+	if p.tunnel != nil {
+		if teamID, ok := p.tunnel.HTTPTeam(subdomain); ok {
+			return teamID, true
+		}
+	}
+	p.lock.RLock()
+	defer p.lock.RUnlock()
+	teamID, ok := p.teams[subdomain]
+	return teamID, ok
 }
 
 // AddBackend adds a backend to a subdomain, creating the subdomain entry if needed.
@@ -126,6 +157,7 @@ func (p *Proxy) RemoveBackend(src, dst string) error {
 	if len(list) == 0 {
 		delete(p.routes, src)
 		delete(p.rrIdx, src)
+		delete(p.teams, src)
 		return nil
 	}
 	p.routes[src] = list
@@ -177,6 +209,19 @@ func (p *Proxy) handleRequest(w http.ResponseWriter, r *http.Request) {
 	if !p.hasHTTPBackend(subdomain) {
 		unregisteredSubdomainError(w, subdomain)
 		return
+	}
+	if p.Visitors != nil {
+		teamID, ok := p.teamOf(subdomain)
+		if !ok {
+			unregisteredSubdomainError(w, subdomain)
+			return
+		}
+		admitted, done := p.Visitors.Admit(w, r, subdomain, teamID)
+		if admitted == nil {
+			return
+		}
+		defer done()
+		r = admitted
 	}
 	release, ok := p.requests.Acquire(subdomain)
 	if !ok {

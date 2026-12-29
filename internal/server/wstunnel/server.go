@@ -176,6 +176,9 @@ func (m *Manager) ServeHTTPStream(subdomain string, writer http.ResponseWriter, 
 		http.Error(writer, "failed to proxy request", http.StatusBadGateway)
 		return
 	}
+	// The request ends early when the visitor loses access.
+	stop := context.AfterFunc(request.Context(), func() { _ = conn.Close() })
+	defer stop()
 	m.pipeLegacyStream(sess, conn, initial)
 }
 
@@ -225,6 +228,17 @@ func (m *Manager) HasHTTPBackend(subdomain string) bool {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	return len(m.bySub[subdomain]) > 0
+}
+
+// HTTPTeam returns the team whose tunnel is open on the subdomain.
+func (m *Manager) HTTPTeam(subdomain string) (uint, bool) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	sessions := m.bySub[subdomain]
+	if len(sessions) == 0 {
+		return 0, false
+	}
+	return uint(sessions[0].connection.CreatedBy.TeamID), true
 }
 
 func (m *Manager) HTTPBackendCount(subdomain string) int {

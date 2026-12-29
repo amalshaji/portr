@@ -172,7 +172,7 @@ func (s *Server) setupRoutes() {
 	if !s.config.Hosted {
 		s.setupAutoSignupRoutes(v1)
 	}
-	tunnelAccess := tunnelaccess.NewHandler(s.db.DB)
+	tunnelAccess := tunnelaccess.NewHandler(s.db.DB, s.config)
 	v1.Get("/team/tunnel-access", s.auth.RequireTeamUser, tunnelAccess.Get)
 	v1.Patch("/team/tunnel-access", s.auth.RequireAdmin, tunnelAccess.Update)
 	v1.Get("/usage", s.auth.RequireTeamUser, usageAPI.NewHandler(s.db.DB, s.config).Get)
@@ -190,6 +190,8 @@ func (s *Server) setupRoutes() {
 		PathPrefix: "static",
 		Browse:     false,
 	}))
+
+	s.app.Get(tunnelaccess.LoginPath, s.auth.OptionalAuth, tunnelAccess.Login)
 
 	s.app.Get("/*", s.auth.RequireAuthRedirect, func(c *fiber.Ctx) error {
 		// Skip static paths
@@ -305,6 +307,7 @@ func (s *Server) setupSubdomainRoutes(v1 fiber.Router) {
 	group.Get("/", handler.List)
 	group.Post("/", handler.Create)
 	group.Delete("/:subdomain", handler.Delete)
+	v1.Patch("/reserved-subdomains/:subdomain", s.auth.RequireAdmin, handler.SetAccess)
 }
 
 func (s *Server) setupCustomDomainRoutes(v1 fiber.Router) {

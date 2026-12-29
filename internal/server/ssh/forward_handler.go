@@ -50,6 +50,9 @@ type forwardedTCPHandler struct {
 	onClosed func(sshserver.Context, string, uint32)
 	// admit decides whether another visitor may connect. Nil lets everyone in.
 	admit func(sshserver.Context) (release func(), ok bool)
+	// listenHost picks the address to listen on. Nil uses the client's. onBound
+	// and onClosed get this address.
+	listenHost func(ctx sshserver.Context, requested string) (string, error)
 
 	keepAliveInterval time.Duration
 	keepAliveTimeout  time.Duration
@@ -83,8 +86,14 @@ func (h *forwardedTCPHandler) open(ctx sshserver.Context, req *gossh.Request) (b
 		return false, []byte("port forwarding is disabled")
 	}
 
-	requestedAddr := net.JoinHostPort(payload.BindAddr, strconv.Itoa(int(payload.BindPort)))
-	listener, err := net.Listen("tcp", requestedAddr)
+	host := payload.BindAddr
+	if h.listenHost != nil {
+		var err error
+		if host, err = h.listenHost(ctx, host); err != nil {
+			return false, nil
+		}
+	}
+	listener, err := net.Listen("tcp", net.JoinHostPort(host, strconv.Itoa(int(payload.BindPort))))
 	if err != nil {
 		return false, nil
 	}
@@ -102,7 +111,7 @@ func (h *forwardedTCPHandler) open(ctx sshserver.Context, req *gossh.Request) (b
 	boundPort := uint32(port)
 	boundAddr := net.JoinHostPort(payload.BindAddr, portString)
 
-	if err := h.onBound(ctx, payload.BindAddr, boundPort); err != nil {
+	if err := h.onBound(ctx, host, boundPort); err != nil {
 		_ = listener.Close()
 		log.Error("Failed to register bound SSH forward", "address", boundAddr, "error", err)
 		return false, nil
@@ -126,7 +135,7 @@ func (h *forwardedTCPHandler) open(ctx sshserver.Context, req *gossh.Request) (b
 			}
 			h.mu.Unlock()
 			if current == forward && h.onClosed != nil {
-				h.onClosed(ctx, payload.BindAddr, boundPort)
+				h.onClosed(ctx, host, boundPort)
 			}
 		})
 	}

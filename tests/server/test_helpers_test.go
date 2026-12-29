@@ -66,6 +66,8 @@ func NewTestDB(t *testing.T) (*gorm.DB, func()) {
 		&models.UsageDaily{},
 		&models.UsageHourly{},
 		&models.UsageTeamDaily{},
+		&models.TunnelLoginCode{},
+		&models.ServerKey{},
 	); err != nil {
 		t.Fatalf("failed to auto migrate admin models: %v", err)
 	}

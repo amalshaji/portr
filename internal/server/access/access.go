@@ -21,6 +21,7 @@ var errNoAccess = errors.New("its owner no longer has access")
 // Session is a live tunnel and the credentials it was opened with.
 type Session struct {
 	ConnectionID string
+	TeamID       uint
 	TeamUserID   uint
 	SecretKey    string
 	Type         string
