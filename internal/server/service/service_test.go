@@ -49,3 +49,63 @@ func TestCloseAllActiveConnectionsReconcilesStartupState(t *testing.T) {
 		t.Fatalf("reserved connection changed: status=%q closed_at=%v", reserved.Status, reserved.ClosedAt)
 	}
 }
+
+func newAccessTestService(t *testing.T) (*Service, *gorm.DB) {
+	t.Helper()
+	database, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
+	if err != nil {
+		t.Fatalf("open database: %v", err)
+	}
+	if err := database.AutoMigrate(&serverdb.Connection{}, &serverdb.TeamUser{}); err != nil {
+		t.Fatalf("migrate database: %v", err)
+	}
+	if err := database.Exec(`CREATE TABLE subdomain_reservation (id INTEGER PRIMARY KEY, subdomain TEXT, team_user_id INTEGER)`).Error; err != nil {
+		t.Fatalf("create reservations: %v", err)
+	}
+	return New(&serverdb.Db{Conn: database}), database
+}
+
+func TestGetReservedConnectionChecksClosedConnectionsAgain(t *testing.T) {
+	service, database := newAccessTestService(t)
+	member := serverdb.TeamUser{SecretKey: "secret", TeamID: 1}
+	if err := database.Create(&member).Error; err != nil {
+		t.Fatalf("create member: %v", err)
+	}
+	subdomain := "shop"
+	connection := serverdb.Connection{ID: "old", Type: "http", Subdomain: &subdomain, Status: "closed", CreatedByID: member.ID}
+	if err := database.Omit("CreatedBy").Create(&connection).Error; err != nil {
+		t.Fatalf("create connection: %v", err)
+	}
+	reserveFor := func(teamUserID uint) {
+		t.Helper()
+		if err := database.Exec("DELETE FROM subdomain_reservation").Error; err != nil {
+			t.Fatalf("clear reservations: %v", err)
+		}
+		if err := database.Exec("INSERT INTO subdomain_reservation (subdomain, team_user_id) VALUES ('Shop', ?)", teamUserID).Error; err != nil {
+			t.Fatalf("reserve: %v", err)
+		}
+	}
+	check := func(name string, allowed bool) {
+		t.Helper()
+		if _, err := service.GetReservedConnectionById(context.Background(), "old"); (err == nil) != allowed {
+			t.Errorf("%s: allowed = %v, error = %v", name, allowed, err)
+		}
+	}
+
+	check("reconnect while the name is free", true)
+	reserveFor(member.ID)
+	check("own reservation", true)
+	reserveFor(member.ID + 1)
+	check("someone else's reservation", false)
+}
+
+func TestGetReservedConnectionRefusesRemovedOwner(t *testing.T) {
+	service, database := newAccessTestService(t)
+	connection := serverdb.Connection{ID: "orphan", Type: "tcp", Status: "reserved", CreatedByID: 42}
+	if err := database.Omit("CreatedBy").Create(&connection).Error; err != nil {
+		t.Fatalf("create connection: %v", err)
+	}
+	if _, err := service.GetReservedConnectionById(context.Background(), "orphan"); err == nil {
+		t.Fatal("expected a connection without an owner to be refused")
+	}
+}
