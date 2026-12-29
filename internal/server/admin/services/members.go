@@ -71,6 +71,14 @@ func (s *TeamUserService) ChangeRole(ctx context.Context, actorID, memberID uint
 // addMember puts a user in a team. Everyone who joins an existing team on a
 // hosted server comes through here. Members keep the role they have.
 func addMember(tx *gorm.DB, teamID, userID uint, role string) error {
+	// The lock waits for a deletion of the team that is under way.
+	err := tx.Clauses(clause.Locking{Strength: "SHARE"}).Select("id").First(&models.Team{}, teamID).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return ErrTeamNotFound
+	}
+	if err != nil {
+		return err
+	}
 	if err := tx.Where("team_id = ? AND user_id = ?", teamID, userID).Delete(&models.TeamRemoval{}).Error; err != nil {
 		return err
 	}

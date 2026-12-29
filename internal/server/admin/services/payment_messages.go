@@ -120,6 +120,14 @@ func (s *PaymentMessageService) Handle(ctx context.Context, body []byte, signatu
 }
 
 func apply(tx *gorm.DB, message *paymentMessage, teamID uint, plan string) error {
+	// The lock waits for a deletion of the team that is under way, so that one of
+	// the two sees the other.
+	err := tx.Clauses(clause.Locking{Strength: "SHARE"}).Select("id").First(&models.Team{}, teamID).Error
+	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		return err
+	}
+	teamGone := err != nil
+
 	entity, sentAt := &message.Payload.Subscription.Entity, time.Unix(message.CreatedAt, 0).UTC()
 	created := models.Subscription{TeamID: teamID, RazorpayID: entity.ID, Plan: plan, Status: entity.Status, StatusAt: sentAt}
 	if err := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "razorpay_id"}}, DoNothing: true}).Create(&created).Error; err != nil {
@@ -137,6 +145,9 @@ func apply(tx *gorm.DB, message *paymentMessage, teamID uint, plan string) error
 
 	if isNewer(&subscription, entity.Status, sentAt) {
 		subscription.Status, subscription.StatusAt, subscription.Plan = entity.Status, sentAt, plan
+	}
+	if teamGone && canCharge(&subscription) {
+		log.Error("A deleted team has a subscription that can still charge, cancel it in Razorpay", "subscription", entity.ID, "team_id", teamID)
 	}
 	// An authorized payment has not been taken yet.
 	payment := &message.Payload.Payment.Entity
@@ -181,6 +192,11 @@ func isNewer(subscription *models.Subscription, status string, sentAt time.Time)
 	default:
 		return sentAt.After(subscription.StatusAt)
 	}
+}
+
+// canCharge reports whether Razorpay may still take money for a subscription.
+func canCharge(subscription *models.Subscription) bool {
+	return !slices.Contains(finalStatuses, subscription.Status)
 }
 
 func unixTime(seconds int64) *time.Time {

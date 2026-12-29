@@ -231,7 +231,11 @@ func (s *TeamDomainService) Join(ctx context.Context, user *models.User, session
 		if !session.Proves(user.Email) {
 			return ErrEmailNotProved
 		}
-		return addMember(tx, team.ID, user.ID, models.RoleMember)
+		err = addMember(tx, team.ID, user.ID, models.RoleMember)
+		if errors.Is(err, ErrTeamNotFound) {
+			return ErrCannotJoin
+		}
+		return err
 	})
 	if err != nil {
 		return nil, err

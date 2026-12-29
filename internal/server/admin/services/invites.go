@@ -233,7 +233,11 @@ func (s *InviteService) Accept(ctx context.Context, token string, user *models.U
 			return ErrInviteNotFound
 		}
 		// Someone who joined another way meanwhile keeps the role they have.
-		return addMember(tx, invite.TeamID, user.ID, invite.Role)
+		err := addMember(tx, invite.TeamID, user.ID, invite.Role)
+		if errors.Is(err, ErrTeamNotFound) {
+			return ErrInviteNotFound
+		}
+		return err
 	})
 	if err != nil {
 		return nil, err

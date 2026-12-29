@@ -22,6 +22,9 @@ type Team struct {
 	// AutoSignup lets people on the team's verified domains join. It is only
 	// used on hosted servers.
 	AutoSignup bool `gorm:"not null;default:false" json:"-"`
+	// DeletedAt hides a deleted team from every query on this model. Its row
+	// stays for a while, so that nobody else gets its addresses.
+	DeletedAt gorm.DeletedAt `json:"-"`
 }
 
 func (Team) TableName() string {
@@ -65,6 +68,18 @@ type TeamUser struct {
 
 func (TeamUser) TableName() string {
 	return "team_users"
+}
+
+// DeletedTeamMember is who was in a deleted team, in case it is restored.
+type DeletedTeamMember struct {
+	Model
+	TeamID uint   `gorm:"not null;uniqueIndex:idx_deleted_team_member_team_user,priority:1"`
+	UserID uint   `gorm:"not null;uniqueIndex:idx_deleted_team_member_team_user,priority:2"`
+	Role   string `gorm:"not null"`
+}
+
+func (DeletedTeamMember) TableName() string {
+	return "deleted_team_member"
 }
 
 const (
