@@ -43,6 +43,8 @@ type CreateConnectionInput struct {
 	SecretKey      string  `json:"secret_key" validate:"required"`
 	ConnectionType string  `json:"connection_type" validate:"required,oneof=http tcp"`
 	Subdomain      *string `json:"subdomain"`
+	// PreviousConnectionID is the connection of a tunnel that dropped.
+	PreviousConnectionID string `json:"previous_connection_id"`
 }
 
 // createConnectionResponse tells the client where its tunnel will be. The port
@@ -249,7 +251,7 @@ func (h *Handler) CreateConnection(c *fiber.Ctx) error {
 		return tooManyTunnels(c, wait)
 	}
 
-	connection, err := h.connections.Create(c.UserContext(), &teamUser, input.ConnectionType, input.Subdomain)
+	connection, err := h.connections.Create(c.UserContext(), &teamUser, input.ConnectionType, input.Subdomain, input.PreviousConnectionID)
 	if err != nil {
 		return handleCreateConnectionError(c, err)
 	}

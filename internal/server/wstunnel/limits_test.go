@@ -87,3 +87,35 @@ func TestClientsOfATunnelAreLimited(t *testing.T) {
 		}
 	}
 }
+
+func TestReturningTCPClientsShareNoTunnel(t *testing.T) {
+	// The database lets each of them in, as it does after several requests to
+	// come back.
+	manager := New(&config.Config{}, anyConnection{})
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+	for n := range 20 {
+		sess := limitedSession(1, 1, "tcp", fmt.Sprint(n), 0)
+		sess.connection.Type, sess.connection.Subdomain, sess.connection.Reconnecting = "tcp", nil, true
+		wg.Go(func() {
+			<-start
+			_ = manager.registerSession(context.Background(), sess)
+		})
+	}
+	most := 0
+	finished := make(chan struct{})
+	go func() { wg.Wait(); close(finished) }()
+	close(start)
+	for done := false; !done; {
+		select {
+		case <-finished:
+			done = true
+		default:
+		}
+		most = max(most, len(manager.LiveSessions()))
+	}
+	if left := len(manager.LiveSessions()); most != 1 || left != 1 {
+		t.Fatalf("%d ports were open at once, %d in the end", most, left)
+	}
+	manager.unregisterSession(manager.sessionsOf("tcp")[0])
+}

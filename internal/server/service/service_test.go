@@ -119,7 +119,7 @@ func TestGetReservedConnectionChecksClosedConnectionsAgain(t *testing.T) {
 	reserveFor(2, nil)
 	check("another team's reservation after its member left", false)
 	reserveFor(1, member.ID)
-	if err := database.Model(&connection).Update("closed_at", time.Now().Add(-reopenWindow-time.Hour)).Error; err != nil {
+	if err := database.Model(&connection).Update("closed_at", time.Now().Add(-models.ReopenWindow-time.Hour)).Error; err != nil {
 		t.Fatalf("age connection: %v", err)
 	}
 	check("closed long ago", false)
@@ -168,4 +168,24 @@ func TestTCPConnectionWorksOnce(t *testing.T) {
 		t.Fatalf("close: %v", err)
 	}
 	refused("closed")
+
+	// Its client may continue on it, but not for ever.
+	update := func(changes map[string]any) {
+		t.Helper()
+		if err := database.Model(&connection).Updates(changes).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	update(map[string]any{"reconnecting": true})
+	if _, err := service.GetReservedConnectionById(ctx, "tcp"); err != nil {
+		t.Fatalf("returning client refused: %v", err)
+	}
+	if err := service.MarkTCPConnectionAsActive(ctx, "tcp", 30003); err != nil {
+		t.Fatalf("returning client got no port: %v", err)
+	}
+	refused("active again")
+	update(map[string]any{"reconnecting": true, "status": "closed", "closed_at": time.Now().Add(-models.ReopenWindow - time.Hour)})
+	if _, err := service.GetReservedConnectionById(ctx, "tcp"); err == nil {
+		t.Fatal("a client came back after too long")
+	}
 }

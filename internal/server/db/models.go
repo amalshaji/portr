@@ -7,16 +7,19 @@ import (
 )
 
 type Connection struct {
-	ID          string `gorm:"primarykey"`
-	Type        string
-	Subdomain   *string
-	Port        *uint32
-	Status      string
-	CreatedAt   time.Time
-	StartedAt   *time.Time
-	ClosedAt    *time.Time
-	CreatedByID uint
-	CreatedBy   TeamUser
+	ID        string `gorm:"primarykey"`
+	Type      string
+	Subdomain *string
+	Port      *uint32
+	Status    string
+	CreatedAt time.Time
+	StartedAt *time.Time
+	ClosedAt  *time.Time
+	// Reconnecting is set when a client that lost its tunnel asks to continue
+	// on this connection, until it is back.
+	Reconnecting bool `gorm:"not null;default:false"`
+	CreatedByID  uint
+	CreatedBy    TeamUser
 	// Team is what applies to the owner's team. It is only filled in on hosted
 	// servers.
 	Team teamrules.Rules `gorm:"-"`

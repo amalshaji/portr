@@ -9,6 +9,7 @@ import (
 
 	"github.com/amalshaji/portr/internal/constants"
 	"github.com/amalshaji/portr/internal/server/access"
+	"github.com/amalshaji/portr/internal/server/admin/models"
 	"github.com/amalshaji/portr/internal/server/db"
 	"github.com/amalshaji/portr/internal/server/teamrules"
 	"github.com/charmbracelet/log"
@@ -73,28 +74,23 @@ func (s *Service) GetReservedConnectionById(ctx context.Context, connectionId st
 	return &connection, nil
 }
 
-// reopenWindow is how long after closing an http connection its client may
-// still come back, for example on a laptop that slept over a weekend.
-const reopenWindow = 7 * 24 * time.Hour
-
 var errConnectionFinished = errors.New("connection was already used")
 
 // checkUsable decides whether a client may open a tunnel with the connection.
-// Clients request a new tcp connection each time they connect, so each one is
-// good for a single use. The clients of an http pool share a connection and
+// Each tcp connection is good for a single use, until its client asks to
+// continue on it. The clients of an http pool share a connection and
 // come back with it after a network drop, so it stays usable for a while,
 // unless someone else has reserved the subdomain since.
 func (s *Service) checkUsable(ctx context.Context, connection *db.Connection) error {
 	if connection.Type == string(constants.Tcp) {
-		if connection.Status != "reserved" {
+		if connection.Status != "reserved" && !connection.Reconnecting {
 			return errConnectionFinished
 		}
-		return nil
 	}
 	if connection.Status != "closed" {
 		return nil
 	}
-	if connection.ClosedAt == nil || time.Since(*connection.ClosedAt) > reopenWindow {
+	if connection.ClosedAt == nil || time.Since(*connection.ClosedAt) > models.ReopenWindow {
 		return errConnectionFinished
 	}
 	if connection.Subdomain == nil {
@@ -148,18 +144,31 @@ func (s *Service) Members(ctx context.Context, teamUserIDs []uint) (map[uint]acc
 	return current, nil
 }
 
+// activated is what changes when a tunnel opens. One that comes back keeps the
+// time it first opened.
+func activated() map[string]any {
+	return map[string]any{
+		"status":       "active",
+		"started_at":   gorm.Expr("COALESCE(started_at, ?)", time.Now().UTC()),
+		"closed_at":    nil,
+		"reconnecting": false,
+	}
+}
+
 func (s *Service) MarkConnectionAsActive(ctx context.Context, connectionId string) error {
 	return s.db.Conn.WithContext(ctx).Model(&db.Connection{}).
 		Where("id = ?", connectionId).
-		Updates(map[string]any{"status": "active", "started_at": time.Now().UTC(), "closed_at": nil}).Error
+		Updates(activated()).Error
 }
 
 // MarkTCPConnectionAsActive claims the connection for one public port. The
 // status condition makes sure that only the first of several sessions gets it.
 func (s *Service) MarkTCPConnectionAsActive(ctx context.Context, connectionId string, port uint32) error {
+	changes := activated()
+	changes["port"] = port
 	result := s.db.Conn.WithContext(ctx).Model(&db.Connection{}).
-		Where("id = ? AND status = ?", connectionId, "reserved").
-		Updates(map[string]any{"status": "active", "started_at": time.Now().UTC(), "port": port})
+		Where("id = ? AND (status = ? OR reconnecting = ?)", connectionId, "reserved", true).
+		Updates(changes)
 	if result.Error != nil {
 		return result.Error
 	}

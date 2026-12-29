@@ -10,19 +10,22 @@ import (
 // Connection represents a tunnel connection
 // This should match the existing schema used by the tunnel server
 type Connection struct {
-	ID          string     `gorm:"primarykey" json:"id"`
-	Type        string     `json:"type"`
-	Subdomain   *string    `json:"subdomain"`
-	Port        *uint32    `json:"port"`
-	Region      string     `gorm:"not null;default:''" json:"region"`
-	Status      string     `json:"status"`
-	CreatedAt   time.Time  `json:"created_at"`
-	StartedAt   *time.Time `json:"started_at"`
-	ClosedAt    *time.Time `json:"closed_at"`
-	CreatedByID uint       `json:"created_by_id"`
-	CreatedBy   TeamUser   `json:"created_by,omitempty"`
-	TeamID      uint       `json:"team_id"`
-	Team        Team       `json:"team,omitempty"`
+	ID        string     `gorm:"primarykey" json:"id"`
+	Type      string     `json:"type"`
+	Subdomain *string    `json:"subdomain"`
+	Port      *uint32    `json:"port"`
+	Region    string     `gorm:"not null;default:''" json:"region"`
+	Status    string     `json:"status"`
+	CreatedAt time.Time  `json:"created_at"`
+	StartedAt *time.Time `json:"started_at"`
+	ClosedAt  *time.Time `json:"closed_at"`
+	// Reconnecting is set when a client that lost its tunnel asks to continue
+	// on this connection, until it is back.
+	Reconnecting bool     `gorm:"not null;default:false" json:"-"`
+	CreatedByID  uint     `json:"created_by_id"`
+	CreatedBy    TeamUser `json:"created_by,omitempty"`
+	TeamID       uint     `json:"team_id"`
+	Team         Team     `json:"team,omitempty"`
 }
 
 func (Connection) TableName() string {
@@ -41,6 +44,15 @@ const (
 	ConnectionStatusActive   = "active"
 	ConnectionStatusClosed   = "closed"
 )
+
+// ReopenWindow is how long after a connection closed its client may still come
+// back to it, for example on a laptop that slept over a weekend.
+const ReopenWindow = 7 * 24 * time.Hour
+
+// MayReopen reports whether a client may still continue on the connection.
+func (c *Connection) MayReopen() bool {
+	return c.Status != ConnectionStatusClosed || (c.ClosedAt != nil && time.Since(*c.ClosedAt) <= ReopenWindow)
+}
 
 // GenerateConnectionID generates a new ULID for connection
 func GenerateConnectionID() string {

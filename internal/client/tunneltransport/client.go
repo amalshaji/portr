@@ -237,6 +237,10 @@ func CreateNewConnectionWithContext(ctx context.Context, cfg config.ClientConfig
 		"secret_key":      cfg.SecretKey,
 		"subdomain":       nil,
 	}
+	// Servers that don't know it start a new connection.
+	if cfg.PreviousConnectionID != "" {
+		payload["previous_connection_id"] = cfg.PreviousConnectionID
+	}
 	request := client.R().
 		SetError(&reqErr).
 		SetResult(&response)
@@ -288,6 +292,7 @@ func (s *Client) createNewConnection(ctx context.Context) (string, error) {
 	}
 	s.mu.Lock()
 	s.config.PublicURL, s.config.PublicHost, s.config.CustomURLs = created.PublicURL, created.PublicHost, created.CustomURLs
+	s.config.PreviousConnectionID = created.ConnectionID
 	s.mu.Unlock()
 	return created.ConnectionID, nil
 }
