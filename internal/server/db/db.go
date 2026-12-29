@@ -73,7 +73,14 @@ func (d *Db) Connect() {
 			log.Fatalf("failed to create database directory: %v", err)
 		}
 
-		d.Conn, err = gorm.Open(sqlite.Open(dbPath), &gorm.Config{})
+		// SQLite refuses a transaction at once if it has read something and
+		// another connection writes before it does. Taking the write lock at the
+		// start makes it wait for its turn instead.
+		separator := "?"
+		if strings.Contains(dbPath, "?") {
+			separator = "&"
+		}
+		d.Conn, err = gorm.Open(sqlite.Open(dbPath+separator+"_txlock=immediate"), &gorm.Config{})
 
 		// Enable SQLite pragmas for better performance and concurrency
 		if err == nil {
