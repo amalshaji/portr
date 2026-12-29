@@ -8,7 +8,8 @@ work="$(mktemp -d)"
 project="portr-test-$$"
 
 cleanup() {
-	docker rm -f "$project-old" "$project-new" "$project-store" >/dev/null 2>&1 || true
+	docker rm -f "$project-old" "$project-new" "$project-store" "$project-net" "$project-ca" \
+		"$project-portr" "$project-caddy" >/dev/null 2>&1 || true
 	docker network rm "$project" >/dev/null 2>&1 || true
 	[ -z "${heartbeats:-}" ] || kill "$heartbeats" 2>/dev/null || true
 	rm -rf "$work"
@@ -38,8 +39,97 @@ docker run --rm -e CLOUDFLARE_API_TOKEN="$(printf 'x%.0s' {1..40})" \
 	-v "$here/caddy/Caddyfile:/etc/caddy/Caddyfile:ro" portr-caddy \
 	caddy validate --config /etc/caddy/Caddyfile
 
-echo "== backup and restore"
 docker network create "$project" >/dev/null
+
+echo "== customers' domains"
+# A second Caddy plays the certificate authority, and a small server plays Portr.
+cat >"$work/ca.Caddyfile" <<EOF
+{
+	skip_install_trust
+}
+ca.test {
+	tls internal
+	acme_server {
+		allow {
+			domains *.customer.test
+		}
+	}
+}
+EOF
+cat >"$work/portr.py" <<'PY'
+import http.server
+
+class Portr(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        check = "/_portr/certificate-check?domain="
+        if self.path.startswith(check):
+            # Portr also refuses requests that a proxy passed on for a visitor.
+            known = self.path == check + "dev.customer.test"
+            self.send_response(200 if known and "X-Forwarded-For" not in self.headers else 403)
+            self.end_headers()
+            return
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(f"tunnel for {self.headers['Host']}".encode())
+
+http.server.ThreadingHTTPServer(("127.0.0.1", 8001), Portr).serve_forever()
+PY
+sed "1a acme_ca https://ca.test/acme/local/directory\nacme_ca_root /ca.crt" "$here/caddy/Caddyfile" >"$work/Caddyfile"
+docker run -d --name "$project-ca" --network "$project" --network-alias ca.test \
+	-v "$work/ca.Caddyfile:/etc/caddy/Caddyfile:ro" portr-caddy >/dev/null
+# Caddy and Portr share one network, as they do on the server.
+docker run -d --name "$project-net" --network "$project" --network-alias dev.customer.test \
+	--network-alias unknown.customer.test alpine:3.22 sleep 600 >/dev/null
+docker run -d --name "$project-portr" --network "container:$project-net" \
+	-v "$work/portr.py:/portr.py:ro" python:3-alpine python /portr.py >/dev/null
+until docker cp -q "$project-ca:/data/caddy/pki/authorities/local/root.crt" "$work/ca.crt" 2>/dev/null; do sleep 0.5; done
+chmod 644 "$work/ca.crt"
+docker run -d --name "$project-caddy" --network "container:$project-net" --tmpfs /run/caddy \
+	-e CLOUDFLARE_API_TOKEN="$(printf 'x%.0s' {1..40})" -v "$work/ca.crt:/ca.crt:ro" \
+	-v "$work/Caddyfile:/etc/caddy/Caddyfile:ro" portr-caddy >/dev/null
+
+visit() { docker run --rm --network "$project" -v "$work/ca.crt:/ca.crt:ro" curlimages/curl:latest -sS --cacert /ca.crt "$@"; }
+works() {
+	for _ in $(seq 30); do
+		[ "$(visit https://dev.customer.test 2>/dev/null)" != "tunnel for dev.customer.test" ] || return 0
+		sleep 1
+	done
+	echo "the customer's domain does not work $1" >&2
+	docker logs --tail 20 "$project-caddy" >&2
+	return 1
+}
+certificate() { docker exec "$project-caddy" sh -c 'cat $(find /data -name dev.customer.test.crt)' | sha256sum; }
+works "at first"
+first="$(certificate)"
+docker restart -t 5 "$project-caddy" >/dev/null
+works "after Caddy restarts"
+docker restart -t 1 "$project-portr" >/dev/null
+works "after Portr restarts"
+docker stop -t 1 "$project-portr" >/dev/null
+docker restart -t 5 "$project-caddy" >/dev/null
+visit https://dev.customer.test >/dev/null 2>&1 || true # Caddy starts first and gets no answer
+docker start "$project-portr" >/dev/null
+works "after both restart"
+[ "$(certificate)" = "$first" ] || {
+	echo "a restart asked for a new certificate" >&2
+	exit 1
+}
+if visit https://unknown.customer.test 2>/dev/null; then
+	echo "Caddy got a certificate for a domain that Portr doesn't know" >&2
+	exit 1
+fi
+if docker exec "$project-caddy" find /data -name 'unknown*' | grep -q .; then
+	echo "Caddy asked for a certificate for a domain that Portr doesn't know" >&2
+	exit 1
+fi
+status="$(visit -o /dev/null -w '%{http_code}' -H 'Host: 127.0.0.1:8001' \
+	'https://dev.customer.test/_portr/certificate-check?domain=dev.customer.test')"
+[ "$status" = 421 ] || {
+	echo "visitors can reach Portr's internal address ($status)" >&2
+	exit 1
+}
+
+echo "== backup and restore"
 for name in old new; do
 	docker run -d --name "$project-$name" --network "$project" \
 		-e POSTGRES_PASSWORD=test postgres:18-alpine >/dev/null
