@@ -28,9 +28,9 @@ var (
 	ErrNoPlan    = &Refusal{"no_plan", "This team has no active plan. Its owner can choose one in the dashboard"}
 )
 
-// lateRenewal is how long tunnels stay open after the paid time ends, while
+// LateRenewal is how long tunnels stay open after the paid time ends, while
 // Razorpay is still collecting the next payment.
-const lateRenewal = 7 * 24 * time.Hour
+const LateRenewal = 7 * 24 * time.Hour
 
 // Rules is what applies to one team right now.
 type Rules struct {
@@ -95,7 +95,7 @@ func Load(ctx context.Context, db *gorm.DB, teamIDs []uint) (map[uint]Rules, err
 			return nil, err
 		}
 		var subscriptions []models.Subscription
-		if err := db.Where("team_id IN ? AND paid_until > ?", ids, now.Add(-lateRenewal)).Find(&subscriptions).Error; err != nil {
+		if err := db.Where("team_id IN ? AND paid_until > ?", ids, now.Add(-LateRenewal)).Find(&subscriptions).Error; err != nil {
 			return nil, err
 		}
 		for _, team := range teams {
@@ -139,11 +139,12 @@ func LoadOne(ctx context.Context, db *gorm.DB, teamID uint) (Rules, error) {
 	return team, nil
 }
 
-// willRenew reports whether another payment may still come. Halted means that
-// Razorpay's own retries failed, but the customer can still pay.
+// willRenew reports whether another payment may still come. Authenticated means
+// that the first one is due at a later time. Halted means that Razorpay's own
+// retries failed, but the customer can still pay.
 func willRenew(status string) bool {
 	switch status {
-	case "active", "pending", "halted":
+	case "authenticated", "active", "pending", "halted":
 		return true
 	default:
 		return false

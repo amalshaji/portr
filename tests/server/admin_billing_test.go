@@ -45,6 +45,11 @@ type fakeRazorpay struct {
 	plans         []map[string]any
 	subscriptions map[string]map[string]any
 	created       int
+	refunds       []string
+	// down makes every request fail.
+	down bool
+	// onRefund runs while a refund is under way.
+	onRefund func()
 }
 
 func (f *fakeRazorpay) setStatus(id, status string) {
@@ -56,6 +61,10 @@ func (f *fakeRazorpay) setStatus(id, status string) {
 func (f *fakeRazorpay) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.down {
+		w.WriteHeader(http.StatusBadGateway)
+		return
+	}
 	if id, secret, _ := r.BasicAuth(); id != "rzp_test_x" || secret != billingSecret {
 		w.WriteHeader(http.StatusUnauthorized)
 		return
@@ -76,6 +85,15 @@ func (f *fakeRazorpay) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		input["id"], input["status"], input["created_at"] = fmt.Sprintf("sub_%d", f.created), "created", 100
 		f.subscriptions[input["id"].(string)] = input
 		answer = input
+	case strings.HasSuffix(r.URL.Path, "/refund"):
+		f.refunds = append(f.refunds, r.URL.Path+" "+r.Header.Get("X-Refund-Idempotency"))
+		if hook := f.onRefund; hook != nil {
+			f.onRefund = nil
+			f.mu.Unlock()
+			hook()
+			f.mu.Lock()
+		}
+		answer = map[string]any{"id": "rfnd_1", "status": "processed"}
 	case f.subscriptions[id] == nil:
 		w.WriteHeader(http.StatusBadRequest)
 		answer = map[string]any{"error": map[string]any{"description": "The ID provided is invalid or could not be found."}}
@@ -185,20 +203,16 @@ func TestBilling_NobodyCanPayTwice(t *testing.T) {
 		t.Errorf("after it ended got %d, %v", status, id)
 	}
 
-	// Razorpay gave up on the renewal, so the team can pay again.
-	razorpay.setStatus("sub_3", "pending")
-	if status, _ := subscribe("team"); status != http.StatusConflict {
-		t.Errorf("while Razorpay still retries got %d", status)
-	}
-	razorpay.setStatus("sub_3", "halted")
-	if status, id := subscribe("team"); status != http.StatusOK || id != "sub_4" || razorpay.subscriptions["sub_3"]["status"] != "cancelled" {
-		t.Errorf("after the renewal failed for good got %d, %v", status, id)
+	// A renewal failed, so the team can pay with a new subscription. The old one
+	// stays until then, because Razorpay may still collect it.
+	for i, failed := range []string{"pending", "halted"} {
+		razorpay.setStatus("sub_3", failed)
+		if status, id := subscribe("team"); status != http.StatusOK || id != "sub_4" || razorpay.subscriptions["sub_3"]["status"] != failed {
+			t.Errorf("%d: after a failed renewal got %d, %v", i, status, id)
+		}
 	}
 
 	db.Model(&models.Subscription{}).Where("razorpay_id = ?", "sub_2").Update("paid_until", time.Now().Add(time.Hour).UTC())
-	if status, _ := subscribe("team"); status != http.StatusConflict {
-		t.Errorf("paying again in a paid period got %d", status)
-	}
 	if _, body, _ := callJSON(t, srv, "GET", "/api/v1/billing/plans", "", session, team.Slug); body["current_plan"] != "solo" {
 		t.Errorf("expected Solo as the current plan, got %v", body["current_plan"])
 	}

@@ -28,7 +28,7 @@ func newPaymentTest(t *testing.T) *paymentTest {
 	if err := db.AutoMigrate(&models.Subscription{}, &models.Invoice{}); err != nil {
 		t.Fatal(err)
 	}
-	return &paymentTest{PaymentMessageService: NewPaymentMessageService(db, messageSecret), t: t}
+	return &paymentTest{PaymentMessageService: NewPaymentMessageService(db, messageSecret, nil), t: t}
 }
 
 func signMessage(body string) string {
@@ -144,7 +144,7 @@ func TestPaymentMessages_ChangeNothing(t *testing.T) {
 			t.Errorf("signature is %s: %v", name, err)
 		}
 	}
-	unset := NewPaymentMessageService(p.db, "")
+	unset := NewPaymentMessageService(p.db, "", nil)
 	if err := unset.Handle(context.Background(), []byte(good), hex.EncodeToString(hmac.New(sha256.New, nil).Sum(nil))); !errors.Is(err, ErrPaymentSignature) {
 		t.Errorf("without a secret: %v", err)
 	}

@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/amalshaji/portr/internal/server/admin/models"
+	"github.com/charmbracelet/log"
 	"gorm.io/gorm"
 )
 
@@ -19,16 +20,25 @@ var (
 )
 
 // Suspend stops a team's tunnels. The tunnel server closes the open ones at its
-// next check. Suspending a team again only changes the reason.
+// next check. Its payments end too, and the time it has paid for stays. Suspending a team again only changes the reason.
 func (s *TeamService) Suspend(ctx context.Context, slug, reason string) (*models.Team, error) {
 	reason = strings.TrimSpace(reason)
 	if reason == "" || utf8.RuneCountInString(reason) > suspensionReasonLimit {
 		return nil, ErrSuspensionReason
 	}
-	return s.setSuspension(ctx, slug, map[string]any{
+	team, err := s.setSuspension(ctx, slug, map[string]any{
 		"suspended_at":     gorm.Expr("COALESCE(suspended_at, ?)", time.Now().UTC()),
 		"suspended_reason": reason,
 	})
+	if err != nil || s.billing == nil {
+		return team, err
+	}
+	// Nobody pays for tunnels that they cannot open. The suspension holds even if
+	// Razorpay is down, and an hourly job tries again.
+	if err := s.billing.Settle(ctx, team.ID); err != nil {
+		log.Error("Failed to end the payments of a suspended team", "team_id", team.ID, "error", err)
+	}
+	return team, nil
 }
 
 func (s *TeamService) Unsuspend(ctx context.Context, slug string) (*models.Team, error) {

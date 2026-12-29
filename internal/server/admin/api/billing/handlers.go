@@ -54,17 +54,16 @@ func count(number int, thing string) string {
 
 type Handler struct {
 	db            *gorm.DB
-	razorpay      *services.RazorpayService
+	keyID         string
 	subscriptions *services.SubscriptionService
 	limit         *middleware.RequestLimit
 }
 
-func NewHandler(db *gorm.DB, cfg *serverConfig.AdminConfig) *Handler {
-	razorpay := services.NewRazorpayService(cfg.Razorpay.APIURL, cfg.Razorpay.KeyID, cfg.Razorpay.KeySecret)
+func NewHandler(db *gorm.DB, cfg *serverConfig.AdminConfig, subscriptions *services.SubscriptionService) *Handler {
 	return &Handler{
 		db:            db,
-		razorpay:      razorpay,
-		subscriptions: services.NewSubscriptionService(db, razorpay),
+		keyID:         cfg.Razorpay.KeyID,
+		subscriptions: subscriptions,
 		limit: middleware.NewRequestLimit(cfg.ClientIPHeader,
 			ratelimit.Rule{Burst: 10, Every: 30 * time.Second},
 			ratelimit.Rule{Burst: 50, Every: 5 * time.Second}),
@@ -132,8 +131,9 @@ func (h *Handler) currentPlan(ctx context.Context, teamID uint) (paid, given str
 	return paid, given, nil
 }
 
-// Subscribe prepares a monthly subscription for the payment window. Nothing is
-// charged until the owner pays there.
+// Subscribe prepares a monthly subscription for the payment window, also for
+// changing plans and for paying again after a failed payment. Nothing is charged
+// until the owner approves it there. With starts_at the first charge is later.
 func (h *Handler) Subscribe(c *fiber.Ctx) error {
 	member := middleware.GetCurrentTeamUser(c)
 	if wait, ok := h.limit.AllowNetwork(c); !ok {
@@ -158,13 +158,17 @@ func (h *Handler) Subscribe(c *fiber.Ctx) error {
 		return fail(c, fiber.StatusServiceUnavailable, "Service unavailable, please try again later")
 	}
 
-	id, err := h.subscriptions.Start(c.UserContext(), member.TeamID, services.PlanPrice{
+	started, err := h.subscriptions.Start(c.UserContext(), member.TeamID, services.PlanPrice{
 		ID: chosen.ID, Name: chosen.Name, Amount: chosen.MonthlyPrice, Currency: currency,
 	})
 	var tooMany services.SoloTooManyPeopleError
 	switch {
+	case errors.Is(err, teamrules.ErrSuspended):
+		return fail(c, fiber.StatusForbidden, teamrules.ErrSuspended.Message)
+	case errors.Is(err, services.ErrRenewingNow):
+		return fail(c, fiber.StatusConflict, "Your plan renews within the hour. Change it after that.")
 	case errors.Is(err, services.ErrAlreadySubscribed):
-		return fail(c, fiber.StatusConflict, "Your team already has a plan, or a payment for one is being confirmed.")
+		return fail(c, fiber.StatusConflict, "Your team already has this plan, or a payment for one is being confirmed.")
 	case errors.As(err, &tooMany):
 		people := "person or invite"
 		if tooMany.Extra > 1 {
@@ -178,7 +182,7 @@ func (h *Handler) Subscribe(c *fiber.Ctx) error {
 		log.Error("Failed to start a subscription", "team_id", member.TeamID, "error", err)
 		return fail(c, fiber.StatusInternalServerError, "Could not start the payment. Try again.")
 	}
-	return c.JSON(fiber.Map{"key_id": h.razorpay.KeyID(), "subscription_id": id})
+	return c.JSON(fiber.Map{"key_id": h.keyID, "subscription_id": started.ID, "starts_at": started.StartsAt})
 }
 
 // VerifyPayment only confirms that the payment is genuine. The plan starts when
