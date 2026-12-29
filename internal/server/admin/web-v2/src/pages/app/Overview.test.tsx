@@ -116,6 +116,7 @@ describe("Overview", () => {
 
     renderPage()
 
+    fireEvent.click(await screen.findByRole("radio", { name: "Secret key" }))
     expect(
       await screen.findByText("Setup command unavailable"),
     ).toBeInTheDocument()

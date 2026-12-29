@@ -13,6 +13,7 @@ This file mirrors the CLI surface for quick lookup. The skill body contains the 
 | Command | Purpose | Key flags and args |
 | --- | --- | --- |
 | `portr help [command]` | Show general or command-specific help. | command name as optional positional arg |
+| `portr auth login` | Connect this machine by approving it in the browser. | `--remote`, `-r` defaults to the server in the config, or `app.portr.dev` |
 | `portr auth set` | Configure client auth from a Portr server/admin UI token. | `--token`, `-t`; `--remote`, `-r` |
 | `portr admin users add <email>` | Add a user to a team. | `--team <slug>` defaults to `default-team`; `--role member\|admin` defaults to `member` |
 | `portr config edit` | Open the default config file in the OS editor. | none |

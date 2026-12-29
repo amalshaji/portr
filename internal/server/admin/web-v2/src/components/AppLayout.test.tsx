@@ -89,6 +89,21 @@ describe("AppLayout", () => {
     expect(settingsLinks()).not.toContain("/acme/billing")
   })
 
+  it("shows every team only to staff on hosted servers", () => {
+    renderAt("/acme/users", true)
+    expect(settingsLinks()).not.toContain("/acme/teams")
+
+    cleanup()
+    useUserStore.setState({ authConfig: { hosted: true } as AuthConfig })
+    renderAt("/acme/users", true)
+    expect(settingsLinks()).toContain("/acme/teams")
+
+    cleanup()
+    renderAt("/acme/users", false, "owner")
+    expect(settingsLinks()).not.toContain("/acme/teams")
+    expect(screen.queryByText("Server")).toBeNull()
+  })
+
   it("marks both the settings page and Settings as current", () => {
     renderAt("/acme/client-template")
 

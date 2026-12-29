@@ -32,7 +32,7 @@ var (
 var reservedTeamSlugs = []string{
 	"about", "abuse", "account", "admin", "api", "app", "assets", "auth",
 	"billing", "blog", "cli", "dashboard", "docs", "help", "invite", "legal", "link-account", "login",
-	"logout", "new-team", "official", "portr", "pricing", "privacy", "security",
+	"logout", "new-team", "official", "portr", "pricing", "privacy", "report-abuse", "security",
 	"settings", "signup", "staff", "static", "status", "support", "terms", "www",
 }
 

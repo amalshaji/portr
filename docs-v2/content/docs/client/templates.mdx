@@ -283,10 +283,10 @@ Anything that names a path on one machine is rejected too, since a template is s
 New members get the template on a fresh setup:
 
 ```bash
-portr auth set --token {your_token} --remote {your_domain}
+portr auth login --remote {your_domain}
 ```
 
-If you already have a config file, `portr auth set` only refreshes the token and urls. Pull the template explicitly:
+If you already have a config file, `portr auth login` only refreshes the token and urls. Pull the template explicitly:
 
 ```bash
 portr config pull

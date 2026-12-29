@@ -23,13 +23,37 @@ You can also download the client binary from [github releases](https://github.co
 
 ### Configure authentication
 
-Once the download/install is complete, login to the portr admin dashboard and copy the setup command from the overview page. It'll look like this:
+Connect the client to your Portr server:
+
+```bash
+portr auth login --remote {your_domain}
+```
+
+Your browser opens a page on the server. Log in if it asks you to, choose the
+team, and select **Connect**. The terminal waits for up to 5 minutes. If the
+browser does not open, open the link that the command prints, on the same
+machine.
+
+Without `--remote`, the command uses the server in your config file, or
+`app.portr.dev` if there is none yet.
+
+<Callout type="info">
+  Only connect a login that you started yourself. If the page opens and you did not run the command, choose **Cancel**.
+</Callout>
+
+#### Without a browser
+
+On a remote machine or in CI, use your secret key instead. In the admin
+dashboard, open **Connect**, choose **Secret key**, and copy the command. It
+looks like this:
 
 ```bash
 portr auth set --token {your_token} --remote {your_domain}
 ```
 
-The command downloads a client config into `~/.portr/config.yaml`. The server's
+#### The config file
+
+Both commands download a client config into `~/.portr/config.yaml`. The server's
 `PORTR_TRANSPORT` setting decides which transport appears in generated client
 configs. SSH is the default:
 
