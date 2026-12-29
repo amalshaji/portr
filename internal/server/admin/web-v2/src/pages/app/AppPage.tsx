@@ -2,6 +2,7 @@ import { useEffect } from "react"
 import { Route, Routes, useParams } from "react-router-dom"
 import AppLayout from "@/components/AppLayout"
 import { useUserStore } from "@/lib/store"
+import Billing from "../billing/Billing"
 import AutoSignupSettings from "../auto-signup/AutoSignupSettings"
 import NotFound from "../NotFound"
 import ClientTemplate from "./ClientTemplate"
@@ -16,6 +17,17 @@ import UsersPage from "./UsersPage"
 export default function AppPage() {
   const { team } = useParams<{ team: string }>()
   const setCurrentUser = useUserStore((state) => state.setCurrentUser)
+  const billingEnabled = useUserStore((state) => state.billingEnabled)
+  const setBillingEnabled = useUserStore((state) => state.setBillingEnabled)
+
+  useEffect(() => {
+    fetch("/api/v1/auth/auth-config")
+      .then((response) => (response.ok ? response.json() : {}))
+      .then((config: { billing_enabled?: boolean }) =>
+        setBillingEnabled(config.billing_enabled === true),
+      )
+      .catch((err) => console.error("Failed to load server settings:", err))
+  }, [setBillingEnabled])
 
   useEffect(() => {
     if (!team) return
@@ -52,6 +64,7 @@ export default function AppPage() {
         <Route path="/my-account" element={<MyAccount />} />
         <Route path="/users" element={<UsersPage />} />
         <Route path="/auto-signup" element={<AutoSignupSettings />} />
+        {billingEnabled && <Route path="/billing" element={<Billing />} />}
         <Route path="*" element={<NotFound />} />
       </Routes>
     </AppLayout>

@@ -23,7 +23,10 @@ function useSettings() {
   const isSuperuser = useUserStore(
     (state) => state.currentUser?.user.is_superuser ?? false,
   )
-  return visibleSettings(isSuperuser)
+  const canPay = useUserStore(
+    (state) => state.billingEnabled && state.currentUser?.role === "owner",
+  )
+  return visibleSettings(isSuperuser, canPay)
 }
 
 /** The second sidebar, beside the main one, which stays as the person left it. */
