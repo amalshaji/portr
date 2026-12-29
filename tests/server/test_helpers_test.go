@@ -7,6 +7,7 @@ import (
 	"time"
 
 	serverAdmin "github.com/amalshaji/portr/internal/server/admin"
+	"github.com/amalshaji/portr/internal/server/admin/middleware"
 	"github.com/amalshaji/portr/internal/server/admin/models"
 	serverConfig "github.com/amalshaji/portr/internal/server/config"
 	"gorm.io/driver/sqlite"
@@ -175,7 +176,7 @@ func CreateSessionForUser(t *testing.T, db *gorm.DB, user *models.User) *models.
 
 // SessionCookieValue returns the cookie header value to authenticate requests with the session.
 func SessionCookieValue(s *models.Session) string {
-	return fmt.Sprintf("portr_session=%s", s.Token)
+	return fmt.Sprintf("%s=%s", middleware.SessionCookie, s.Token)
 }
 
 // CreateTeamAndTeamUser creates a team and adds the provided user as a TeamUser with the given role.
@@ -214,9 +215,21 @@ func CreateTeamAndTeamUser(t *testing.T, db *gorm.DB, teamName string, user *mod
 func DoRequest(t *testing.T, srv *serverAdmin.Server, req *http.Request) *http.Response {
 	t.Helper()
 
+	asDashboardPage(req)
 	resp, err := srv.App().Test(req, -1)
 	if err != nil {
 		t.Fatalf("request failed: %v", err)
 	}
 	return resp
+}
+
+// asDashboardPage adds what a browser and the dashboard's scripts send along
+// with a signed-in request.
+func asDashboardPage(req *http.Request) {
+	cookie, err := req.Cookie(middleware.SessionCookie)
+	if err != nil {
+		return
+	}
+	req.Header.Set("Origin", DefaultAdminConfig().DomainAddress())
+	req.Header.Set(middleware.CSRFHeader, middleware.CSRFToken(cookie.Value))
 }

@@ -2,11 +2,14 @@ package team
 
 import (
 	"errors"
-	"strings"
+	"strconv"
+	"time"
 
 	"github.com/amalshaji/portr/internal/server/admin/middleware"
 	"github.com/amalshaji/portr/internal/server/admin/models"
+	"github.com/amalshaji/portr/internal/server/admin/ratelimit"
 	"github.com/amalshaji/portr/internal/server/admin/services"
+	serverConfig "github.com/amalshaji/portr/internal/server/config"
 	"github.com/charmbracelet/log"
 	"github.com/gofiber/fiber/v2"
 	"github.com/gofiber/fiber/v2/middleware/session"
@@ -18,13 +21,20 @@ type Handler struct {
 	db        *gorm.DB
 	store     *session.Store
 	teamUsers *services.TeamUserService
+	teams     *services.TeamService
+	hosted    bool
+	// createLimit applies to hosted servers, where anyone can create a team.
+	createLimit *ratelimit.Limiter
 }
 
-func NewHandler(db *gorm.DB, store *session.Store) *Handler {
+func NewHandler(db *gorm.DB, store *session.Store, cfg *serverConfig.AdminConfig) *Handler {
 	return &Handler{
-		db:        db,
-		store:     store,
-		teamUsers: services.NewTeamUserService(db),
+		db:          db,
+		store:       store,
+		teamUsers:   services.NewTeamUserService(db),
+		teams:       services.NewTeamService(db, cfg.Hosted),
+		hosted:      cfg.Hosted,
+		createLimit: ratelimit.New(ratelimit.Rule{Burst: 10, Every: time.Hour}),
 	}
 }
 
@@ -102,16 +112,11 @@ func (h *Handler) ListTeams(c *fiber.Ctx) error {
 
 func (h *Handler) CreateTeam(c *fiber.Ctx) error {
 	user := middleware.GetCurrentUser(c)
-	if user == nil || !user.IsSuperuser {
-		log.Warn("CreateTeam: Unauthorized access attempt",
-			"user_id", func() interface{} {
-				if user != nil {
-					return user.ID
-				} else {
-					return nil
-				}
-			}(),
-			"is_superuser", user != nil && user.IsSuperuser)
+	if user == nil {
+		return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{"error": "Unauthorized"})
+	}
+	if !h.hosted && !user.IsSuperuser {
+		log.Warn("CreateTeam: Unauthorized access attempt", "user_id", user.ID)
 		return c.Status(fiber.StatusForbidden).JSON(fiber.Map{
 			"error": "Superuser access required",
 		})
@@ -125,94 +130,36 @@ func (h *Handler) CreateTeam(c *fiber.Ctx) error {
 		})
 	}
 
-	log.Info("CreateTeam: Starting team creation",
-		"user_id", user.ID,
-		"user_email", user.Email,
-		"team_name", input.Name)
-
-	// Start transaction
-	tx := h.db.Begin()
-	defer func() {
-		if r := recover(); r != nil {
-			log.Error("CreateTeam: Transaction panic recovered", "panic", r)
-			tx.Rollback()
+	if h.hosted {
+		if wait, ok := h.createLimit.Take(strconv.FormatUint(uint64(user.ID), 10)); !ok {
+			return c.JSON(fiber.Map{"error": middleware.TooManyRequests(c, wait)})
 		}
-	}()
-
-	// Create team
-	team := &models.Team{
-		Name: input.Name,
 	}
 
-	if err := tx.Create(team).Error; err != nil {
-		log.Error("CreateTeam: Failed to create team",
-			"team_name", input.Name,
-			"user_id", user.ID,
-			"error", err)
-		tx.Rollback()
-
-		// Check for specific constraint violations
-		if strings.Contains(err.Error(), "UNIQUE constraint failed: team.name") {
-			log.Warn("CreateTeam: Team name conflict", "team_name", input.Name)
-			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
-				"error": "A team with this name already exists, please choose a different name",
-			})
-		}
-
-		if strings.Contains(err.Error(), "UNIQUE constraint failed: team.slug") {
-			log.Warn("CreateTeam: Team slug conflict",
-				"team_name", input.Name,
-				"generated_slug", team.Slug)
-			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
-				"error": "A team with this name already exists, please choose a different name",
-			})
-		}
-
+	team, err := h.teams.Create(c.UserContext(), user.ID, input.Name)
+	switch {
+	case err == nil:
+	case errors.Is(err, services.ErrTeamNameRequired):
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Team name is required"})
+	case errors.Is(err, services.ErrTeamNameTooLong):
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Team name must be 64 characters or fewer"})
+	case errors.Is(err, services.ErrTeamNameTaken):
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+			"error": "A team with this name already exists, please choose a different name",
+		})
+	default:
+		log.Error("CreateTeam: Failed to create team", "user_id", user.ID, "error", err)
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
 			"error": "Failed to create team",
 		})
 	}
 
-	log.Info("CreateTeam: Successfully created team",
-		"team_name", team.Name,
-		"team_id", team.ID,
-		"team_slug", team.Slug,
-		"user_id", user.ID)
-
-	// Add the creating user as an admin to the team
-	teamUser := &models.TeamUser{
-		UserID: user.ID,
-		TeamID: team.ID,
-		Role:   "admin",
-	}
-
-	if err := tx.Create(teamUser).Error; err != nil {
-		log.Error("CreateTeam: Failed to add user as admin to team",
-			"user_id", user.ID,
-			"team_id", team.ID,
-			"error", err)
-		tx.Rollback()
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
-			"error": "Failed to add user to team",
-		})
-	}
-
-	log.Info("CreateTeam: Successfully added user as admin to team",
-		"user_id", user.ID,
-		"team_id", team.ID)
-
-	tx.Commit()
-	log.Info("CreateTeam: Transaction committed successfully",
-		"team_name", team.Name,
-		"team_id", team.ID)
-
-	response := TeamResponse{
+	log.Info("CreateTeam: Created team", "team_id", team.ID, "team_slug", team.Slug, "user_id", user.ID)
+	return c.JSON(TeamResponse{
 		ID:   team.ID,
 		Name: team.Name,
 		Slug: team.Slug,
-	}
-
-	return c.JSON(response)
+	})
 }
 
 func (h *Handler) GetTeamUsers(c *fiber.Ctx) error {
@@ -309,6 +256,14 @@ func (h *Handler) AddUserWithAPIKey(c *fiber.Ctx) error {
 }
 
 func (h *Handler) inviteUser(c *fiber.Ctx, actorTeamUserID uint, input services.InviteUserInput) error {
+	// Adding someone directly creates their account with a password the admin
+	// knows. That is only acceptable when one organisation runs the server.
+	if h.hosted {
+		return c.Status(fiber.StatusForbidden).JSON(fiber.Map{
+			"error": "Adding people directly is not available on this server",
+		})
+	}
+
 	result, err := h.teamUsers.Invite(c.UserContext(), actorTeamUserID, input)
 	if err != nil {
 		return inviteUserError(c, err)
@@ -403,6 +358,12 @@ func (h *Handler) RemoveUser(c *fiber.Ctx) error {
 		})
 	}
 
+	if !teamUser.CanManageMember(&teamUserToDelete) {
+		return c.Status(fiber.StatusForbidden).JSON(fiber.Map{
+			"error": "Only an owner can remove an owner",
+		})
+	}
+
 	// Start transaction
 	tx := h.db.Begin()
 	defer func() {
@@ -410,6 +371,25 @@ func (h *Handler) RemoveUser(c *fiber.Ctx) error {
 			tx.Rollback()
 		}
 	}()
+
+	// Lock the owners so that two of them removed at the same moment cannot
+	// leave the team without one.
+	if teamUserToDelete.IsOwner() {
+		var ownerIDs []uint
+		if err := tx.Model(&models.TeamUser{}).Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("team_id = ? AND role = ?", teamUser.TeamID, models.RoleOwner).Order("id").Pluck("id", &ownerIDs).Error; err != nil {
+			tx.Rollback()
+			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
+				"error": "Failed to check remaining owners",
+			})
+		}
+		if len(ownerIDs) <= 1 {
+			tx.Rollback()
+			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+				"error": "A team must have at least one owner",
+			})
+		}
+	}
 
 	// Delete team user
 	if err := tx.Delete(&teamUserToDelete).Error; err != nil {
@@ -423,8 +403,9 @@ func (h *Handler) RemoveUser(c *fiber.Ctx) error {
 	var otherTeamCount int64
 	tx.Model(&models.TeamUser{}).Where("user_id = ?", teamUserToDelete.UserID).Count(&otherTeamCount)
 
-	// If user has no other teams, delete the user entirely
-	if otherTeamCount == 0 {
+	// If user has no other teams, delete the user entirely. On a hosted server
+	// the account belongs to the person, not to the team they left.
+	if otherTeamCount == 0 && !h.hosted {
 		// Without a superuser the server cannot be administered, and without any
 		// users the next visitor to sign up would become superuser. Lock the rows
 		// so that superusers removed at the same moment cannot all be deleted.
@@ -496,30 +477,16 @@ func (h *Handler) ResetUserPassword(c *fiber.Ctx) error {
 		})
 	}
 
-	// Start transaction
-	tx := h.db.Begin()
-	defer func() {
-		if r := recover(); r != nil {
-			tx.Rollback()
-		}
-	}()
-
-	// Update user's password
-	if err := targetTeamUser.User.SetPassword(newPassword); err != nil {
-		tx.Rollback()
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
-			"error": "Failed to hash password",
-		})
+	// Keep the superuser signed in when they reset their own password.
+	var keepSessionID uint
+	if session := middleware.GetCurrentSession(c); session != nil {
+		keepSessionID = session.ID
 	}
-
-	if err := tx.Save(&targetTeamUser.User).Error; err != nil {
-		tx.Rollback()
+	if err := services.ChangePassword(h.db, &targetTeamUser.User, newPassword, keepSessionID); err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
 			"error": "Failed to update user password",
 		})
 	}
-
-	tx.Commit()
 
 	return c.JSON(ResetPasswordResponse{
 		Password: newPassword,

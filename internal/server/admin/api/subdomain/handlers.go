@@ -3,8 +3,10 @@ package subdomain
 import (
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/amalshaji/portr/internal/server/admin/middleware"
+	"github.com/amalshaji/portr/internal/server/admin/ratelimit"
 	"github.com/amalshaji/portr/internal/server/admin/services"
 	serverConfig "github.com/amalshaji/portr/internal/server/config"
 	"github.com/amalshaji/portr/internal/utils"
@@ -17,6 +19,7 @@ const invalidSubdomainMessage = "Use 1-63 lowercase letters, numbers, or interna
 type Handler struct {
 	service *services.SubdomainService
 	config  *serverConfig.AdminConfig
+	limit   *middleware.RequestLimit
 }
 
 type createInput struct {
@@ -30,7 +33,13 @@ type reservationResponse struct {
 }
 
 func NewHandler(db *gorm.DB, config *serverConfig.AdminConfig) *Handler {
-	return &Handler{service: services.NewSubdomainService(db), config: config}
+	return &Handler{
+		service: services.NewSubdomainService(db),
+		config:  config,
+		limit: middleware.NewRequestLimit(config.ClientIPHeader,
+			ratelimit.Rule{Burst: 30, Every: time.Minute},
+			ratelimit.Rule{Burst: 100, Every: 10 * time.Second}),
+	}
 }
 
 func (h *Handler) List(c *fiber.Ctx) error {
@@ -74,6 +83,15 @@ func (h *Handler) Create(c *fiber.Ctx) error {
 	subdomain := utils.NormalizeSubdomain(input.Subdomain)
 	if err := utils.ValidateSubdomain(subdomain); err != nil {
 		return apiError(c, fiber.StatusBadRequest, "invalid_subdomain", invalidSubdomainMessage)
+	}
+
+	wait, ok := h.limit.AllowNetwork(c)
+	if ok {
+		wait, ok = h.limit.AllowPerson(teamUser.ID)
+	}
+	if !ok {
+		message := middleware.TooManyRequests(c, wait)
+		return apiError(c, fiber.StatusTooManyRequests, "rate_limited", message)
 	}
 
 	reservation, err := h.service.Reserve(c.UserContext(), teamUser.ID, subdomain, h.config.ReservedSubdomainLimit)

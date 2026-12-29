@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"os"
 	"os/signal"
@@ -12,6 +13,8 @@ import (
 	"time"
 
 	"github.com/amalshaji/portr/internal/server/admin"
+	"github.com/amalshaji/portr/internal/server/admin/models"
+	"github.com/amalshaji/portr/internal/server/admin/services"
 	configpkg "github.com/amalshaji/portr/internal/server/config"
 	"github.com/amalshaji/portr/internal/server/cron"
 	"github.com/amalshaji/portr/internal/server/db"
@@ -24,6 +27,7 @@ import (
 	_ "github.com/mattn/go-sqlite3"
 	"github.com/pressly/goose/v3"
 	"github.com/urfave/cli/v2"
+	"gorm.io/gorm"
 )
 
 // Set at build time
@@ -76,6 +80,31 @@ func newApp() *cli.App {
 				},
 			},
 			{
+				Name:      "make-superuser",
+				Usage:     "Give an existing account full control of this server",
+				ArgsUsage: "<email>",
+				Action: func(c *cli.Context) error {
+					if c.NArg() != 1 {
+						return errors.New("usage: portrd make-superuser <email>")
+					}
+					cfg := configpkg.Load("")
+					database := db.New(&cfg.Database)
+					database.Connect()
+					return makeSuperuser(database.Conn, c.Args().First())
+				},
+			},
+			{
+				Name:      "send-test-email",
+				Usage:     "Check the mail settings by sending an email",
+				ArgsUsage: "<address>",
+				Action: func(c *cli.Context) error {
+					if c.NArg() != 1 {
+						return errors.New("usage: portrd send-test-email <address>")
+					}
+					return sendTestEmail(c.Context, &configpkg.Load("").Admin, c.Args().First())
+				},
+			},
+			{
 				Name:  "migrate",
 				Usage: "Run database migrations",
 				Flags: []cli.Flag{
@@ -97,6 +126,31 @@ func main() {
 	if err := newApp().Run(os.Args); err != nil {
 		log.Fatal("Failed to run application", "error", err)
 	}
+}
+
+func makeSuperuser(database *gorm.DB, email string) error {
+	email = models.NormalizeEmail(email)
+	result := database.Model(&models.User{}).Where("LOWER(email) = ?", email).Update("is_superuser", true)
+	if result.Error != nil {
+		return fmt.Errorf("failed to update the account: %w", result.Error)
+	}
+	if result.RowsAffected == 0 {
+		return fmt.Errorf("no account uses %s, sign up first", email)
+	}
+	log.Info("Account is now a superuser", "email", email)
+	return nil
+}
+
+func sendTestEmail(ctx context.Context, cfg *configpkg.AdminConfig, address string) error {
+	mailer := services.NewMailer(cfg)
+	if mailer == nil {
+		return errors.New("email is off, set PORTR_SMTP_HOST and PORTR_EMAIL_FROM")
+	}
+	if err := mailer.Send(ctx, address, "Portr test email", "Your Portr server can send email.\n"); err != nil {
+		return fmt.Errorf("failed to send the email: %w", err)
+	}
+	log.Info("Email sent", "to", address)
+	return nil
 }
 
 func runMigrations(dialect string) error {

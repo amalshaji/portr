@@ -8,6 +8,7 @@ import (
 	"net/mail"
 	"strings"
 
+	"github.com/amalshaji/portr/internal/server/admin/middleware"
 	"github.com/amalshaji/portr/internal/server/admin/models"
 	"github.com/amalshaji/portr/internal/server/admin/services"
 	serverConfig "github.com/amalshaji/portr/internal/server/config"
@@ -31,6 +32,7 @@ type Handler struct {
 	store         *session.Store
 	githubService githubOAuthService
 	config        *serverConfig.AdminConfig
+	loginLimit    *loginLimit
 }
 
 func NewHandler(db *gorm.DB, store *session.Store, cfg *serverConfig.AdminConfig) *Handler {
@@ -44,6 +46,7 @@ func NewHandler(db *gorm.DB, store *session.Store, cfg *serverConfig.AdminConfig
 		store:         store,
 		githubService: githubService,
 		config:        cfg,
+		loginLimit:    newLoginLimit(),
 	}
 }
 
@@ -79,8 +82,9 @@ func (h *Handler) GetAuthConfig(c *fiber.Ctx) error {
 	githubEnabled := h.githubService != nil && h.githubService.IsEnabled()
 
 	return c.JSON(fiber.Map{
-		"is_first_signup":     userCount == 0,
+		"is_first_signup":     userCount == 0 && !h.config.Hosted,
 		"github_auth_enabled": githubEnabled,
+		"hosted":              h.config.Hosted,
 	})
 }
 
@@ -94,7 +98,7 @@ func (h *Handler) Login(c *fiber.Ctx) error {
 
 	input.Email = strings.TrimSpace(input.Email)
 	parsedEmail, parseErr := mail.ParseAddress(input.Email)
-	if input.Email == "" || parseErr != nil || parsedEmail.Address != input.Email {
+	if input.Email == "" || len(input.Email) > maxEmailLength || parseErr != nil || parsedEmail.Address != input.Email {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
 			"email": "Enter a valid email address",
 		})
@@ -106,6 +110,11 @@ func (h *Handler) Login(c *fiber.Ctx) error {
 		})
 	}
 
+	network := middleware.ClientNetwork(c, h.config.ClientIPHeader)
+	if wait, ok := h.loginLimit.start(network, input.Email); !ok {
+		return c.JSON(fiber.Map{"password": middleware.TooManyRequests(c, wait)})
+	}
+
 	// Check if this is the first user. A failed count must never be treated as
 	// zero users, since the first user becomes superuser.
 	var userCount int64
@@ -115,7 +124,9 @@ func (h *Handler) Login(c *fiber.Ctx) error {
 			"email": "Service unavailable, please try again later",
 		})
 	}
-	if userCount == 0 && len(input.Password) < 8 {
+	// On a hosted server the first person to arrive is a customer, not staff.
+	isFirstSignup := userCount == 0 && !h.config.Hosted
+	if isFirstSignup && len(input.Password) < 8 {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
 			"password": "Password must be at least 8 characters",
 		})
@@ -124,7 +135,7 @@ func (h *Handler) Login(c *fiber.Ctx) error {
 	var user *models.User
 	var err error
 
-	if userCount == 0 {
+	if isFirstSignup {
 		// Create first user as superuser
 		user = &models.User{
 			Email:       input.Email,
@@ -167,60 +178,70 @@ func (h *Handler) Login(c *fiber.Ctx) error {
 	} else {
 		// Find existing user
 		err = h.db.Where("email = ?", input.Email).First(&user).Error
-		if err != nil {
-			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
-				"email": "User does not exist",
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			user = nil
+		} else if err != nil {
+			log.Error("Failed to load user", "error", err)
+			return c.Status(fiber.StatusServiceUnavailable).JSON(fiber.Map{
+				"email": "Service unavailable, please try again later",
 			})
 		}
 
-		// Check password
+		// The answer is the same whether the account or the password is wrong.
 		if !user.CheckPassword(input.Password) {
 			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
-				"password": "Password is incorrect",
+				"password": "Email or password is incorrect",
 			})
 		}
 	}
+	h.loginLimit.succeeded(network, input.Email)
 
-	// Create session
-	session := models.NewSession(user.ID)
-	if err := h.db.Create(session).Error; err != nil {
+	if err := h.startSession(c, user.ID); err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
 			"error": "Failed to create session",
 		})
 	}
 
-	c.Cookie(&fiber.Cookie{
-		Name:     "portr_session",
-		Value:    session.Token,
-		HTTPOnly: true,
-		Secure:   true,
-		MaxAge:   7 * 24 * 60 * 60,
-		SameSite: "Lax",
-	})
-
-	// Get first team for redirect
-	var team models.Team
-	h.db.Joins("JOIN team_users ON team_users.team_id = team.id").
-		Where("team_users.user_id = ?", user.ID).
-		First(&team)
-
 	return c.JSON(fiber.Map{
-		"redirect_to": "/" + team.Slug + "/overview",
+		"redirect_to": h.landingPath(user.ID),
 	})
 }
 
+func (h *Handler) startSession(c *fiber.Ctx, userID uint) error {
+	session := models.NewSession(userID)
+	if err := h.db.Create(session).Error; err != nil {
+		return err
+	}
+
+	middleware.SetSessionCookies(c, session.Token)
+	return nil
+}
+
+// landingPath is where a person goes after signing in: their first team, or
+// the page that creates one.
+func (h *Handler) landingPath(userID uint) string {
+	var team models.Team
+	h.db.Joins("JOIN team_users ON team_users.team_id = team.id").
+		Where("team_users.user_id = ?", userID).
+		First(&team)
+
+	switch {
+	case team.ID != 0:
+		return "/" + team.Slug + "/overview"
+	case h.config.Hosted:
+		return "/new-team"
+	default:
+		return "/"
+	}
+}
+
 func (h *Handler) Logout(c *fiber.Ctx) error {
-	token := c.Cookies("portr_session")
+	token := c.Cookies(middleware.SessionCookie)
 	if token != "" {
 		h.db.Where("token = ?", token).Delete(&models.Session{})
 	}
 
-	c.Cookie(&fiber.Cookie{
-		Name:     "portr_session",
-		Value:    "",
-		HTTPOnly: true,
-		MaxAge:   -1,
-	})
+	middleware.ClearSessionCookies(c)
 
 	return c.SendStatus(fiber.StatusOK)
 }
@@ -310,7 +331,7 @@ func (h *Handler) GitHubCallback(c *fiber.Ctx) error {
 		return c.Redirect("/?code=user-fetch-failed", fiber.StatusFound)
 	}
 
-	loginResult, err := newGitHubLoginResolver(h.db).resolve(ctx, h.githubService, githubUser, token)
+	loginResult, err := newGitHubLoginResolver(h.db, h.config.Hosted).resolve(ctx, h.githubService, githubUser, token)
 	if err != nil {
 		var deniedErr githubLoginDeniedError
 		if errors.As(err, &deniedErr) {
@@ -326,21 +347,9 @@ func (h *Handler) GitHubCallback(c *fiber.Ctx) error {
 		return c.Redirect("/?code=database-error", fiber.StatusFound)
 	}
 
-	// Create session
-	session := models.NewSession(loginResult.User.ID)
-	if err := h.db.Create(session).Error; err != nil {
+	if err := h.startSession(c, loginResult.User.ID); err != nil {
 		return c.Redirect("/?code=session-creation-failed", fiber.StatusFound)
 	}
-
-	// Set authentication cookie (same as regular login)
-	c.Cookie(&fiber.Cookie{
-		Name:     "portr_session",
-		Value:    session.Token,
-		HTTPOnly: true,
-		Secure:   true,
-		MaxAge:   7 * 24 * 60 * 60,
-		SameSite: "Lax",
-	})
 
 	// Get next URL or default redirect
 	nextURL := sess.Get("portr_next_url")
@@ -359,18 +368,7 @@ func (h *Handler) GitHubCallback(c *fiber.Ctx) error {
 		return c.Redirect("/"+loginResult.RedirectTeamSlug+"/overview", fiber.StatusFound)
 	}
 
-	// Get first team for redirect (same as regular login)
-	var team models.Team
-	h.db.Joins("JOIN team_users ON team_users.team_id = team.id").
-		Where("team_users.user_id = ?", loginResult.User.ID).
-		First(&team)
-
-	if team.ID != 0 {
-		return c.Redirect("/"+team.Slug+"/overview", fiber.StatusFound)
-	}
-
-	// Fallback redirect to root
-	return c.Redirect("/", fiber.StatusFound)
+	return c.Redirect(h.landingPath(loginResult.User.ID), fiber.StatusFound)
 }
 
 // generateRandomString generates a random string of the specified length

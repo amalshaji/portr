@@ -52,6 +52,8 @@ export default function MyAccount() {
 
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [currentPasswordError, setCurrentPasswordError] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [passwordError, setPasswordError] = useState("");
@@ -99,6 +101,7 @@ export default function MyAccount() {
 
   const changePassword = async () => {
     setPasswordError("");
+    setCurrentPasswordError("");
 
     if (password !== confirmPassword) {
       setPasswordError("Passwords do not match");
@@ -114,16 +117,23 @@ export default function MyAccount() {
           "Content-Type": "application/json",
           "x-team-slug": team || "",
         },
-        body: JSON.stringify({ password }),
+        body: JSON.stringify({ current_password: currentPassword, password }),
       });
 
       if (res.ok) {
-        toast.success("Password changed");
+        toast.success(
+          hasPassword
+            ? "Password changed. Your other sessions are signed out."
+            : "Password added. Your other sessions are signed out.",
+        );
+        setCurrentPassword("");
         setPassword("");
         setConfirmPassword("");
-        // No need to refetch for password change as it doesn't affect displayed data
+        await refetchCurrentUser();
       } else {
-        toast.error("Something went wrong");
+        const data = await res.json();
+        setCurrentPasswordError(data.current_password ?? "");
+        setPasswordError(data.error ?? "");
       }
     } catch (err) {
       console.error(err);
@@ -165,6 +175,7 @@ export default function MyAccount() {
     }
   };
 
+  const hasPassword = currentUser?.user?.has_password ?? true;
   const secretKey = currentUser?.secret_key ? String(currentUser.secret_key) : "";
 
   return (
@@ -209,8 +220,34 @@ export default function MyAccount() {
       <Panel
         icon={<KeySquare className="size-4" />}
         title="Password"
-        description="Used to sign in to this console."
+        description="Used to sign in to this console. Changing it signs out your other sessions."
       >
+        {hasPassword && (
+          <div className="space-y-2">
+            <Label htmlFor="current_password">Current password</Label>
+            <Input
+              type="password"
+              id="current_password"
+              autoComplete="current-password"
+              className="sm:max-w-[calc(50%-0.5rem)]"
+              value={currentPassword}
+              onChange={(e) => setCurrentPassword(e.target.value)}
+              aria-invalid={currentPasswordError ? true : undefined}
+              aria-describedby={
+                currentPasswordError ? "current-password-error" : undefined
+              }
+            />
+            {currentPasswordError && (
+              <p
+                id="current-password-error"
+                role="alert"
+                className="text-xs text-destructive"
+              >
+                {currentPasswordError}
+              </p>
+            )}
+          </div>
+        )}
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div className="space-y-2">
             <Label htmlFor="password">New password</Label>
@@ -248,13 +285,15 @@ export default function MyAccount() {
 
         <Button
           onClick={changePassword}
-          disabled={isChangingPassword || !password}
+          disabled={
+            isChangingPassword || !password || (hasPassword && !currentPassword)
+          }
           size="sm"
         >
           {isChangingPassword && (
             <LoaderCircle className="size-4 animate-spin" />
           )}
-          Update password
+          {hasPassword ? "Update password" : "Add password"}
         </Button>
       </Panel>
 

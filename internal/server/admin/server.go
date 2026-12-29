@@ -65,21 +65,30 @@ func NewServer(cfg *serverConfig.AdminConfig, database *gorm.DB) *Server {
 		Format: "[${time}] ${status} - ${latency} ${method} ${path}\n",
 	}))
 
+	https := strings.HasPrefix(cfg.DomainAddress(), "https://")
+	app.Use(middleware.SecurityHeaders(https, cfg.UseVite))
+
 	app.Use(cors.New(cors.Config{
 		AllowOrigins:     cfg.DomainAddress(),
 		AllowMethods:     "GET,POST,HEAD,PUT,DELETE,PATCH",
-		AllowHeaders:     "Origin, Content-Type, Accept, Authorization, X-Team-Slug",
+		AllowHeaders:     "Origin, Content-Type, Accept, Authorization, X-Team-Slug, X-CSRF-Token",
 		AllowCredentials: true,
 	}))
 
 	// Create session store
-	store := session.New()
+	store := session.New(session.Config{
+		KeyLookup:      "cookie:" + middleware.OAuthCookie,
+		CookiePath:     "/",
+		CookieSecure:   true,
+		CookieHTTPOnly: true,
+		CookieSameSite: "Lax",
+	})
 
 	server := &Server{
 		app:            app,
 		config:         cfg,
 		db:             db.New(database),
-		auth:           middleware.NewAuthMiddleware(database),
+		auth:           middleware.NewAuthMiddleware(database, cfg.Hosted),
 		scheduler:      scheduler.New(database),
 		store:          store,
 		startTime:      time.Now(),
@@ -97,7 +106,7 @@ func NewServer(cfg *serverConfig.AdminConfig, database *gorm.DB) *Server {
 }
 
 func (s *Server) setupRoutes() {
-	api := s.app.Group("/api")
+	api := s.app.Group("/api", middleware.RequireSameOrigin(s.config.DomainAddress(), s.config.Hosted))
 	v1 := api.Group("/v1")
 
 	v1.Get("/healthcheck", func(c *fiber.Ctx) error {
@@ -171,11 +180,16 @@ func (s *Server) setupUserRoutes(v1 fiber.Router) {
 }
 
 func (s *Server) setupTeamRoutes(v1 fiber.Router) {
-	teamHandler := team.NewHandler(s.db.DB, s.store)
+	teamHandler := team.NewHandler(s.db.DB, s.store, s.config)
 	teamGroup := v1.Group("/team")
 
 	teamGroup.Get("/", s.auth.RequireSuperuser, teamHandler.ListTeams)
-	teamGroup.Post("/", s.auth.RequireSuperuser, teamHandler.CreateTeam)
+	if s.config.Hosted {
+		// Every hosted account has a verified email, so signing in is enough.
+		teamGroup.Post("/", s.auth.RequireAuth, teamHandler.CreateTeam)
+	} else {
+		teamGroup.Post("/", s.auth.RequireSuperuser, teamHandler.CreateTeam)
+	}
 	teamGroup.Get("/users", s.auth.RequireTeamUser, teamHandler.GetTeamUsers)
 	teamGroup.Post("/add", s.auth.RequireAdmin, teamHandler.AddUser)
 	teamGroup.Delete("/users/:id", s.auth.RequireAdmin, teamHandler.RemoveUser)
@@ -183,7 +197,7 @@ func (s *Server) setupTeamRoutes(v1 fiber.Router) {
 }
 
 func (s *Server) setupConnectionRoutes(v1 fiber.Router) {
-	connHandler := connection.NewHandler(s.db.DB, s.store)
+	connHandler := connection.NewHandler(s.db.DB, s.store, s.config)
 	connGroup := v1.Group("/connections")
 
 	connGroup.Get("/", s.auth.RequireTeamUser, connHandler.GetConnections)
@@ -219,13 +233,14 @@ func (s *Server) setupAutoSignupRoutes(v1 fiber.Router) {
 }
 
 func (s *Server) setupAdminRoutes(v1 fiber.Router) {
-	teamHandler := team.NewHandler(s.db.DB, s.store)
+	teamHandler := team.NewHandler(s.db.DB, s.store, s.config)
 	adminGroup := v1.Group("/admin", s.auth.RequireAPIAuth)
 
 	adminGroup.Post("/users", teamHandler.AddUserWithAPIKey)
 }
 
 func (s *Server) handleIndex(c *fiber.Ctx) error {
+	middleware.EnsureCSRFCookie(c)
 	data := fiber.Map{
 		"UseVite":  s.config.UseVite,
 		"ViteTags": s.generateViteTags(),

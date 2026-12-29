@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/amalshaji/portr/internal/server/admin/middleware"
 	"github.com/amalshaji/portr/internal/server/admin/models"
 	"gorm.io/gorm"
 )
@@ -110,7 +111,7 @@ func TestLogin_SuccessSetsSessionCookie(t *testing.T) {
 
 	// Check Set-Cookie header was set for session
 	setCookie := resp.Header.Get("Set-Cookie")
-	if setCookie == "" || !strings.Contains(setCookie, "portr_session=") {
+	if setCookie == "" || !strings.Contains(setCookie, middleware.SessionCookie+"=") {
 		t.Fatalf("expected Set-Cookie header to contain portr_session, got %q", setCookie)
 	}
 }
@@ -142,7 +143,7 @@ func TestLogin_RejectsInvalidInput(t *testing.T) {
 			if resp.StatusCode != http.StatusBadRequest {
 				t.Fatalf("expected status 400 Bad Request for invalid login input, got %d", resp.StatusCode)
 			}
-			if setCookie := resp.Header.Get("Set-Cookie"); strings.Contains(setCookie, "portr_session=") {
+			if setCookie := resp.Header.Get("Set-Cookie"); strings.Contains(setCookie, middleware.SessionCookie+"=") {
 				t.Fatalf("expected no session cookie for invalid input, got %q", setCookie)
 			}
 		})
@@ -183,7 +184,7 @@ func TestLogin_UserCountFailureDoesNotCreateSuperuser(t *testing.T) {
 	if resp.StatusCode != http.StatusServiceUnavailable {
 		t.Errorf("expected status 503 when the user count fails, got %d", resp.StatusCode)
 	}
-	if setCookie := resp.Header.Get("Set-Cookie"); strings.Contains(setCookie, "portr_session=") {
+	if setCookie := resp.Header.Get("Set-Cookie"); strings.Contains(setCookie, middleware.SessionCookie+"=") {
 		t.Errorf("expected no session cookie, got %q", setCookie)
 	}
 	if count := countUsers(t, db); count != 1 {

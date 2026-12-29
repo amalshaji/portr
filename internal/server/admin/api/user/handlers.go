@@ -1,24 +1,33 @@
 package user
 
 import (
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/amalshaji/portr/internal/server/admin/middleware"
 	"github.com/amalshaji/portr/internal/server/admin/models"
+	"github.com/amalshaji/portr/internal/server/admin/ratelimit"
+	"github.com/amalshaji/portr/internal/server/admin/services"
 	"github.com/gofiber/fiber/v2"
 	"github.com/gofiber/fiber/v2/middleware/session"
 	"gorm.io/gorm"
 )
 
+// A person without a password can add one only shortly after signing in.
+const recentSignIn = 15 * time.Minute
+
 type Handler struct {
-	db    *gorm.DB
-	store *session.Store
+	db            *gorm.DB
+	store         *session.Store
+	passwordLimit *ratelimit.Limiter
 }
 
 func NewHandler(db *gorm.DB, store *session.Store) *Handler {
 	return &Handler{
-		db:    db,
-		store: store,
+		db:            db,
+		store:         store,
+		passwordLimit: ratelimit.New(ratelimit.Rule{Burst: 10, Every: time.Minute}),
 	}
 }
 
@@ -28,7 +37,8 @@ type UserUpdateInput struct {
 }
 
 type ChangePasswordInput struct {
-	Password string `json:"password" validate:"required,min=8"`
+	CurrentPassword string `json:"current_password"`
+	Password        string `json:"password" validate:"required,min=8"`
 }
 
 type TeamUserResponse struct {
@@ -46,6 +56,7 @@ type UserResponse struct {
 	FirstName   *string             `json:"first_name"`
 	LastName    *string             `json:"last_name"`
 	IsSuperuser bool                `json:"is_superuser"`
+	HasPassword bool                `json:"has_password"`
 	GithubUser  *GithubUserResponse `json:"github_user,omitempty"`
 }
 
@@ -82,6 +93,7 @@ func (h *Handler) GetCurrentUser(c *fiber.Ctx) error {
 		FirstName:   teamUser.User.FirstName,
 		LastName:    teamUser.User.LastName,
 		IsSuperuser: teamUser.User.IsSuperuser,
+		HasPassword: teamUser.User.Password != nil,
 	}
 
 	// Add GitHub user data if it exists
@@ -178,6 +190,7 @@ func (h *Handler) UpdateUser(c *fiber.Ctx) error {
 		FirstName:   user.FirstName,
 		LastName:    user.LastName,
 		IsSuperuser: user.IsSuperuser,
+		HasPassword: user.Password != nil,
 	}
 
 	return c.JSON(response)
@@ -186,7 +199,8 @@ func (h *Handler) UpdateUser(c *fiber.Ctx) error {
 // ChangePassword changes the current user's password
 func (h *Handler) ChangePassword(c *fiber.Ctx) error {
 	user := middleware.GetCurrentUser(c)
-	if user == nil {
+	session := middleware.GetCurrentSession(c)
+	if user == nil || session == nil {
 		return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{
 			"error": "Unauthorized",
 		})
@@ -205,14 +219,36 @@ func (h *Handler) ChangePassword(c *fiber.Ctx) error {
 		})
 	}
 
-	// Set new password
-	if err := user.SetPassword(input.Password); err != nil {
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
-			"error": "Failed to hash password",
-		})
+	if user.Password == nil {
+		var recent int64
+		// The database compares the times, like it does for expires_at, because
+		// it can return them in another time zone.
+		if err := h.db.Model(&models.Session{}).
+			Where("id = ? AND created_at > ?", session.ID, time.Now().Add(-recentSignIn)).
+			Count(&recent).Error; err != nil {
+			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
+				"error": "Failed to update password",
+			})
+		}
+		if recent == 0 {
+			return c.Status(fiber.StatusForbidden).JSON(fiber.Map{
+				"error": "Sign out and in again, then add a password",
+			})
+		}
+	} else {
+		limitKey := strconv.FormatUint(uint64(user.ID), 10)
+		if wait, ok := h.passwordLimit.Take(limitKey); !ok {
+			return c.JSON(fiber.Map{"current_password": middleware.TooManyRequests(c, wait)})
+		}
+		if !user.CheckPassword(input.CurrentPassword) {
+			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+				"current_password": "Current password is incorrect",
+			})
+		}
+		h.passwordLimit.Reset(limitKey)
 	}
 
-	if err := h.db.Save(user).Error; err != nil {
+	if err := services.ChangePassword(h.db, user, input.Password, session.ID); err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
 			"error": "Failed to update password",
 		})
@@ -224,6 +260,7 @@ func (h *Handler) ChangePassword(c *fiber.Ctx) error {
 		FirstName:   user.FirstName,
 		LastName:    user.LastName,
 		IsSuperuser: user.IsSuperuser,
+		HasPassword: user.Password != nil,
 	}
 
 	return c.JSON(response)

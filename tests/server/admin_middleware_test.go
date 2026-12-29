@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/amalshaji/portr/internal/server/admin/middleware"
 )
 
 func TestRequireAuth_MissingSession_Unauthorized(t *testing.T) {
@@ -32,7 +34,7 @@ func TestRequireAuth_InvalidSession_Unauthorized(t *testing.T) {
 	srv := NewTestServer(t, db)
 
 	req := httptest.NewRequest("GET", "/api/v1/user/me/teams", nil)
-	req.Header.Set("Cookie", "portr_session=invalidtoken")
+	req.Header.Set("Cookie", middleware.SessionCookie+"=invalidtoken")
 	resp := DoRequest(t, srv, req)
 	defer resp.Body.Close()
 

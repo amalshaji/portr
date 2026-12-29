@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -11,12 +12,14 @@ import (
 )
 
 type AuthMiddleware struct {
-	db *gorm.DB
+	db     *gorm.DB
+	hosted bool
 }
 
-func NewAuthMiddleware(db *gorm.DB) *AuthMiddleware {
+func NewAuthMiddleware(db *gorm.DB, hosted bool) *AuthMiddleware {
 	return &AuthMiddleware{
-		db: db,
+		db:     db,
+		hosted: hosted,
 	}
 }
 
@@ -69,13 +72,17 @@ func (m *AuthMiddleware) RequireAuthRedirect(c *fiber.Ctx) error {
 		if err == nil && teamUser.Team.Slug != "" {
 			return c.Redirect("/"+teamUser.Team.Slug+"/overview", fiber.StatusFound)
 		}
+		// Someone who has signed up but has no team yet
+		if m.hosted && errors.Is(err, gorm.ErrRecordNotFound) {
+			return c.Redirect("/new-team", fiber.StatusFound)
+		}
 	}
 
 	return c.Next()
 }
 
 func (m *AuthMiddleware) checkAuth(c *fiber.Ctx) error {
-	token := c.Cookies("portr_session")
+	token := c.Cookies(SessionCookie)
 	if token == "" {
 		return fmt.Errorf("no session token provided")
 	}
@@ -86,6 +93,7 @@ func (m *AuthMiddleware) checkAuth(c *fiber.Ctx) error {
 	}
 
 	c.Locals("user", &session.User)
+	c.Locals("session", &session)
 	return nil
 }
 
@@ -201,6 +209,14 @@ func GetCurrentUser(c *fiber.Ctx) *models.User {
 		return nil
 	}
 	return user
+}
+
+func GetCurrentSession(c *fiber.Ctx) *models.Session {
+	session, ok := c.Locals("session").(*models.Session)
+	if !ok {
+		return nil
+	}
+	return session
 }
 
 func GetCurrentTeamUser(c *fiber.Ctx) *models.TeamUser {

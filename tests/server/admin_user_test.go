@@ -159,7 +159,8 @@ func TestChangePassword_SucceedsAndPersists(t *testing.T) {
 	sess := CreateSessionForUser(t, db, user)
 
 	payload := map[string]interface{}{
-		"password": "newpassword123",
+		"current_password": "password123",
+		"password":         "newpassword123",
 	}
 	payloadBytes, _ := json.Marshal(payload)
 
@@ -205,7 +206,7 @@ func TestChangePassword_RejectsInvalidPassword(t *testing.T) {
 			user := CreateTestUser(t, db, "invalidpass@example.com", false)
 			sess := CreateSessionForUser(t, db, user)
 
-			payloadBytes, _ := json.Marshal(map[string]interface{}{"password": tt.password})
+			payloadBytes, _ := json.Marshal(map[string]interface{}{"current_password": "password123", "password": tt.password})
 			req := httptest.NewRequest("PATCH", "/api/v1/user/me/change-password", bytes.NewReader(payloadBytes))
 			req.Header.Set("Content-Type", "application/json")
 			req.Header.Set("Cookie", SessionCookieValue(sess))
