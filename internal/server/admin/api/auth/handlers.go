@@ -9,6 +9,7 @@ import (
 	"github.com/amalshaji/portr/internal/server/admin/models"
 	"github.com/amalshaji/portr/internal/server/admin/services"
 	serverConfig "github.com/amalshaji/portr/internal/server/config"
+	"github.com/amalshaji/portr/internal/server/support"
 	"github.com/charmbracelet/log"
 	"github.com/gofiber/fiber/v2"
 	"github.com/gofiber/fiber/v2/middleware/session"
@@ -89,6 +90,7 @@ func (h *Handler) GetAuthConfig(c *fiber.Ctx) error {
 		"password_enabled":    !h.config.Hosted,
 		"hosted":              h.config.Hosted,
 		"billing_enabled":     h.config.BillingEnabled(),
+		"support_email":       support.Email(),
 	})
 }
 

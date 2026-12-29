@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/amalshaji/portr/internal/server/admin/models"
+	"github.com/amalshaji/portr/internal/server/support"
 	"github.com/amalshaji/portr/internal/server/usage"
 	"gorm.io/gorm"
 )
@@ -84,7 +85,7 @@ func addMonths(at time.Time, months int) time.Time {
 }
 
 func (r Rules) dataUsedUp() *Refusal {
-	more := "Contact support if your team needs more"
+	more := support.Contact() + " if your team needs more"
 	if r.Plan == models.PlanSolo {
 		more = "The team's owner can move to the Team plan in the dashboard"
 	}

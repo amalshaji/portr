@@ -104,7 +104,7 @@ func TestDataNotices(t *testing.T) {
 	if sent := used(39); len(sent) != 0 {
 		t.Fatalf("below 80%% of the new plan: %v", sent)
 	}
-	expect("80% of the new plan", used(40), "used 80% of the 50 GB", "contact support")
+	expect("80% of the new plan", used(40), "used 80% of the 50 GB", "Contact support")
 
 	if err := db.Model(&team).Update("suspended_at", time.Now()).Error; err != nil {
 		t.Fatal(err)

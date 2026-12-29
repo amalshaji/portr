@@ -5,10 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/mail"
 	"os"
 	"strconv"
 	"strings"
 
+	"github.com/amalshaji/portr/internal/server/support"
 	"github.com/charmbracelet/log"
 	"github.com/jackc/pgx/v5/pgconn"
 	_ "github.com/joho/godotenv/autoload"
@@ -221,6 +223,11 @@ func (c *Config) validateHosted() error {
 	}
 	if !c.Admin.EmailEnabled() {
 		return errors.New("PORTR_HOSTED needs to send email for sign-in codes: set PORTR_SMTP_HOST and PORTR_EMAIL_FROM")
+	}
+	if email := support.Email(); email != "" {
+		if parsed, err := mail.ParseAddress(email); err != nil || parsed.Address != email {
+			return errors.New("PORTR_SUPPORT_EMAIL must be an email address, without a name")
+		}
 	}
 	if !c.Admin.Debug && (!c.Admin.GithubEnabled() || !c.Admin.GoogleEnabled()) {
 		return errors.New("PORTR_HOSTED needs both GitHub and Google sign-in: set the PORTR_ADMIN_GITHUB_CLIENT_* and PORTR_ADMIN_GOOGLE_CLIENT_* settings")

@@ -262,7 +262,7 @@ func checkNotSuspended(db *gorm.DB, teamID uint) error {
 		return err
 	}
 	if team.SuspendedAt != nil {
-		return teamrules.ErrSuspended
+		return teamrules.Suspended()
 	}
 	return nil
 }
