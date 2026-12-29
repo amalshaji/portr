@@ -123,15 +123,16 @@ func TestCompressesTextForVisitorsThatAcceptIt(t *testing.T) {
 
 func TestLeavesOtherResponsesAlone(t *testing.T) {
 	for name, headers := range map[string]map[string]string{
-		"already compressed": {"Content-Type": "text/html", "Content-Encoding": "br"},
-		"image":              {"Content-Type": "image/png"},
-		"no type":            {"Content-Type": ""},
-		"events":             {"Content-Type": "text/event-stream"},
-		"no-transform":       {"Content-Type": "text/html", "Cache-Control": "public, no-transform"},
-		"digest":             {"Content-Type": "text/html", "Content-Digest": "sha-256=:x:"},
-		"range":              {"Content-Type": "text/html", "Content-Range": "bytes 0-1/2"},
-		"api with a tag":     {"Content-Type": "application/json", "Etag": `"v1"`},
-		"small":              {"Content-Type": "text/html", "Content-Length": "2"},
+		"already compressed":    {"Content-Type": "text/html", "Content-Encoding": "br"},
+		"image":                 {"Content-Type": "image/png"},
+		"no type":               {"Content-Type": ""},
+		"events":                {"Content-Type": "text/event-stream"},
+		"no-transform":          {"Content-Type": "text/html", "Cache-Control": "public, no-transform"},
+		"digest":                {"Content-Type": "text/html", "Content-Digest": "sha-256=:x:"},
+		"representation digest": {"Content-Type": "text/html", "Repr-Digest": "sha-256=:x:"},
+		"range":                 {"Content-Type": "text/html", "Content-Range": "bytes 0-1/2"},
+		"api with a tag":        {"Content-Type": "application/json", "Etag": `"v1"`},
+		"small":                 {"Content-Type": "text/html", "Content-Length": "2"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			body := longText

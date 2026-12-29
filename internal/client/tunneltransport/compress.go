@@ -138,7 +138,7 @@ func isCompressible(status int, header http.Header) bool {
 		return false
 	}
 	// Digests cover the bytes as the local server sent them.
-	for _, name := range []string{"Content-Encoding", "Content-Range", "Content-Digest", "Digest", "Content-Md5"} {
+	for _, name := range []string{"Content-Encoding", "Content-Range", "Content-Digest", "Repr-Digest", "Digest", "Content-Md5"} {
 		if header.Get(name) != "" {
 			return false
 		}
