@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/amalshaji/portr/internal/server/admin/models"
+	"github.com/amalshaji/portr/internal/server/support"
 	"gorm.io/gorm"
 )
 
@@ -22,8 +23,19 @@ type Refusal struct {
 
 func (r *Refusal) Error() string { return r.Message }
 
+// Is compares codes, because a message can name the server's support address.
+func (r *Refusal) Is(target error) bool {
+	other, ok := target.(*Refusal)
+	return ok && other.Code == r.Code
+}
+
+// Suspended is ErrSuspended with the way to reach support.
+func Suspended() *Refusal {
+	return &Refusal{ErrSuspended.Code, "This team is suspended. " + support.Contact() + " to find out why"}
+}
+
 var (
-	ErrSuspended = &Refusal{"team_suspended", "This team is suspended. Contact support to find out why"}
+	ErrSuspended = &Refusal{"team_suspended", "This team is suspended"}
 	ErrNoTeam    = &Refusal{"team_missing", "This team no longer exists"}
 	ErrNoPlan    = &Refusal{"no_plan", "This team has no active plan. Its owner can choose one in the dashboard"}
 )
@@ -68,7 +80,7 @@ func (r *Rules) offer(plan string, given bool, until *time.Time) {
 // RefuseTunnels returns why the team may not run tunnels, or nil.
 func (r Rules) RefuseTunnels() error {
 	if r.Suspended {
-		return ErrSuspended
+		return Suspended()
 	}
 	if r.Plan == "" {
 		return ErrNoPlan

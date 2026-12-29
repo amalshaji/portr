@@ -10,6 +10,7 @@ import (
 	"github.com/amalshaji/portr/internal/server/admin/ratelimit"
 	"github.com/amalshaji/portr/internal/server/admin/services"
 	serverConfig "github.com/amalshaji/portr/internal/server/config"
+	"github.com/amalshaji/portr/internal/server/support"
 	"github.com/amalshaji/portr/internal/utils"
 	"github.com/charmbracelet/log"
 	"github.com/gofiber/fiber/v2"
@@ -161,7 +162,7 @@ func (h *Handler) handleServiceError(c *fiber.Ctx, err error) error {
 	case errors.Is(err, services.ErrReservationExists):
 		return apiError(c, fiber.StatusConflict, "already_reserved", h.forHolder("You already reserved this subdomain", "Your team already reserved this subdomain"))
 	case errors.As(err, &full):
-		return apiError(c, fiber.StatusConflict, "reservation_limit_reached", fmt.Sprintf(h.forHolder("You can reserve up to %d subdomains", "Your team can reserve up to %d subdomains. Contact support if it needs more"), full.Limit))
+		return apiError(c, fiber.StatusConflict, "reservation_limit_reached", fmt.Sprintf(h.forHolder("You can reserve up to %d subdomains", "Your team can reserve up to %d subdomains. "+support.Contact()+" if it needs more"), full.Limit))
 	case errors.Is(err, services.ErrSubdomainUnavailable):
 		return apiError(c, fiber.StatusConflict, "subdomain_unavailable", "This subdomain is unavailable")
 	case errors.Is(err, services.ErrInvalidTunnelAccess):

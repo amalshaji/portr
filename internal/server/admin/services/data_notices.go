@@ -9,6 +9,7 @@ import (
 
 	"github.com/amalshaji/portr/internal/server/admin/models"
 	serverConfig "github.com/amalshaji/portr/internal/server/config"
+	"github.com/amalshaji/portr/internal/server/support"
 	"github.com/amalshaji/portr/internal/server/teamrules"
 	"github.com/amalshaji/portr/internal/server/usage"
 	"github.com/charmbracelet/log"
@@ -102,7 +103,7 @@ team's computers come back by themselves then.
 	if team.Plan == models.PlanSolo {
 		body += "\nThe Team plan has more data. You can change plans in the dashboard:\n\n"
 	} else {
-		body += "\nIf your team needs more, contact support. Your traffic is in the dashboard:\n\n"
+		body += "\n" + support.Contact() + " if your team needs more. Your traffic is in the dashboard:\n\n"
 	}
 	return s.mailer.Send(ctx, owner.User.Email, subject, body+s.url+"/"+owner.Team.Slug+"/overview\n")
 }

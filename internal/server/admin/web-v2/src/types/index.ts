@@ -77,6 +77,8 @@ export interface AuthConfig {
   billing_enabled: boolean
   /** The cheapest plan's monthly price in paise, or 0. */
   lowest_price: number
+  /** Where customers write. Empty when the server has no address for it. */
+  support_email?: string
 }
 
 export type ConnectionStatus = "reserved" | "active" | "closed"
