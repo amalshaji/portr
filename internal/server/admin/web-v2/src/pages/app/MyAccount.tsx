@@ -170,8 +170,7 @@ export default function MyAccount() {
 
   const copySecretKey = () => {
     if (currentUser?.secret_key) {
-      copyCodeToClipboard(String(currentUser.secret_key));
-      toast.success("Secret key copied to clipboard");
+      copyCodeToClipboard(String(currentUser.secret_key), "Secret key copied");
     }
   };
 
@@ -179,9 +178,9 @@ export default function MyAccount() {
   const secretKey = currentUser?.secret_key ? String(currentUser.secret_key) : "";
 
   return (
-    <div className="mx-auto w-full max-w-3xl space-y-6">
+    <div className="max-w-3xl space-y-6">
       <Panel
-        icon={<User className="size-4" />}
+        icon={<User />}
         title="Profile"
         description="Your name as it appears to the rest of the team."
       >
@@ -211,14 +210,14 @@ export default function MyAccount() {
           </div>
         </div>
 
-        <Button onClick={updateProfile} disabled={isUpdating} size="sm">
-          {isUpdating && <LoaderCircle className="size-4 animate-spin" />}
+        <Button onClick={updateProfile} disabled={isUpdating}>
+          {isUpdating && <LoaderCircle className="animate-spin" />}
           Save profile
         </Button>
       </Panel>
 
       <Panel
-        icon={<KeySquare className="size-4" />}
+        icon={<KeySquare />}
         title="Password"
         description="Used to sign in to this console. Changing it signs out your other sessions."
       >
@@ -275,7 +274,7 @@ export default function MyAccount() {
               <p
                 id="confirm-password-error"
                 role="alert"
-                className="text-xs text-destructive"
+                className="text-sm text-destructive"
               >
                 {passwordError}
               </p>
@@ -288,24 +287,18 @@ export default function MyAccount() {
           disabled={
             isChangingPassword || !password || (hasPassword && !currentPassword)
           }
-          size="sm"
         >
           {isChangingPassword && (
-            <LoaderCircle className="size-4 animate-spin" />
+            <LoaderCircle className="animate-spin" />
           )}
           {hasPassword ? "Update password" : "Add password"}
         </Button>
       </Panel>
 
       <Panel
-        icon={<KeyRound className="size-4" />}
+        icon={<KeyRound />}
         title="Client secret key"
-        description={
-          <>
-            Authenticates the Portr client against{" "}
-            {team}.
-          </>
-        }
+        description={`Signs the Portr client in to ${team}. Keep it to yourself.`}
       >
         <div className="flex gap-2">
           <div className="relative flex-1">
@@ -316,20 +309,20 @@ export default function MyAccount() {
               readOnly
               aria-label="Client secret key"
               value={secretKey}
-              className="pr-10 font-mono text-[13px] max-sm:text-base"
+              className="pr-11 font-mono text-[13px] max-sm:text-base"
             />
             <Button
               variant="ghost"
-              size="sm"
+              size="icon"
               aria-label={secretKeyVisible ? "Hide secret key" : "Show secret key"}
               aria-pressed={secretKeyVisible}
-              className="absolute top-1/2 right-1 size-7 -translate-y-1/2 p-0"
+              className="absolute top-0 right-0 text-muted-foreground"
               onClick={() => setSecretKeyVisible((visible) => !visible)}
             >
               {secretKeyVisible ? (
-                <EyeOff className="size-4" />
+                <EyeOff />
               ) : (
-                <Eye className="size-4" />
+                <Eye />
               )}
             </Button>
           </div>
@@ -337,7 +330,7 @@ export default function MyAccount() {
             variant="outline"
             onClick={copySecretKey}
           >
-            <Copy className="size-4" />
+            <Copy />
             Copy
           </Button>
         </div>
@@ -345,9 +338,9 @@ export default function MyAccount() {
         <div className="flex flex-wrap items-center gap-3">
           <AlertDialog>
             <AlertDialogTrigger asChild>
-              <Button variant="outline" size="sm" disabled={isRotatingSecretKey}>
+              <Button variant="outline" disabled={isRotatingSecretKey}>
                 {isRotatingSecretKey && (
-                  <LoaderCircle className="size-4 animate-spin" />
+                  <LoaderCircle className="animate-spin" />
                 )}
                 Rotate key
               </Button>
@@ -357,7 +350,7 @@ export default function MyAccount() {
                 <AlertDialogTitle>Rotate your secret key?</AlertDialogTitle>
                 <AlertDialogDescription>
                   The current key stops working immediately. Every machine using
-                  it has to be re-authenticated with the new key before it can
+                  it has to be signed in again with the new key before it can
                   open a tunnel.
                 </AlertDialogDescription>
               </AlertDialogHeader>
@@ -369,7 +362,7 @@ export default function MyAccount() {
               </AlertDialogFooter>
             </AlertDialogContent>
           </AlertDialog>
-          <p className="text-xs text-muted-foreground">
+          <p className="text-sm text-muted-foreground">
             Rotating invalidates the previous key immediately.
           </p>
         </div>

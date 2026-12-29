@@ -38,6 +38,9 @@
   --color-ring: var(--ring);
   --color-chart-1: var(--foreground);
   --color-live: var(--live);
+  --color-code-key: var(--code-key);
+  --color-code-string: var(--code-string);
+  --color-code-number: var(--code-number);
   --color-sidebar: var(--subtle);
   --color-sidebar-foreground: var(--foreground);
   --color-sidebar-primary: var(--primary);
@@ -66,6 +69,9 @@
   --destructive: #c8102e;
   --destructive-foreground: #fff;
   --live: #39cbd1;
+  --code-key: #0b5cc4;
+  --code-string: #1a7431;
+  --code-number: #8a3ffc;
   --sidebar-accent: #ededed;
 }
 
@@ -84,6 +90,9 @@
   --ring: #39cbd1;
   --destructive: #ff6166;
   --destructive-foreground: #000;
+  --code-key: #6cb2ff;
+  --code-string: #6fce82;
+  --code-number: #c39bff;
   --sidebar-accent: #1f1f1f;
 }
 

@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { useParams } from "react-router-dom";
-import { Plus, Mail, MoreHorizontal, Trash2, LoaderCircle } from "lucide-react";
+import { LoaderCircle, MoreHorizontal, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import Panel from "@/components/Panel";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -12,7 +12,6 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { Badge } from "@/components/ui/badge";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -28,7 +27,6 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-  AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import DateField from "@/components/DateField";
 import InviteUserDialog from "@/components/InviteUserDialog";
@@ -37,18 +35,38 @@ import { toast } from "sonner";
 import { Pagination } from "@/components/ui/pagination";
 import type { TeamUser } from "@/types";
 
+const joinedColumn = "hidden pr-6 md:table-cell";
+
+const roles = [
+  {
+    name: "Superuser",
+    can: "Everything on this server, including new teams and auto signup.",
+  },
+  {
+    name: "Admin",
+    can: "Adds and removes people and changes the client template.",
+  },
+  { name: "Member", can: "Starts tunnels and reserves subdomains." },
+];
+
+const displayName = ({ user }: TeamUser) =>
+  user.first_name
+    ? `${user.first_name} ${user.last_name || ""}`.trim()
+    : user.email;
+
 export default function UsersPage() {
   const { team } = useParams<{ team: string }>();
   const { currentUser } = useUserStore();
   const [users, setUsers] = useState<TeamUser[]>([]);
   const [usersLoading, setUsersLoading] = useState(true);
   const [inviteDialogOpen, setInviteDialogOpen] = useState(false);
-  const [deleteLoading, setDeleteLoading] = useState<string | null>(null);
+  const [removing, setRemoving] = useState<TeamUser | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
   const [totalUsers, setTotalUsers] = useState(0);
   const usersPerPage = 10;
 
-  const getUsers = async (page: number = currentPage) => {
+  const getUsers = async (page: number) => {
     if (!team) return;
 
     setUsersLoading(true);
@@ -77,24 +95,20 @@ export default function UsersPage() {
   };
 
   useEffect(() => {
-    getUsers();
+    handlePageChange(1);
   }, [team]);
-
-  const handleInviteUser = () => {
-    setInviteDialogOpen(true);
-  };
 
   const handlePageChange = (page: number) => {
     setCurrentPage(page);
     getUsers(page);
   };
 
-  const handleDeleteUser = async (userId: number) => {
-    if (!team) return;
+  const handleDeleteUser = async () => {
+    if (!team || !removing) return;
 
-    setDeleteLoading(userId.toString());
+    setDeleting(true);
     try {
-      const response = await fetch(`/api/v1/team/users/${userId}`, {
+      const response = await fetch(`/api/v1/team/users/${removing.id}`, {
         method: "DELETE",
         headers: {
           "x-team-slug": team,
@@ -102,233 +116,219 @@ export default function UsersPage() {
       });
 
       if (response.ok) {
-        setUsers((prev) => prev.filter((user) => user.id !== userId));
-        toast.success("User removed from team");
+        toast.success(`${displayName(removing)} removed`);
+        setRemoving(null);
+        // Removing the last person on a page would leave it empty.
+        handlePageChange(
+          users.length === 1 ? Math.max(1, currentPage - 1) : currentPage
+        );
       } else {
-        toast.error("Failed to remove user");
+        const { error } = await response.json().catch(() => ({}));
+        toast.error(error || "Failed to remove user");
       }
     } catch (error) {
       console.error("Error deleting user:", error);
       toast.error("Failed to remove user");
     } finally {
-      setDeleteLoading(null);
+      setDeleting(false);
     }
   };
 
+  const canManage = Boolean(currentUser) && currentUser?.role !== "member";
+
   const canDeleteUser = (user: TeamUser) => {
-    if (!currentUser) return false;
-    if (currentUser.role === "member") return false;
+    if (!currentUser || !canManage) return false;
     if (user.id === currentUser.id) return false;
     if (user.user.is_superuser && !currentUser.user.is_superuser) return false;
     return true;
   };
 
   return (
-    <>
+    <div className="space-y-6">
       <InviteUserDialog
         isOpen={inviteDialogOpen}
         setIsOpen={setInviteDialogOpen}
         onSuccess={() => getUsers(currentPage)}
       />
-      <div className="space-y-5">
-        <div className="flex items-center justify-between gap-3">
-          <p className="text-sm text-muted-foreground">
-            People with access to {team} and what
-            they can do.
-          </p>
-          <Button
-            onClick={handleInviteUser}
-            disabled={currentUser?.role === "member"}
-            size="sm"
-          >
-            <Plus className="size-4" />
+
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-muted-foreground">
+          {usersLoading && totalUsers === 0
+            ? "People who can use this team"
+            : `${totalUsers} ${totalUsers === 1 ? "person" : "people"} in ${team}`}
+        </p>
+        {canManage && (
+          <Button onClick={() => setInviteDialogOpen(true)}>
+            <Plus />
             Invite user
           </Button>
-        </div>
+        )}
+      </div>
 
-        <Panel flush>
-            {usersLoading ? (
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>User</TableHead>
-                    <TableHead>Role</TableHead>
-                    <TableHead>Joined</TableHead>
-                    <TableHead className="w-[50px]"></TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {Array.from({ length: 5 }).map((_, index) => (
+      <Panel flush>
+        {!usersLoading && users.length === 0 ? (
+          <div className="px-6 py-14 text-center">
+            <p className="font-medium">No users yet</p>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Invite a teammate to give them access to this team.
+            </p>
+          </div>
+        ) : (
+          <Table aria-label={usersLoading ? "Loading users" : undefined}>
+            <TableHeader>
+              <TableRow className="hover:bg-transparent">
+                <TableHead>User</TableHead>
+                <TableHead>Role</TableHead>
+                <TableHead className={joinedColumn}>Joined</TableHead>
+                <TableHead className="w-12">
+                  <span className="sr-only">Actions</span>
+                </TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {usersLoading
+                ? Array.from({ length: 5 }).map((_, index) => (
                     <TableRow key={index}>
-                      <TableCell>
-                        <div className="flex items-center gap-3">
-                          <Skeleton className="size-8 rounded-full" />
-                          <div className="space-y-1.5">
-                            <Skeleton className="h-3.5 w-32" />
-                            <Skeleton className="h-3 w-44" />
-                          </div>
-                        </div>
+                      <TableCell className="h-15 w-full">
+                        <Skeleton className="h-4 w-full max-w-44" />
                       </TableCell>
                       <TableCell>
-                        <Skeleton className="h-5 w-16" />
+                        <Skeleton className="h-4 w-16" />
                       </TableCell>
-                      <TableCell>
-                        <Skeleton className="h-3.5 w-28" />
+                      <TableCell className={joinedColumn}>
+                        <Skeleton className="h-4 w-28" />
                       </TableCell>
                       <TableCell />
                     </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            ) : users.length === 0 ? (
-              <div className="px-6 py-12 text-center">
-                <p className="text-sm font-medium">No users yet</p>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  Invite a teammate to give them access to this team.
-                </p>
-              </div>
-            ) : (
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>User</TableHead>
-                    <TableHead>Role</TableHead>
-                    <TableHead>Joined</TableHead>
-                    <TableHead className="w-[50px]"></TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {users.map((teamUser) => (
-                    <TableRow key={teamUser.id}>
-                      <TableCell>
-                        <div className="flex items-center gap-3">
-                          <div className="flex size-8 items-center justify-center overflow-hidden rounded-full border bg-muted">
-                            {teamUser.user.github_user?.github_avatar_url ? (
-                              <img
-                                src={
-                                  teamUser.user.github_user.github_avatar_url
-                                }
-                                alt=""
-                                className="size-8 object-cover"
-                              />
-                            ) : (
-                              <span className="text-xs font-medium">
-                                {teamUser.user.first_name
-                                  ? teamUser.user.first_name
-                                      .charAt(0)
-                                      .toUpperCase()
-                                  : teamUser.user.email.charAt(0).toUpperCase()}
+                  ))
+                : users.map((teamUser) => {
+                    const { user } = teamUser;
+                    return (
+                      <TableRow key={teamUser.id}>
+                        <TableCell className="h-15 w-full max-w-0">
+                          <span className="flex items-center gap-3">
+                            <span
+                              aria-hidden="true"
+                              className="flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-full border bg-muted text-xs font-medium max-sm:hidden"
+                            >
+                              {user.github_user?.github_avatar_url ? (
+                                <img
+                                  src={user.github_user.github_avatar_url}
+                                  alt=""
+                                  className="size-8 object-cover"
+                                />
+                              ) : (
+                                displayName(teamUser).charAt(0).toUpperCase()
+                              )}
+                            </span>
+                            <span className="min-w-0">
+                              <span className="block truncate font-medium">
+                                {displayName(teamUser)}
                               </span>
-                            )}
-                          </div>
-                          <div className="min-w-0">
-                            <p className="truncate text-sm font-medium">
-                              {teamUser.user.first_name
-                                ? `${teamUser.user.first_name} ${
-                                    teamUser.user.last_name || ""
-                                  }`
-                                : teamUser.user.email}
-                            </p>
-                            <p className="flex items-center gap-1 truncate text-xs text-muted-foreground">
-                              <Mail className="size-3 shrink-0" />
-                              {teamUser.user.email}
-                            </p>
-                          </div>
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        <Badge
-                          variant={
-                            teamUser.user.is_superuser
-                              ? "destructive"
-                              : teamUser.role === "admin"
-                              ? "default"
-                              : "secondary"
-                          }
-                          className="capitalize"
-                        >
-                          {teamUser.user.is_superuser
-                            ? "Superuser"
-                            : teamUser.role}
-                        </Badge>
-                      </TableCell>
-                      <TableCell>
-                        <DateField date={teamUser.created_at} />
-                      </TableCell>
-                      <TableCell>
-                        <DropdownMenu>
-                          <DropdownMenuTrigger asChild>
-                            <Button variant="ghost" size="sm">
-                              <MoreHorizontal className="h-4 w-4" />
-                            </Button>
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent align="end">
-                            {canDeleteUser(teamUser) && (
-                              <AlertDialog>
-                                <AlertDialogTrigger asChild>
-                                  <DropdownMenuItem
-                                    className="text-destructive cursor-pointer"
-                                    onSelect={(e) => e.preventDefault()}
-                                  >
-                                    <Trash2 className="mr-2 size-4" />
-                                    Remove from team
-                                  </DropdownMenuItem>
-                                </AlertDialogTrigger>
-                                <AlertDialogContent>
-                                  <AlertDialogHeader>
-                                    <AlertDialogTitle>
-                                      Remove {teamUser.user.email} from {team}?
-                                    </AlertDialogTitle>
-                                    <AlertDialogDescription>
-                                      They lose access to this team immediately.
-                                      Their tunnels stop working and this cannot
-                                      be undone.
-                                    </AlertDialogDescription>
-                                  </AlertDialogHeader>
-                                  <AlertDialogFooter>
-                                    <AlertDialogCancel>
-                                      Cancel
-                                    </AlertDialogCancel>
-                                    <AlertDialogAction
-                                      onClick={() =>
-                                        handleDeleteUser(teamUser.id)
-                                      }
-                                      className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                                      disabled={
-                                        deleteLoading === teamUser.id.toString()
-                                      }
-                                    >
-                                      {deleteLoading ===
-                                        teamUser.id.toString() && (
-                                        <LoaderCircle className="mr-2 h-4 w-4 animate-spin" />
-                                      )}
-                                      Remove
-                                    </AlertDialogAction>
-                                  </AlertDialogFooter>
-                                </AlertDialogContent>
-                              </AlertDialog>
-                            )}
-                          </DropdownMenuContent>
-                        </DropdownMenu>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            )}
-        </Panel>
-
-        {totalUsers > usersPerPage && (
-          <div className="flex justify-center">
-            <Pagination
-              count={totalUsers}
-              perPage={usersPerPage}
-              currentPage={currentPage}
-              onPageChange={handlePageChange}
-            />
-          </div>
+                              {user.first_name && (
+                                <span className="block truncate text-muted-foreground">
+                                  {user.email}
+                                </span>
+                              )}
+                            </span>
+                          </span>
+                        </TableCell>
+                        <TableCell className="capitalize">
+                          {user.is_superuser ? "Superuser" : teamUser.role}
+                        </TableCell>
+                        <TableCell className={joinedColumn}>
+                          <DateField
+                            date={teamUser.created_at}
+                            format="DD MMM YYYY"
+                          />
+                        </TableCell>
+                        <TableCell>
+                          {canDeleteUser(teamUser) && (
+                            <DropdownMenu>
+                              <DropdownMenuTrigger asChild>
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  className="text-muted-foreground"
+                                  aria-label={`More for ${displayName(teamUser)}`}
+                                >
+                                  <MoreHorizontal />
+                                </Button>
+                              </DropdownMenuTrigger>
+                              <DropdownMenuContent align="end">
+                                <DropdownMenuItem
+                                  variant="destructive"
+                                  onSelect={() => setRemoving(teamUser)}
+                                >
+                                  Remove from team
+                                </DropdownMenuItem>
+                              </DropdownMenuContent>
+                            </DropdownMenu>
+                          )}
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+            </TableBody>
+          </Table>
         )}
-      </div>
-    </>
+      </Panel>
+
+      {totalUsers > usersPerPage && (
+        <div className="flex justify-end">
+          <Pagination
+            count={totalUsers}
+            perPage={usersPerPage}
+            currentPage={currentPage}
+            onPageChange={handlePageChange}
+          />
+        </div>
+      )}
+
+      <Panel title="What each role can do" flush>
+        <dl className="divide-y">
+          {roles.map(({ name, can }) => (
+            <div
+              key={name}
+              className="grid grid-cols-[88px_minmax(0,1fr)] gap-4 px-5 py-3 text-sm"
+            >
+              <dt className="font-medium">{name}</dt>
+              <dd className="text-muted-foreground">{can}</dd>
+            </div>
+          ))}
+        </dl>
+      </Panel>
+
+      <AlertDialog
+        open={Boolean(removing)}
+        onOpenChange={(open) => !open && !deleting && setRemoving(null)}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle className="[overflow-wrap:anywhere]">
+              Remove {removing && displayName(removing)}?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              They lose access to {team}, their secret key stops working and the
+              names they reserved here are released.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deleting}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={deleting}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              onClick={(event) => {
+                event.preventDefault();
+                void handleDeleteUser();
+              }}
+            >
+              {deleting && <LoaderCircle className="animate-spin" />}
+              Remove
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
   );
 }
