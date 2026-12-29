@@ -6,6 +6,10 @@ import (
 	"slices"
 	"sync"
 	"testing"
+	"time"
+
+	"github.com/amalshaji/portr/internal/server/admin/models"
+	"github.com/amalshaji/portr/internal/server/teamrules"
 )
 
 type fakeTunnels []Session
@@ -50,5 +54,41 @@ func TestCloseRevoked(t *testing.T) {
 	slices.Sort(closed)
 	if !slices.Equal(closed, []string{"refused", "removed", "rotated"}) {
 		t.Fatalf("closed the wrong tunnels: %v", closed)
+	}
+}
+
+func TestCloseRevokedClosesTheNewestTunnelsOverTheLimit(t *testing.T) {
+	var mu sync.Mutex
+	var closed []string
+	start := time.Now()
+	session := func(id string, member uint, kind string, minute int) Session {
+		return Session{ConnectionID: id, TeamUserID: member, SecretKey: "key", Type: kind, OpenedAt: start.Add(time.Duration(minute) * time.Minute), Close: func() {
+			mu.Lock()
+			defer mu.Unlock()
+			closed = append(closed, id)
+		}}
+	}
+	solo := teamrules.Rules{Plan: models.PlanSolo, Limits: models.Plan{MaxHTTPTunnels: 2, MaxTCPTunnels: 1}}
+	members := fakeMembers{current: map[uint]Member{
+		1: {SecretKey: "key", TeamID: 1, Team: solo},
+		2: {SecretKey: "key", TeamID: 1, Team: solo},
+		3: {SecretKey: "key", TeamID: 2},
+	}}
+	tunnels := fakeTunnels{
+		session("http-3", 1, "http", 3),
+		session("http-1", 1, "http", 1),
+		session("http-1", 1, "http", 4), // the second client of a pool
+		session("http-2", 2, "http", 2),
+		session("tcp-1", 2, "tcp", 5),
+		session("tcp-2", 1, "tcp", 6),
+		session("unlimited-1", 3, "tcp", 1),
+		session("unlimited-2", 3, "tcp", 2),
+	}
+	if err := CloseRevoked(context.Background(), tunnels, members); err != nil {
+		t.Fatal(err)
+	}
+	slices.Sort(closed)
+	if !slices.Equal(closed, []string{"http-3", "tcp-2"}) {
+		t.Fatalf("closed %v", closed)
 	}
 }

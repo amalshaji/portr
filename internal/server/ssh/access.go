@@ -29,6 +29,7 @@ func (s *SshServer) LiveSessions() []access.Session {
 			ConnectionID: connection.ID,
 			TeamUserID:   connection.CreatedBy.ID,
 			SecretKey:    connection.CreatedBy.SecretKey,
+			Type:         connection.Type,
 			Close:        func() { _ = conn.Close() },
 		})
 		return true

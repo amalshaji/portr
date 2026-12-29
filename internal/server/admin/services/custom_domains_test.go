@@ -32,7 +32,10 @@ type customDomainTest struct {
 func newCustomDomainTest(t *testing.T, hosted bool) *customDomainTest {
 	t.Helper()
 	db := newAutoSignupServiceTestDB(t)
-	if err := db.AutoMigrate(&models.SubdomainReservation{}, &models.CustomDomain{}); err != nil {
+	if err := db.AutoMigrate(&models.SubdomainReservation{}, &models.CustomDomain{}, &models.Plan{}, &models.Subscription{}, &models.UsageTeamDaily{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&models.Plan{ID: models.PlanTeam, Name: "Team", MaxCustomDomains: 100}).Error; err != nil {
 		t.Fatal(err)
 	}
 	d := &customDomainTest{

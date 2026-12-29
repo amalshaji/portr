@@ -76,6 +76,17 @@ func TestTeamAutoSignup_JoinNeedsAProvedAddress(t *testing.T) {
 	i.db.Where("team_id = ? AND user_id = ?", i.team.ID, dev.ID).First(&member)
 	i.call("DELETE", fmt.Sprintf("/api/v1/team/users/%d", member.ID), "", i.owner, http.StatusOK)
 	join(session, http.StatusNotFound, "cannot_join")
+
+	// The same goes for their address on another account.
+	i.db.Model(dev).Update("email", "dev@elsewhere.org")
+	again := CreateSessionForUser(t, i.db, CreateTestUser(t, i.db, "dev@example.com", false))
+	i.prove(again, "dev@example.com", 0)
+	join(again, http.StatusNotFound, "cannot_join")
+	if open := i.call("GET", "/api/v1/user/me/open-teams", "", again, http.StatusOK); len(open["data"].([]any)) != 0 {
+		t.Fatalf("offered to a removed address: %v", open)
+	}
+	i.db.Model(&models.User{}).Where("email = ?", "dev@example.com").Update("email", "dev@elsewhere.net")
+	i.db.Model(dev).Update("email", "dev@example.com")
 	_, token := i.invite("dev@example.com", models.RoleMember)
 	i.call("POST", "/api/v1/invite/accept", fmt.Sprintf(`{"token":%q}`, token), session, http.StatusOK)
 

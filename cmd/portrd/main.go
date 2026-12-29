@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -22,6 +23,7 @@ import (
 	"github.com/amalshaji/portr/internal/server/proxy"
 	"github.com/amalshaji/portr/internal/server/service"
 	sshd "github.com/amalshaji/portr/internal/server/ssh"
+	"github.com/amalshaji/portr/internal/server/usage"
 	"github.com/amalshaji/portr/internal/server/wstunnel"
 	"github.com/charmbracelet/log"
 	_ "github.com/lib/pq"
@@ -109,6 +111,20 @@ func newApp() *cli.App {
 				},
 			},
 			{
+				Name:      "set-subdomain-limit",
+				Usage:     "Change how many subdomains a hosted team can reserve",
+				ArgsUsage: "<team> <number|default>",
+				Action: func(c *cli.Context) error {
+					if c.NArg() != 2 {
+						return errors.New("usage: portrd set-subdomain-limit <team> <number|default>")
+					}
+					cfg := configpkg.Load("")
+					database := db.New(&cfg.Database)
+					database.Connect()
+					return setSubdomainLimit(c.Context, database.Conn, c.Args().Get(0), c.Args().Get(1))
+				},
+			},
+			{
 				Name:      "send-test-email",
 				Usage:     "Check the mail settings by sending an email",
 				ArgsUsage: "<address>",
@@ -156,15 +172,43 @@ func makeSuperuser(database *gorm.DB, email string) error {
 	return nil
 }
 
-// givePlan finds the team by its slug, the name in its dashboard address.
-func givePlan(ctx context.Context, database *gorm.DB, slug, plan, lastDay string) error {
+// findTeam finds a team by its slug, the name in its dashboard address.
+func findTeam(ctx context.Context, database *gorm.DB, slug string) (*models.Team, error) {
 	var team models.Team
 	err := database.WithContext(ctx).Where("slug = ?", slug).First(&team).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return fmt.Errorf("no team is called %s, use the name in its dashboard address", slug)
+		return nil, fmt.Errorf("no team is called %s, use the name in its dashboard address", slug)
 	}
 	if err != nil {
-		return fmt.Errorf("failed to find the team: %w", err)
+		return nil, fmt.Errorf("failed to find the team: %w", err)
+	}
+	return &team, nil
+}
+
+func setSubdomainLimit(ctx context.Context, database *gorm.DB, slug, value string) error {
+	team, err := findTeam(ctx, database, slug)
+	if err != nil {
+		return err
+	}
+	var limit *int
+	if value != "default" {
+		number, err := strconv.Atoi(value)
+		if err != nil || number < 0 {
+			return fmt.Errorf("%s is not a number or \"default\"", value)
+		}
+		limit = &number
+	}
+	if err := database.WithContext(ctx).Model(team).Update("reserved_subdomain_limit", limit).Error; err != nil {
+		return fmt.Errorf("failed to change the limit: %w", err)
+	}
+	log.Info("Changed how many subdomains the team can reserve", "team", team.Slug, "limit", value)
+	return nil
+}
+
+func givePlan(ctx context.Context, database *gorm.DB, slug, plan, lastDay string) error {
+	team, err := findTeam(ctx, database, slug)
+	if err != nil {
+		return err
 	}
 	if plan == "none" {
 		plan = ""
@@ -293,9 +337,10 @@ type tunnelTransportProcess interface {
 	cron.Reconciler
 }
 
-func configureTunnelTransport(cfg *configpkg.Config, svc *service.Service, proxyServer *proxy.Proxy) tunnelTransportProcess {
+func configureTunnelTransport(cfg *configpkg.Config, svc *service.Service, proxyServer *proxy.Proxy, counter *usage.Counter) tunnelTransportProcess {
 	if cfg.Transport == configpkg.TransportWebSocket {
 		manager := wstunnel.New(cfg, svc)
+		manager.Usage = counter
 		proxyServer.SetTunnelBackend(manager)
 		return manager
 	}
@@ -318,7 +363,8 @@ func startTunnel(configFilePath string) {
 	reconcileTunnelConnections(service)
 
 	proxyServer := proxy.New(config)
-	transportProcess := configureTunnelTransport(config, service, proxyServer)
+	counter := usage.NewCounter(_db.Conn, config.Admin.Hosted)
+	transportProcess := configureTunnelTransport(config, service, proxyServer, counter)
 	go transportProcess.Start()
 	cron := cron.New(service, transportProcess)
 
@@ -328,6 +374,7 @@ func startTunnel(configFilePath string) {
 	accessCtx, stopAccessChecks := context.WithCancel(context.Background())
 	defer stopAccessChecks()
 	go access.Watch(accessCtx, transportProcess, service, access.CheckInterval)
+	go counter.Run(accessCtx)
 
 	done := make(chan os.Signal, 1)
 	signal.Notify(done, os.Interrupt, syscall.SIGINT, syscall.SIGTERM)
@@ -343,6 +390,7 @@ func startTunnel(configFilePath string) {
 	if err := transportProcess.Shutdown(shutdownCtx); err != nil {
 		log.Error("Failed to stop tunnel transport", "error", err)
 	}
+	counter.Save(shutdownCtx)
 	cron.Shutdown()
 }
 
@@ -396,7 +444,8 @@ func startAll(configFilePath string) error {
 	service.Hosted = tunnelConfig.Admin.Hosted
 	reconcileTunnelConnections(service)
 	proxyServer := proxy.New(tunnelConfig)
-	transportProcess := configureTunnelTransport(tunnelConfig, service, proxyServer)
+	counter := usage.NewCounter(_db.Conn, tunnelConfig.Admin.Hosted)
+	transportProcess := configureTunnelTransport(tunnelConfig, service, proxyServer, counter)
 	cronJob := cron.New(service, transportProcess)
 	adminServer := admin.NewServer(adminCfg, _db.Conn)
 
@@ -417,6 +466,7 @@ func startAll(configFilePath string) error {
 		transportProcess.Start()
 	}()
 	go access.Watch(ctx, transportProcess, service, access.CheckInterval)
+	go counter.Run(ctx)
 
 	go func() {
 		defer wg.Done()
@@ -463,6 +513,7 @@ func startAll(configFilePath string) error {
 		log.Error("Error shutting down tunnel transport", "error", err)
 		shutdownErr = err
 	}
+	counter.Save(shutdownCtx)
 	cronJob.Shutdown()
 
 	// Wait for all goroutines to finish

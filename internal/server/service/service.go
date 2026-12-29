@@ -42,9 +42,14 @@ func (s *Service) GetReservedConnectionById(ctx context.Context, connectionId st
 		return nil, fmt.Errorf("connection owner no longer exists")
 	}
 	if s.Hosted {
-		if err := teamrules.CheckTunnels(ctx, s.db.Conn, uint(connection.CreatedBy.TeamID)); err != nil {
+		team, err := teamrules.LoadOne(ctx, s.db.Conn, uint(connection.CreatedBy.TeamID))
+		if err != nil {
 			return nil, err
 		}
+		if err := team.RefuseTunnels(); err != nil {
+			return nil, err
+		}
+		connection.Team = team
 	}
 	if err := s.checkUsable(ctx, &connection); err != nil {
 		return nil, err
@@ -120,8 +125,9 @@ func (s *Service) Members(ctx context.Context, teamUserIDs []uint) (map[uint]acc
 			}
 		}
 		for _, member := range members {
-			entry := access.Member{SecretKey: member.SecretKey}
+			entry := access.Member{SecretKey: member.SecretKey, TeamID: uint(member.TeamID)}
 			if s.Hosted {
+				entry.Team = rules[entry.TeamID]
 				entry.Refused = teamrules.Refused(rules, uint(member.TeamID))
 			}
 			current[member.ID] = entry

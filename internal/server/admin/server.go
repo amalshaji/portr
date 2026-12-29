@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/amalshaji/portr/internal/server/admin/api/abuse"
 	"github.com/amalshaji/portr/internal/server/admin/api/auth"
 	"github.com/amalshaji/portr/internal/server/admin/api/autosignup"
 	"github.com/amalshaji/portr/internal/server/admin/api/billing"
@@ -21,6 +22,7 @@ import (
 	"github.com/amalshaji/portr/internal/server/admin/api/subdomain"
 	"github.com/amalshaji/portr/internal/server/admin/api/team"
 	"github.com/amalshaji/portr/internal/server/admin/api/teamdomain"
+	usageAPI "github.com/amalshaji/portr/internal/server/admin/api/usage"
 	"github.com/amalshaji/portr/internal/server/admin/api/user"
 	"github.com/amalshaji/portr/internal/server/admin/db"
 	"github.com/amalshaji/portr/internal/server/admin/middleware"
@@ -29,6 +31,7 @@ import (
 	"github.com/amalshaji/portr/internal/server/admin/utils"
 	serverConfig "github.com/amalshaji/portr/internal/server/config"
 	"github.com/amalshaji/portr/internal/server/stats"
+	"github.com/amalshaji/portr/internal/server/usage"
 	"github.com/charmbracelet/log"
 	"github.com/gofiber/fiber/v2"
 	"github.com/gofiber/fiber/v2/middleware/cors"
@@ -115,6 +118,12 @@ func NewServer(cfg *serverConfig.AdminConfig, database *gorm.DB) *Server {
 	})
 
 	server.scheduler.Add("Check custom domains", 10*time.Minute, services.NewCustomDomainService(database, cfg).Recheck)
+	if cfg.Hosted {
+		server.scheduler.Add("Send data limit emails", time.Minute, services.NewDataNoticeService(database, cfg).Send)
+	}
+	server.scheduler.Add("Clean up traffic counts", 6*time.Hour, func(ctx context.Context) error {
+		return usage.CleanUp(ctx, database)
+	})
 	server.setupRoutes()
 
 	return server
@@ -153,6 +162,7 @@ func (s *Server) setupRoutes() {
 	if s.config.Hosted && s.config.EmailEnabled() {
 		s.setupInviteRoutes(v1)
 		s.setupTeamDomainRoutes(v1)
+		v1.Post("/abuse-reports", abuse.NewHandler(s.db.DB, s.config).Report)
 	}
 	s.setupConnectionRoutes(v1)
 	s.setupSubdomainRoutes(v1)
@@ -161,6 +171,7 @@ func (s *Server) setupRoutes() {
 	if !s.config.Hosted {
 		s.setupAutoSignupRoutes(v1)
 	}
+	v1.Get("/usage", s.auth.RequireTeamUser, usageAPI.NewHandler(s.db.DB, s.config).Get)
 	if s.config.Hosted {
 		s.setupPlanRoutes(v1)
 	}
@@ -245,6 +256,12 @@ func (s *Server) setupTeamRoutes(v1 fiber.Router) {
 		teamGroup.Post("/", s.auth.RequireSuperuser, teamHandler.CreateTeam)
 	}
 	teamGroup.Patch("/", s.auth.RequireAdmin, teamHandler.RenameTeam)
+	if s.config.Hosted {
+		teamGroup.Delete("/", s.auth.RequireTeamUser, teamHandler.DeleteTeam)
+		teamGroup.Post("/restore", s.auth.RequireSuperuser, teamHandler.RestoreTeam)
+		teamGroup.Post("/suspend", s.auth.RequireSuperuser, teamHandler.SuspendTeam)
+		teamGroup.Post("/unsuspend", s.auth.RequireSuperuser, teamHandler.UnsuspendTeam)
+	}
 	teamGroup.Get("/users", s.auth.RequireTeamUser, teamHandler.GetTeamUsers)
 	teamGroup.Post("/add", s.auth.RequireAdmin, teamHandler.AddUser)
 	teamGroup.Patch("/users/:id", s.auth.RequireAdmin, teamHandler.ChangeRole)
@@ -319,7 +336,7 @@ func (s *Server) setupAutoSignupRoutes(v1 fiber.Router) {
 // setupTeamDomainRoutes serves the hosted form of auto signup, which each team
 // sets for itself.
 func (s *Server) setupTeamDomainRoutes(v1 fiber.Router) {
-	handler := teamdomain.NewHandler(s.db.DB)
+	handler := teamdomain.NewHandler(s.db.DB, s.config)
 	group := v1.Group("/team/auto-signup", s.auth.RequireAdmin)
 
 	group.Get("/", handler.Get)

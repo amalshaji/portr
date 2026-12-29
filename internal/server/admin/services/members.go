@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/amalshaji/portr/internal/server/admin/models"
+	"github.com/amalshaji/portr/internal/server/teamrules"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -68,10 +69,42 @@ func (s *TeamUserService) ChangeRole(ctx context.Context, actorID, memberID uint
 	return &member, nil
 }
 
-// addMember puts a user in a team. Everyone who joins an existing team on a
-// hosted server comes through here. Members keep the role they have.
+// lockTeam makes changes to one team's people and domains wait for each other,
+// so that a limit counted after it holds. It also waits for a deletion of the
+// team that is under way. A transaction has to take it before it locks any
+// invite or member, or two of them can wait for each other.
+func lockTeam(tx *gorm.DB, teamID uint) error {
+	err := tx.Clauses(clause.Locking{Strength: "NO KEY UPDATE"}).Select("id").First(&models.Team{}, teamID).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return ErrTeamNotFound
+	}
+	return err
+}
+
+// addMember puts a user in a team, if its plan has room. Everyone who joins an
+// existing team on a hosted server comes through here. Members keep the role
+// they have.
 func addMember(tx *gorm.DB, teamID, userID uint, role string) error {
-	if err := tx.Where("team_id = ? AND user_id = ?", teamID, userID).Delete(&models.TeamRemoval{}).Error; err != nil {
+	if err := lockTeam(tx, teamID); err != nil {
+		return err
+	}
+	var members, already int64
+	if err := tx.Model(&models.TeamUser{}).Where("team_id = ?", teamID).Count(&members).Error; err != nil {
+		return err
+	}
+	if err := tx.Model(&models.TeamUser{}).Where("team_id = ? AND user_id = ?", teamID, userID).Count(&already).Error; err != nil {
+		return err
+	}
+	if already == 0 {
+		rules, err := teamrules.LoadOne(tx.Statement.Context, tx, teamID)
+		if err != nil {
+			return err
+		}
+		if err := rules.RefusePerson(members); err != nil {
+			return err
+		}
+	}
+	if err := removalsOf(tx.Where("team_id = ?", teamID), userID).Delete(&models.TeamRemoval{}).Error; err != nil {
 		return err
 	}
 	return tx.Clauses(clause.OnConflict{
@@ -81,7 +114,12 @@ func addMember(tx *gorm.DB, teamID, userID uint, role string) error {
 }
 
 // RememberRemoval keeps a removed member from joining again without an invite.
-func RememberRemoval(tx *gorm.DB, teamID, userID uint) error {
+func RememberRemoval(tx *gorm.DB, teamID uint, user *models.User) error {
 	return tx.Clauses(clause.OnConflict{DoNothing: true}).
-		Create(&models.TeamRemoval{TeamID: teamID, UserID: userID}).Error
+		Create(&models.TeamRemoval{TeamID: teamID, UserID: user.ID, Email: models.NormalizeEmail(user.Email)}).Error
+}
+
+// removalsOf limits a query to the removals of a user or of their address.
+func removalsOf(db *gorm.DB, userID uint) *gorm.DB {
+	return db.Where(`(team_removal.user_id = ? OR team_removal.email = (SELECT LOWER("user".email) FROM "user" WHERE "user".id = ?))`, userID, userID)
 }

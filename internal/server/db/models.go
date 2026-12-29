@@ -2,6 +2,8 @@ package db
 
 import (
 	"time"
+
+	"github.com/amalshaji/portr/internal/server/teamrules"
 )
 
 type Connection struct {
@@ -15,6 +17,9 @@ type Connection struct {
 	ClosedAt    *time.Time
 	CreatedByID uint
 	CreatedBy   TeamUser
+	// Team is what applies to the owner's team. It is only filled in on hosted
+	// servers.
+	Team teamrules.Rules `gorm:"-"`
 }
 
 func (Connection) TableName() string {

@@ -5,12 +5,14 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/amalshaji/portr/internal/server/admin/models"
 	"github.com/amalshaji/portr/internal/server/admin/ratelimit"
 	serverConfig "github.com/amalshaji/portr/internal/server/config"
+	"github.com/amalshaji/portr/internal/server/teamrules"
 	"github.com/charmbracelet/log"
 	"golang.org/x/net/publicsuffix"
 	"gorm.io/gorm"
@@ -84,7 +86,13 @@ func (s *CustomDomainService) Add(ctx context.Context, teamID uint, name, subdom
 		return nil, err
 	}
 	added := models.CustomDomain{TeamID: teamID, Domain: domain, ReservationID: &reservation.ID, Token: strings.ToLower(rand.Text())}
-	if err := s.db.WithContext(ctx).Create(&added).Error; err != nil {
+	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := s.checkRoom(tx, teamID, domain); err != nil {
+			return err
+		}
+		return tx.Create(&added).Error
+	})
+	if err != nil {
 		if isConstraintError(err, "idx_custom_domain_team_domain") || isConstraintError(err, "custom_domain.team_id, custom_domain.domain") {
 			return nil, ErrDomainExists
 		}
@@ -92,6 +100,29 @@ func (s *CustomDomainService) Add(ctx context.Context, teamID uint, name, subdom
 	}
 	added.Reservation = reservation
 	return &added, nil
+}
+
+// checkRoom applies the limit of the team's plan on hosted servers. An address
+// that the team already has gets its own message instead.
+func (s *CustomDomainService) checkRoom(tx *gorm.DB, teamID uint, domain string) error {
+	if !s.config.Hosted {
+		return nil
+	}
+	if err := lockTeam(tx, teamID); err != nil {
+		return err
+	}
+	var domains []string
+	if err := tx.Model(&models.CustomDomain{}).Where("team_id = ?", teamID).Pluck("domain", &domains).Error; err != nil {
+		return err
+	}
+	if slices.Contains(domains, domain) {
+		return ErrDomainExists
+	}
+	rules, err := teamrules.LoadOne(tx.Statement.Context, tx, teamID)
+	if err != nil {
+		return err
+	}
+	return rules.RefuseCustomDomain(int64(len(domains)))
 }
 
 func (s *CustomDomainService) checkName(domain string) error {

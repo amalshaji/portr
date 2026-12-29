@@ -5,6 +5,7 @@ package teamrules
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"time"
 
@@ -41,6 +42,12 @@ type Rules struct {
 	PlanGiven bool
 	// PlanUntil is when its paid or given time ends. Nil means no end.
 	PlanUntil *time.Time
+	// Limits is what the plan allows. A team without a plan can already invite
+	// people and add a domain, up to the most that any plan allows.
+	Limits models.Plan
+	// Data is what the team's tunnels carried in its current period. It is nil
+	// without a plan.
+	Data *Data
 }
 
 // offer takes the plan if it is better than the one in force.
@@ -66,6 +73,9 @@ func (r Rules) RefuseTunnels() error {
 	if r.Plan == "" {
 		return ErrNoPlan
 	}
+	if r.Data != nil && r.Data.Used >= r.Data.Limit {
+		return r.dataUsedUp()
+	}
 	return nil
 }
 
@@ -74,6 +84,10 @@ func (r Rules) RefuseTunnels() error {
 func Load(ctx context.Context, db *gorm.DB, teamIDs []uint) (map[uint]Rules, error) {
 	db = db.WithContext(ctx)
 	now := time.Now().UTC()
+	var plans []models.Plan
+	if err := db.Find(&plans).Error; err != nil {
+		return nil, err
+	}
 	rules := make(map[uint]Rules, len(teamIDs))
 	for ids := range slices.Chunk(teamIDs, 500) {
 		var teams []models.Team
@@ -100,7 +114,29 @@ func Load(ctx context.Context, db *gorm.DB, teamIDs []uint) (map[uint]Rules, err
 			rules[subscription.TeamID] = rule
 		}
 	}
+	for id, rule := range rules {
+		if rule.Limits = limitsOf(plans, rule.Plan); rule.Plan != "" && rule.Limits.ID == "" {
+			return nil, fmt.Errorf("plan %q is missing from the plan table", rule.Plan)
+		}
+		rules[id] = rule
+	}
+	if err := loadData(db, rules, now); err != nil {
+		return nil, err
+	}
 	return rules, nil
+}
+
+// LoadOne returns the rules of one team, or ErrNoTeam.
+func LoadOne(ctx context.Context, db *gorm.DB, teamID uint) (Rules, error) {
+	rules, err := Load(ctx, db, []uint{teamID})
+	if err != nil {
+		return Rules{}, err
+	}
+	team, ok := rules[teamID]
+	if !ok {
+		return Rules{}, ErrNoTeam
+	}
+	return team, nil
 }
 
 // willRenew reports whether another payment may still come. Halted means that
@@ -117,11 +153,11 @@ func willRenew(status string) bool {
 // CheckTunnels returns a *Refusal if the team may not run tunnels, and any
 // other error if that could not be found out.
 func CheckTunnels(ctx context.Context, db *gorm.DB, teamID uint) error {
-	rules, err := Load(ctx, db, []uint{teamID})
+	team, err := LoadOne(ctx, db, teamID)
 	if err != nil {
 		return err
 	}
-	return Refused(rules, teamID)
+	return team.RefuseTunnels()
 }
 
 // Refused is CheckTunnels for rules that are already loaded.

@@ -11,7 +11,7 @@ import (
 	"gorm.io/gorm"
 )
 
-func TestGivePlan(t *testing.T) {
+func TestStaffCommandsForTeams(t *testing.T) {
 	database, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "plans.sqlite")), &gorm.Config{})
 	if err != nil {
 		t.Fatal(err)
@@ -49,5 +49,20 @@ func TestGivePlan(t *testing.T) {
 	}
 	if other.GivenPlan != "" {
 		t.Fatalf("another team got the plan: %+v", other)
+	}
+
+	limit := func() *int {
+		var team models.Team
+		database.First(&team, "slug = ?", "acme")
+		return team.ReservedSubdomainLimit
+	}
+	if err := setSubdomainLimit(context.Background(), database, "acme", "250"); err != nil || limit() == nil || *limit() != 250 {
+		t.Fatalf("limit = %v, error %v", limit(), err)
+	}
+	if err := setSubdomainLimit(context.Background(), database, "acme", "many"); err == nil {
+		t.Fatal("expected a word to be refused")
+	}
+	if err := setSubdomainLimit(context.Background(), database, "acme", "default"); err != nil || limit() != nil {
+		t.Fatalf("limit = %v, error %v", limit(), err)
 	}
 }

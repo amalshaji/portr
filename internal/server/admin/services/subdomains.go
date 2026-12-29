@@ -18,11 +18,15 @@ var (
 	ErrSubdomainInUse         = errors.New("subdomain is in use")
 	ErrSubdomainUnavailable   = errors.New("subdomain is unavailable")
 	ErrReservationExists      = errors.New("reservation already exists")
-	ErrReservationLimit       = errors.New("reservation limit reached")
 	ErrReservationNotFound    = errors.New("reservation not found")
 	ErrReservationNotYours    = errors.New("reservation belongs to another member")
 	ErrReservationUnavailable = errors.New("reservation service is busy")
 )
+
+// ReservationLimitError says how many names the member or team may reserve.
+type ReservationLimitError struct{ Limit int }
+
+func (e *ReservationLimitError) Error() string { return "reservation limit reached" }
 
 const transactionAttempts = 3
 
@@ -132,6 +136,22 @@ func (s *SubdomainService) List(ctx context.Context, teamUser *models.TeamUser) 
 	return items, nil
 }
 
+// LimitFor returns the team's own limit if staff set one, and otherwise the
+// server's.
+func (s *SubdomainService) LimitFor(db *gorm.DB, teamID uint, serverLimit int) (int, error) {
+	if !s.hosted {
+		return serverLimit, nil
+	}
+	var team models.Team
+	if err := db.Select("id", "reserved_subdomain_limit").First(&team, teamID).Error; err != nil {
+		return 0, err
+	}
+	if team.ReservedSubdomainLimit != nil {
+		return *team.ReservedSubdomainLimit, nil
+	}
+	return serverLimit, nil
+}
+
 func (s *SubdomainService) Reserve(ctx context.Context, member *models.TeamUser, subdomain string, limit int) (*ReservedSubdomain, error) {
 	if s.hosted && mayNotUse(member, subdomain) {
 		return nil, ErrSubdomainBlocked
@@ -178,8 +198,12 @@ func (s *SubdomainService) Reserve(ctx context.Context, member *models.TeamUser,
 			Count(&count).Error; err != nil {
 			return err
 		}
+		limit, err := s.LimitFor(tx.WithContext(ctx), teamUser.TeamID, limit)
+		if err != nil {
+			return err
+		}
 		if limit == 0 || count >= int64(limit) {
-			return ErrReservationLimit
+			return &ReservationLimitError{Limit: limit}
 		}
 
 		created := models.SubdomainReservation{Subdomain: subdomain, TeamID: teamUser.TeamID, TeamUserID: &teamUser.ID}

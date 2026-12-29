@@ -18,6 +18,7 @@ import (
 const invalidSubdomainMessage = "Use 1-63 lowercase letters, numbers, or internal hyphens"
 
 type Handler struct {
+	db      *gorm.DB
 	service *services.SubdomainService
 	config  *serverConfig.AdminConfig
 	limit   *middleware.RequestLimit
@@ -39,6 +40,7 @@ type reservationResponse struct {
 
 func NewHandler(db *gorm.DB, config *serverConfig.AdminConfig) *Handler {
 	return &Handler{
+		db:      db,
 		service: services.NewSubdomainService(db, config.Hosted),
 		config:  config,
 		limit: middleware.NewRequestLimit(config.ClientIPHeader,
@@ -53,7 +55,11 @@ func (h *Handler) List(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Team context required"})
 	}
 
-	reservations, err := h.service.List(c.UserContext(), teamUser)
+	limit, err := h.service.LimitFor(h.db.WithContext(c.UserContext()), teamUser.TeamID, h.config.ReservedSubdomainLimit)
+	var reservations []services.ReservedSubdomain
+	if err == nil {
+		reservations, err = h.service.List(c.UserContext(), teamUser)
+	}
 	if err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
 			"code":    "reservation_load_failed",
@@ -69,7 +75,7 @@ func (h *Handler) List(c *fiber.Ctx) error {
 	return c.JSON(fiber.Map{
 		"data":        data,
 		"count":       len(data),
-		"limit":       h.config.ReservedSubdomainLimit,
+		"limit":       limit,
 		"shared":      h.config.Hosted,
 		"base_domain": h.config.TunnelDomain,
 	})
@@ -127,13 +133,14 @@ func (h *Handler) Delete(c *fiber.Ctx) error {
 }
 
 func (h *Handler) handleServiceError(c *fiber.Ctx, err error) error {
+	var full *services.ReservationLimitError
 	switch {
 	case errors.Is(err, services.ErrSubdomainBlocked):
 		return apiError(c, fiber.StatusBadRequest, "subdomain_blocked", services.BlockedSubdomainMessage)
 	case errors.Is(err, services.ErrReservationExists):
 		return apiError(c, fiber.StatusConflict, "already_reserved", h.forHolder("You already reserved this subdomain", "Your team already reserved this subdomain"))
-	case errors.Is(err, services.ErrReservationLimit):
-		return apiError(c, fiber.StatusConflict, "reservation_limit_reached", fmt.Sprintf(h.forHolder("You can reserve up to %d subdomains", "Your team can reserve up to %d subdomains"), h.config.ReservedSubdomainLimit))
+	case errors.As(err, &full):
+		return apiError(c, fiber.StatusConflict, "reservation_limit_reached", fmt.Sprintf(h.forHolder("You can reserve up to %d subdomains", "Your team can reserve up to %d subdomains. Contact support if it needs more"), full.Limit))
 	case errors.Is(err, services.ErrSubdomainUnavailable):
 		return apiError(c, fiber.StatusConflict, "subdomain_unavailable", "This subdomain is unavailable")
 	case errors.Is(err, services.ErrReservationNotFound):

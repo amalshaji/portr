@@ -17,7 +17,13 @@ func TestLoadPicksThePlanInForce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.AutoMigrate(&models.Team{}, &models.Subscription{}); err != nil {
+	if err := db.AutoMigrate(&models.Team{}, &models.Subscription{}, &models.Plan{}, &models.UsageTeamDaily{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&[]models.Plan{
+		{ID: models.PlanSolo, Name: "Solo", MaxPeople: 1, MaxHTTPTunnels: 3, MaxTCPTunnels: 1, MaxCustomDomains: 1, MaxDataGB: 10},
+		{ID: models.PlanTeam, Name: "Team", MaxPeople: 10, MaxHTTPTunnels: 20, MaxTCPTunnels: 5, MaxCustomDomains: 1, MaxDataGB: 50},
+	}).Error; err != nil {
 		t.Fatal(err)
 	}
 	day := 24 * time.Hour
@@ -77,7 +83,35 @@ func TestLoadPicksThePlanInForce(t *testing.T) {
 			t.Errorf("%s: refused = %v", tt.name, refused)
 		}
 	}
+	// A team can bring in its people before it chooses a plan.
+	if limits := rules[ids[0]].Limits; limits.MaxPeople != 10 {
+		t.Errorf("limits without a plan: %+v", limits)
+	}
 	if err := Refused(rules, 999); !errors.Is(err, ErrNoTeam) {
 		t.Errorf("missing team: %v", err)
+	}
+}
+
+func TestRefusalsSayHowToGetMore(t *testing.T) {
+	solo := Rules{Plan: models.PlanSolo, Limits: models.Plan{Name: "Solo", MaxPeople: 1, MaxHTTPTunnels: 3, MaxTCPTunnels: 1, MaxCustomDomains: 1}}
+	team := Rules{Plan: models.PlanTeam, Limits: models.Plan{Name: "Team", MaxPeople: 10, MaxHTTPTunnels: 20, MaxTCPTunnels: 5, MaxCustomDomains: 1}}
+	for _, err := range []error{
+		solo.RefuseTunnel("http", 2), solo.RefuseTunnel("tcp", 0), solo.RefusePerson(0), solo.RefuseCustomDomain(0),
+		team.RefuseTunnel("http", 19), team.RefusePerson(9), Rules{}.RefuseTunnel("tcp", 1000),
+	} {
+		if err != nil {
+			t.Errorf("refused within the limit: %v", err)
+		}
+	}
+	for want, err := range map[string]error{
+		"The Solo plan allows 3 HTTP tunnels at once. The team's owner can move to the Team plan in the dashboard": solo.RefuseTunnel("http", 3),
+		"The Solo plan allows 1 TCP tunnel at once. The team's owner can move to the Team plan in the dashboard":   solo.RefuseTunnel("tcp", 1),
+		"The Solo plan allows 1 person. The team's owner can move to the Team plan in the dashboard":               solo.RefusePerson(1),
+		"The Solo plan allows 1 custom domain. Contact support if your team needs more":                            solo.RefuseCustomDomain(1),
+		"The Team plan allows 10 people. Contact support if your team needs more":                                  team.RefusePerson(10),
+	} {
+		if err == nil || err.Error() != want {
+			t.Errorf("got %v, want %s", err, want)
+		}
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/amalshaji/portr/internal/server/admin/models"
+	"github.com/amalshaji/portr/internal/server/usage"
 )
 
 func TestStaffGiveTeamsAPlan(t *testing.T) {
@@ -23,7 +24,7 @@ func TestStaffGiveTeamsAPlan(t *testing.T) {
 		return status
 	}
 
-	if _, body, _ := callJSON(t, srv, "GET", "/api/v1/team/plan", "", ownerSession, team.Slug); body["plan"] != nil {
+	if _, body, _ := callJSON(t, srv, "GET", "/api/v1/team/plan", "", ownerSession, team.Slug); body["plan"] != nil || body["data"] != nil {
 		t.Fatalf("a new team has a plan: %v", body)
 	}
 	if status, _, _ := callJSON(t, srv, "PUT", path, `{"plan":"team"}`, ownerSession, team.Slug); status != http.StatusForbidden {
@@ -55,6 +56,18 @@ func TestStaffGiveTeamsAPlan(t *testing.T) {
 	}
 	if status := tunnelStatus(); status != http.StatusOK {
 		t.Fatalf("a team with a plan was refused: %d", status)
+	}
+
+	traffic := models.UsageTeamDaily{TeamID: team.ID, Day: time.Now().In(usage.Zone(true)).Format(time.DateOnly), Bytes: 50_000_000_000}
+	if err := db.Create(&traffic).Error; err != nil {
+		t.Fatal(err)
+	}
+	_, body, _ = callJSON(t, srv, "GET", "/api/v1/team/plan", "", ownerSession, team.Slug)
+	if data, _ := body["data"].(map[string]any); data["used"] != 5e10 || data["limit"] != 5e10 || data["period_end"] == nil {
+		t.Fatalf("data as the owner sees it: %v", body)
+	}
+	if status := tunnelStatus(); status != http.StatusForbidden {
+		t.Fatalf("a team that used all its data got a tunnel: %d", status)
 	}
 
 	if status, _, _ := callJSON(t, srv, "PUT", path, `{"plan":""}`, staffSession, ""); status != http.StatusOK {
