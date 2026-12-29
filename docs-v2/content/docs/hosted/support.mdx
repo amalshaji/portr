@@ -1,0 +1,56 @@
+---
+title: Support
+description: Fix common problems with hosted Portr, and find out how to reach us.
+---
+
+
+## Common problems
+
+### A tunnel does not start
+
+The terminal says why:
+
+| The terminal says | What to do |
+| --- | --- |
+| This team has no active plan | The owner chooses one under **Settings**, **Billing**. |
+| The plan allows a number of tunnels at once | You have reached that number. Stop a tunnel, or [move to Team](/docs/hosted/plans-and-limits#change-plan). |
+| This team has used its data | See [what happens to your data limit](/docs/hosted/plans-and-limits#data). |
+| Subdomain already in use | Another tunnel is running on this name. Stop it, or pick a different name. |
+| This is a reserved subdomain | Another team has this name. Pick a different one. |
+| This subdomain can't be used | Pick a name that doesn't look like Portr or another company. |
+| Only owners and admins can open TCP tunnels | Ask one of them to change it under **Settings**, **General**. |
+| Invalid secret key | See [the secret key stopped working](#the-secret-key-stopped-working). |
+| This team is suspended | [Write to us](#contact-us). |
+
+If it can't connect at all, run this. It checks each step between your computer and Portr:
+
+```bash
+portr doctor
+```
+
+[The doctor page](/docs/client/doctor) explains what it finds.
+
+### The address shows an error page
+
+- **Connection Error:** Portr reached your computer, but nothing answered on that port. Check that your app is running, and that you gave `portr` the right port.
+- **Unregistered Subdomain:** no tunnel is running on this address. Start it, and look at the terminal if it was running.
+
+### The secret key stopped working
+
+It stops when you make a new one, or when you are no longer in the team. Run `portr auth login` again. If you think someone else has your key, choose **Rotate key** under **Settings**, **Your account**. Your open tunnels close, and the old key stops working.
+
+### You can't sign in
+
+Use the same GitHub or Google account as before. To have a second way in, connect both under **Settings**, **Your account**. If you lost access to every account you connected, [write to us](#contact-us).
+
+### An invite does not work
+
+Sign in with a GitHub or Google account that uses the address the invite went to. Links stop working after 7 days, so ask for a new one if yours is older.
+
+## Contact us
+
+**Payments, refunds, your account or a suspended team:** write to <SupportEmail />. Send it from the address you use for Portr and include the name of your team. Never send your secret key.
+
+**Bugs and questions:** open an [issue on GitHub](https://github.com/amalshaji/portr/issues). Everyone can read it, so leave out tunnel addresses and anything private.
+
+**A tunnel that does harm**, such as a fake login page: [report it](https://app.portr.dev/report-abuse).

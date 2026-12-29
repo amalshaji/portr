@@ -1,0 +1,33 @@
+---
+title: Auto signup
+description: Let people with your company's email address join your team on hosted Portr without an invite.
+---
+
+
+With auto signup, anyone with an email address on your domain can join your team by themselves. It comes with the Team plan, and the owner and admins can set it up.
+
+You need to be able to add a DNS record to the domain.
+
+## Turn it on
+
+1. Open **Settings**, **Auto signup**.
+2. Enter the part of your email addresses after the `@`, such as `yourcompany.com`, and choose **Add**. For a second domain, choose **Add domain** first.
+3. Portr shows a TXT record that starts with `portr-verify=`. Add it where you manage DNS for the domain. The record goes on the domain itself, which many DNS providers write as `@`.
+4. Come back and choose **Verify**. A new record can take a while to show up, so try again later if it is not found.
+5. Turn on **Enable auto signup**.
+
+Keep the record. Portr checks it every day. If it is gone, nobody new can join this way until you add it back and verify again. People who already joined stay.
+
+You can add up to 10 domains. Domains where anyone can get an address, such as `gmail.com`, are not allowed.
+
+## How people join
+
+Someone signs up at [app.portr.dev/signup](https://app.portr.dev/signup) and sees **Join your team** with your team in the list. They may have to enter a 6-digit code that we send to their work address, to show that it is theirs.
+
+They join as members, and an admin can [change their role](/docs/hosted/people-and-roles#change-a-role) later. Each one takes a place in your plan. When the team is full, they can't join and we email the owner.
+
+If they sign in with an account that uses a private address, they won't see your team. They can choose **Log out** there and sign in with the GitHub or Google account that uses their work address, or you can send them an [invite](/docs/hosted/people-and-roles#invite-someone).
+
+## Keep someone out
+
+Someone you remove from the team can't come back through auto signup. They need a new invite.
