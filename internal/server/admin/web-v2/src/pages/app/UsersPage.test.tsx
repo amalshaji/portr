@@ -116,6 +116,7 @@ describe("UsersPage on a hosted server", () => {
         body: { data: [member, admin, owner], count: 3 },
       },
       "GET /team/invites": { body: { data: [invite] } },
+      "GET /team/handover": { body: { request: null } },
       ...routes,
     })
     render(
@@ -208,5 +209,30 @@ describe("UsersPage on a hosted server", () => {
     await screen.findByText(/Solo is for one person/)
     fireEvent.click(screen.getByRole("button", { name: "Invite user" }))
     expect(await screen.findByText("Billing page")).toBeTruthy()
+  })
+
+  it("asks someone to become the owner and takes it back", async () => {
+    const asked = {
+      member_id: 2,
+      email: "ravi@example.com",
+      expires_at: "2027-01-05T10:00:00Z",
+      for_me: false,
+      needs_payment: false,
+    }
+    const { sent } = open(owner, {
+      "GET /team/handover": [
+        { body: { request: null } },
+        { body: { request: asked } },
+        { body: { request: null } },
+      ],
+      "POST /team/handover": { status: 201 },
+      "DELETE /team/handover": { status: 204 },
+    })
+    await menu("Ravi", "Make owner")
+    fireEvent.click(await screen.findByRole("button", { name: "Send request" }))
+    expect(await screen.findByText(/Waiting for ravi@example.com/)).toBeTruthy()
+    expect(sent("POST /team/handover")).toEqual([{ member_id: 2 }])
+    fireEvent.click(screen.getByRole("button", { name: "Cancel request" }))
+    await waitFor(() => expect(screen.queryByText(/Waiting for/)).toBeNull())
   })
 })

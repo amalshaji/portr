@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { LoaderCircle, MoreHorizontal, Plus } from "lucide-react";
+import { LoaderCircle, MoreHorizontal, Plus, UserRoundCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import Panel from "@/components/Panel";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -29,9 +29,11 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import DateField from "@/components/DateField";
+import Notice from "@/components/Notice";
 import InviteByEmailDialog from "@/components/InviteByEmailDialog";
 import InviteUserDialog from "@/components/InviteUserDialog";
 import RoleSelect, { type Role } from "@/components/RoleSelect";
+import { useHandover } from "@/hooks/use-handover";
 import { useTeamPlan } from "@/hooks/use-team-plan";
 import { openPage } from "@/lib/next";
 import { initials, personName } from "@/lib/people";
@@ -77,11 +79,14 @@ export default function UsersPage() {
       Boolean(state.authConfig?.billing_enabled) &&
       state.currentUser?.role === "owner"
   );
-  const plan = useTeamPlan(team)?.plan;
+  const teamPlan = useTeamPlan(team);
+  const plan = teamPlan?.plan;
   const navigate = useNavigate();
   const [users, setUsers] = useState<TeamUser[]>([]);
   const [usersLoading, setUsersLoading] = useState(true);
   const [invites, setInvites] = useState<TeamInvite[]>([]);
+  const { handover, load: loadHandover } = useHandover(team);
+  const [promoting, setPromoting] = useState<TeamUser | null>(null);
   const [cancelling, setCancelling] = useState<TeamInvite | null>(null);
   const [inviteDialogOpen, setInviteDialogOpen] = useState(false);
   const [removing, setRemoving] = useState<TeamUser | null>(null);
@@ -165,6 +170,8 @@ export default function UsersPage() {
         }
         toast.success(`${displayName(removing)} removed`);
         setRemoving(null);
+        // A request to become the owner goes with the person.
+        void loadHandover();
         // Removing the last person on a page would leave it empty.
         handlePageChange(
           users.length === 1 ? Math.max(1, currentPage - 1) : currentPage
@@ -203,6 +210,35 @@ export default function UsersPage() {
       show(previous);
       toast.error(errorText(error));
     }
+  };
+
+  const askToOwn = async () => {
+    if (!promoting) return;
+    setDeleting(true);
+    try {
+      await request("/team/handover", {
+        method: "POST",
+        team,
+        body: { member_id: promoting.id },
+      });
+      toast.success(`Request sent to ${displayName(promoting)}`);
+      setPromoting(null);
+    } catch (error) {
+      toast.error(errorText(error));
+    } finally {
+      setDeleting(false);
+    }
+    void loadHandover();
+  };
+
+  const takeBackHandover = async () => {
+    try {
+      await request("/team/handover", { method: "DELETE", team });
+      toast.success("Request cancelled");
+    } catch (error) {
+      toast.error(errorText(error));
+    }
+    void loadHandover();
   };
 
   const resendInvite = async (invite: TeamInvite) => {
@@ -248,6 +284,8 @@ export default function UsersPage() {
   const canLeave = (user: TeamUser) =>
     hosted && isMe(user) && user.role !== "owner";
 
+  const isOwner = hosted && currentUser?.role === "owner";
+
   const shownUsers = hosted
     ? [...users].sort((a, b) => ranks[a.role] - ranks[b.role] || a.id - b.id)
     : users;
@@ -272,6 +310,28 @@ export default function UsersPage() {
           setIsOpen={setInviteDialogOpen}
           onSuccess={() => getUsers(currentPage)}
         />
+      )}
+
+      {isOwner && handover && (
+        <Notice
+          icon={<UserRoundCheck />}
+          title={`Waiting for ${handover.email} to become the owner`}
+          action={
+            <Button variant="outline" onClick={() => void takeBackHandover()}>
+              Cancel request
+            </Button>
+          }
+        >
+          {handover.needs_payment
+            ? "They need to accept and approve a new payment."
+            : "They need to accept."}{" "}
+          You’re the owner until then. The request works until{" "}
+          {new Date(handover.expires_at).toLocaleDateString("en-GB", {
+            day: "numeric",
+            month: "long",
+          })}
+          .
+        </Notice>
       )}
 
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -401,6 +461,13 @@ export default function UsersPage() {
                                 </Button>
                               </DropdownMenuTrigger>
                               <DropdownMenuContent align="end">
+                                {isOwner && !handover && (
+                                  <DropdownMenuItem
+                                    onSelect={() => setPromoting(teamUser)}
+                                  >
+                                    Make owner
+                                  </DropdownMenuItem>
+                                )}
                                 <DropdownMenuItem
                                   variant="destructive"
                                   onSelect={() => setRemoving(teamUser)}
@@ -546,6 +613,37 @@ export default function UsersPage() {
             >
               {deleting && <LoaderCircle className="animate-spin" />}
               {leaving ? "Leave team" : "Remove"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog
+        open={Boolean(promoting)}
+        onOpenChange={(open) => !open && !deleting && setPromoting(null)}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle className="[overflow-wrap:anywhere]">
+              Make {promoting && displayName(promoting)} the owner?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              We’ll email them to accept
+              {plan && !teamPlan.given ? " and set up their own payment" : ""}. Until they do, you
+              stay the owner. After that, you become an admin.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deleting}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={deleting}
+              onClick={(event) => {
+                event.preventDefault();
+                void askToOwn();
+              }}
+            >
+              {deleting && <LoaderCircle className="animate-spin" />}
+              Send request
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
