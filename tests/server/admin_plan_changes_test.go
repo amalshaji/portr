@@ -540,6 +540,49 @@ func TestPaymentReminders(t *testing.T) {
 	}
 }
 
+func TestBillingOverview(t *testing.T) {
+	p := newPlanTest(t)
+	get := func() map[string]any { return p.call("GET", "billing/overview", "", http.StatusOK) }
+	if got := get(); got["usage"] != nil || len(got["invoices"].([]any)) != 0 {
+		t.Errorf("without a plan got %v", got)
+	}
+
+	id, _ := p.subscribe("team")
+	p.message(id, "active", time.Now().Add(month))
+	other := CreateTestUser(t, p.db, "other@example.com", false)
+	otherTeam, otherMember := CreateTeamAndTeamUser(t, p.db, "Other", other, models.RoleOwner)
+	for i, row := range []models.Connection{
+		{TeamID: p.team.ID, Type: "http", Status: models.ConnectionStatusActive},
+		{TeamID: p.team.ID, Type: "http", Status: models.ConnectionStatusClosed},
+		{TeamID: p.team.ID, Type: "tcp", Status: models.ConnectionStatusActive},
+		{TeamID: otherTeam.ID, Type: "http", Status: models.ConnectionStatusActive},
+	} {
+		row.ID, row.CreatedByID = fmt.Sprint("connection", i), otherMember.ID
+		if err := p.db.Create(&row).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	invite := models.TeamInvite{TeamID: p.team.ID, Email: "new@example.com", Role: models.RoleMember, TokenHash: "x", ExpiresAt: time.Now().Add(time.Hour).UTC()}
+	if err := p.db.Create(&invite).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	got := get()
+	usage := got["usage"].(map[string]any)
+	for name, want := range map[string]string{
+		"http_tunnels": "map[limit:20 used:1]", "tcp_tunnels": "map[limit:5 used:1]", "custom_domains": "map[limit:1 used:0]",
+		"people": "map[limit:10 used:2]", "data": "map[limit:5e+10 used:0]",
+	} {
+		if fmt.Sprint(usage[name]) != want {
+			t.Errorf("%s is %v, want %s", name, usage[name], want)
+		}
+	}
+	invoices := got["invoices"].([]any)
+	if len(invoices) != 1 || invoices[0].(map[string]any)["amount"] != float64(49900) || invoices[0].(map[string]any)["plan"] != "team" {
+		t.Errorf("unexpected invoices %v", invoices)
+	}
+}
+
 func TestPlanChange_OnlyForOwnersOnHostedServers(t *testing.T) {
 	p := newPlanTest(t)
 	admin := CreateTestUser(t, p.db, "admin@example.com", false)

@@ -396,6 +396,7 @@ func (s *Server) setupBillingRoutes(v1 fiber.Router) {
 
 	group.Get("/plans", handler.ListPlans)
 	group.Get("/subscription", handler.GetSubscription)
+	group.Get("/overview", handler.Overview)
 	group.Post("/subscribe", handler.Subscribe)
 	group.Post("/cancel", handler.Cancel)
 	group.Post("/verify-payment", handler.VerifyPayment)
