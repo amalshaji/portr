@@ -213,6 +213,18 @@ A few behaviours worth knowing:
 - **There is no logout.** Browsers cache basic credentials per origin for the session, so changing `basic_auth` does not evict a credential a browser already has.
 - **Replaying a request returns `401`.** The inspector redacts `Authorization` when it stores a request, so a replay re-sends the redacted placeholder. Set the header explicitly in the replay dialog, or with `portr replay --header "Authorization: Basic ..."`.
 
+## Team-only tunnels
+
+A team admin can limit HTTP tunnels to people in the team, on the dashboard under **Settings**, **Tunnel access**. Visitors then sign in to Portr before they reach your app. The rule covers every HTTP tunnel of the team, and it needs no change in the client.
+
+Webhook senders and command line tools cannot sign in. Reserve a subdomain for them, set it to **Anyone** on the same page, and start their tunnel on it:
+
+```bash
+portr http 9000 -s my-webhooks
+```
+
+TCP tunnels are not covered.
+
 ## Worker Pool
 
 HTTP tunnels use the server-selected tunnel transport from your config: SSH when

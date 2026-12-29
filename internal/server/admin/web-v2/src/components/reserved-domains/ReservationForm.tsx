@@ -10,7 +10,8 @@ import { cn } from "@/lib/utils"
 interface ReservationFormProps {
   baseDomain: string
   count: number
-  limit: number
+  /** Null when there is none to show. The server may still refuse. */
+  limit: number | null
   loading: boolean
   submitting: boolean
   onReserve: (subdomain: string) => Promise<void>
@@ -30,9 +31,9 @@ export function ReservationForm({
   const normalizedSubdomain = normalizeSubdomain(subdomain)
   const validationError = validateSubdomain(subdomain)
   // The limit is 0 until it loads, which is not the same as having none left.
-  const atLimit = !loading && (limit === 0 || count >= limit)
+  const atLimit = !loading && limit !== null && count >= limit
   const quotaPercent = useMemo(() => {
-    if (limit === 0) return loading ? 0 : 100
+    if (!limit) return loading ? 0 : 100
     return Math.min(100, (count / limit) * 100)
   }, [count, limit, loading])
 
@@ -57,18 +58,20 @@ export function ReservationForm({
     <Panel
       title="Reserve a subdomain"
       action={
-        !loading && (
+        !loading && limit !== null && (
           <span className="text-sm text-muted-foreground tabular-nums">
             {count} / {limit}
           </span>
         )
       }
     >
-      <Progress
-        value={quotaPercent}
-        aria-label={`${count} of ${limit} reserved subdomains used`}
-        className="h-1.5 bg-muted [&_[data-slot=progress-indicator]]:transition-transform motion-reduce:[&_[data-slot=progress-indicator]]:transition-none"
-      />
+      {limit !== null && (
+        <Progress
+          value={quotaPercent}
+          aria-label={`${count} of ${limit} reserved subdomains used`}
+          className="h-1.5 bg-muted [&_[data-slot=progress-indicator]]:transition-transform motion-reduce:[&_[data-slot=progress-indicator]]:transition-none"
+        />
+      )}
 
       <form onSubmit={reserve} className="space-y-2">
         <Label htmlFor="reserved-subdomain">Subdomain</Label>

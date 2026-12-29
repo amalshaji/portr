@@ -31,7 +31,8 @@ import {
   SidebarSeparator,
   useSidebar,
 } from "@/components/ui/sidebar"
-import { findPage, mainNav, settingsHome } from "@/lib/navigation"
+import { useSettings } from "@/hooks/use-settings"
+import { findPage, mainNav } from "@/lib/navigation"
 import { useUserStore } from "@/lib/store"
 import { cn } from "@/lib/utils"
 
@@ -156,6 +157,7 @@ function AccountMenu() {
 }
 
 export default function AppSidebar() {
+  const settingsHome = useSettings()[0].items[0].path
   const { team } = useParams<{ team: string }>()
   const current = findPage(useLocation().pathname)
   const [newTeamDialogOpen, setNewTeamDialogOpen] = useState(false)

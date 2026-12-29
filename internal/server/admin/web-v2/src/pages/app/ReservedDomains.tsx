@@ -13,6 +13,7 @@ export default function ReservedDomains() {
   const {
     reservations,
     limit,
+    shared,
     baseDomain,
     loading,
     loadError,
@@ -57,7 +58,7 @@ export default function ReservedDomains() {
       <ReservationForm
         baseDomain={baseDomain}
         count={reservations.length}
-        limit={limit}
+        limit={shared ? null : limit}
         loading={loading}
         submitting={submitting}
         onReserve={reserveAndNotify}
@@ -65,6 +66,7 @@ export default function ReservedDomains() {
       <ReservationList
         reservations={reservations}
         baseDomain={baseDomain}
+        shared={shared}
         loading={loading}
         loadError={loadError}
         onRetry={() => void loadReservations()}
@@ -73,13 +75,15 @@ export default function ReservedDomains() {
 
       <p className="flex items-start gap-2 text-sm text-muted-foreground">
         <Check className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-        A reserved name is yours alone. Nobody else on this server can claim it,
-        and only your own secret key can use it.
+        {shared
+          ? "A reserved name is yours alone. Other teams can’t claim it."
+          : "A reserved name is yours alone. Nobody else on this server can claim it, and only your own secret key can use it."}
       </p>
 
       <ReleaseReservationDialog
         reservation={releaseTarget}
         baseDomain={baseDomain}
+        shared={shared}
         releasing={releasing}
         onClose={() => setReleaseTarget(null)}
         onRelease={releaseAndNotify}

@@ -55,9 +55,11 @@ describe("AppLayout", () => {
     renderAt("/acme/users", true)
 
     expect(settingsLinks()).toEqual([
+      "/acme/general",
       "/acme/users",
       "/acme/auto-signup",
       "/acme/client-template",
+      "/acme/tunnel-access",
       "/acme/my-account",
     ])
   })
@@ -68,6 +70,7 @@ describe("AppLayout", () => {
     expect(settingsLinks()).toEqual([
       "/acme/users",
       "/acme/client-template",
+      "/acme/tunnel-access",
       "/acme/my-account",
     ])
   })
@@ -102,6 +105,16 @@ describe("AppLayout", () => {
     renderAt("/acme/users", false, "owner")
     expect(settingsLinks()).not.toContain("/acme/teams")
     expect(screen.queryByText("Server")).toBeNull()
+  })
+
+  it("shows auto signup to a team's admins on hosted servers", () => {
+    useUserStore.setState({ authConfig: { hosted: true } as AuthConfig })
+    renderAt("/acme/users", false, "admin")
+    expect(settingsLinks()).toContain("/acme/auto-signup")
+
+    cleanup()
+    renderAt("/acme/users", false, "member")
+    expect(settingsLinks()).not.toContain("/acme/auto-signup")
   })
 
   it("marks both the settings page and Settings as current", () => {

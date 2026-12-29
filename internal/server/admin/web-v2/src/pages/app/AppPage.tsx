@@ -6,21 +6,24 @@ import { openPage } from "@/lib/next"
 import { useUserStore } from "@/lib/store"
 import Billing from "../billing/Billing"
 import AutoSignupSettings from "../auto-signup/AutoSignupSettings"
+import TeamAutoSignup from "../auto-signup/TeamAutoSignup"
 import NotFound from "../NotFound"
 import ClientTemplate from "./ClientTemplate"
 import Connect from "./Connect"
 import Connections from "./Connections"
+import General from "./General"
 import Metrics from "./Metrics"
 import MyAccount from "./MyAccount"
 import Overview from "./Overview"
 import ReservedDomains from "./ReservedDomains"
 import TeamsPage from "./TeamsPage"
+import TunnelAccess from "./TunnelAccess"
 import UsersPage from "./UsersPage"
 
 export default function AppPage() {
   const { team } = useParams<{ team: string }>()
   const setCurrentUser = useUserStore((state) => state.setCurrentUser)
-  const { config } = useAuthConfig()
+  const { config, failed } = useAuthConfig()
 
   useEffect(() => {
     if (!team) return
@@ -62,9 +65,20 @@ export default function AppPage() {
         <Route path="/connections" element={<Connections />} />
         <Route path="/reserved-domains" element={<ReservedDomains />} />
         <Route path="/client-template" element={<ClientTemplate />} />
+        <Route path="/tunnel-access" element={<TunnelAccess />} />
         <Route path="/my-account" element={<MyAccount />} />
+        <Route path="/general" element={<General />} />
         <Route path="/users" element={<UsersPage />} />
-        <Route path="/auto-signup" element={<AutoSignupSettings />} />
+        <Route
+          path="/auto-signup"
+          element={
+            config?.hosted ? (
+              <TeamAutoSignup />
+            ) : (
+              (config || failed) && <AutoSignupSettings />
+            )
+          }
+        />
         {config?.hosted && <Route path="/teams" element={<TeamsPage />} />}
         {config?.billing_enabled && (
           <Route path="/billing" element={<Billing />} />

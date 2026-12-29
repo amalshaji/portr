@@ -171,4 +171,51 @@ describe("ReservedDomains", () => {
       expect.objectContaining({ method: "DELETE" }),
     )
   })
+
+  it("shows a hosted team's names without a limit", async () => {
+    const name = { created_at: "2026-07-10T12:00:00Z", claim_status: "idle" }
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            data: [
+              {
+                ...name,
+                subdomain: "mine",
+                reserved_by: "asha@example.com",
+                can_release: true,
+              },
+              {
+                ...name,
+                subdomain: "theirs",
+                reserved_by: "ravi@example.com",
+                can_release: false,
+              },
+            ],
+            count: 2,
+            limit: 100,
+            shared: true,
+            base_domain: "example.test",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      ),
+    )
+
+    renderPage()
+
+    expect(await screen.findByText("2 reserved")).toBeInTheDocument()
+    expect(
+      screen.getByText("Not running, reserved by ravi@example.com"),
+    ).toBeInTheDocument()
+    expect(screen.queryByText("2 / 100")).not.toBeInTheDocument()
+    expect(screen.queryByRole("progressbar")).not.toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Release mine" }),
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Release theirs" }),
+    ).not.toBeInTheDocument()
+  })
 })

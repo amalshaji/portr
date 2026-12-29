@@ -42,7 +42,15 @@ export interface TeamUser {
   deleted_at: string | null
   team: Team
   user: User
+  role: "owner" | "admin" | "member"
+}
+
+/** An emailed invite that nobody has accepted yet. */
+export interface TeamInvite {
+  id: number
+  email: string
   role: "admin" | "member"
+  expired: boolean
 }
 
 export interface AutoSignupSettings {
@@ -90,16 +98,26 @@ export interface Connection {
 
 export type SubdomainClaimStatus = "idle" | "starting" | "active"
 
+/** Who can open an HTTP tunnel: anyone, or people in the team. */
+export type TunnelAccess = "public" | "team"
+
 export interface ReservedSubdomain {
   subdomain: string
   created_at: string
   claim_status: SubdomainClaimStatus
+  /** Only set when the team shares its names, and empty once they have left. */
+  reserved_by: string
+  can_release: boolean
+  /** Its own rule. Empty follows the team's. */
+  access: TunnelAccess | ""
 }
 
 export interface ReservedSubdomainsResponse {
   data: ReservedSubdomain[]
   count: number
   limit: number
+  /** On hosted servers the names belong to the team, without a plan limit. */
+  shared: boolean
   base_domain: string
 }
 
