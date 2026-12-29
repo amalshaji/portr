@@ -339,9 +339,9 @@ func (s *Server) setupSubdomainRoutes(v1 fiber.Router) {
 
 func (s *Server) setupCustomDomainRoutes(v1 fiber.Router) {
 	handler := customdomain.NewHandler(s.db.DB, s.config)
+	v1.Get("/custom-domains", s.auth.RequireTeamUser, handler.List)
 	group := v1.Group("/custom-domains", s.auth.RequireAdmin)
 
-	group.Get("/", handler.List)
 	group.Post("/", handler.Create)
 	group.Patch("/:id", handler.Update)
 	group.Post("/:id/verify", handler.Verify)

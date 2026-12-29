@@ -15,6 +15,7 @@ import General from "./General"
 import Metrics from "./Metrics"
 import MyAccount from "./MyAccount"
 import Overview from "./Overview"
+import CustomDomains from "./CustomDomains"
 import ReservedDomains from "./ReservedDomains"
 import TeamsPage from "./TeamsPage"
 import TunnelAccess from "./TunnelAccess"
@@ -64,6 +65,7 @@ export default function AppPage() {
         <Route path="/metrics" element={<Metrics />} />
         <Route path="/connections" element={<Connections />} />
         <Route path="/reserved-domains" element={<ReservedDomains />} />
+        <Route path="/custom-domains" element={<CustomDomains />} />
         <Route path="/client-template" element={<ClientTemplate />} />
         <Route path="/tunnel-access" element={<TunnelAccess />} />
         <Route path="/my-account" element={<MyAccount />} />
