@@ -16,14 +16,15 @@ export default function ContactPage() {
   return (
     <LegalPage
       title="About and contact"
-      updated="28 December 2026"
+      updated="29 December 2026"
       intro="Portr gives software running on your computer a public address, so you can share it with your team, a client or a webhook. It is open source, and you can use our hosted version or run your own server."
     >
       <h2>Get help</h2>
       <p>
         Email <SupportEmail /> about your account, billing, privacy or a harmful
-        address. For bugs and ideas about the open source software, open an issue
-        on <a href={`${REPO_URL}/issues`}>GitHub</a>.
+        address. For bugs and general questions, open an issue on{" "}
+        <a href={`${REPO_URL}/issues`}>GitHub</a>. Issues are public, so leave
+        out private details.
       </p>
 
       <h2>Who runs Portr</h2>
