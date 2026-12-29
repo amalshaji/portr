@@ -1,14 +1,25 @@
 import { useState, useEffect } from "react";
 import { useParams } from "react-router-dom";
+import { Plus } from "lucide-react";
 import {
   Select,
   SelectContent,
   SelectItem,
+  SelectSeparator,
   SelectTrigger,
 } from "@/components/ui/select";
+import { useSidebar } from "@/components/ui/sidebar";
+import { useUserStore } from "@/lib/store";
 import type { Team } from "@/types";
 
-export default function TeamSelector() {
+const NEW_TEAM = "+new";
+
+export default function TeamSelector({ onNewTeam }: { onNewTeam: () => void }) {
+  const { setOpenMobile } = useSidebar();
+  // Only superusers can create teams, the same rule the server applies.
+  const canCreate = useUserStore(
+    (state) => state.currentUser?.user.is_superuser ?? false
+  );
   const { team: currentTeamSlug } = useParams<{ team: string }>();
   const [teams, setTeams] = useState<Team[]>([]);
   const [currentTeam, setCurrentTeam] = useState<Team | null>(null);
@@ -44,6 +55,11 @@ export default function TeamSelector() {
   }, [currentTeamSlug]);
 
   const switchTeams = (value: string) => {
+    if (value === NEW_TEAM) {
+      setOpenMobile(false);
+      onNewTeam();
+      return;
+    }
     window.location.href = `/${value}/overview`;
   };
 
@@ -83,6 +99,19 @@ export default function TeamSelector() {
             </div>
           </SelectItem>
         ))}
+        {canCreate && (
+          <>
+            <SelectSeparator />
+            <SelectItem value={NEW_TEAM}>
+              <div className="flex items-center gap-2">
+                <span className="flex size-6 items-center justify-center">
+                  <Plus className="size-4" />
+                </span>
+                New team
+              </div>
+            </SelectItem>
+          </>
+        )}
       </SelectContent>
     </Select>
   );
