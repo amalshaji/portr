@@ -2,9 +2,9 @@ name: Dashboard packages
 
 on:
   push:
-    branches: ["main"]
+    branches: ["main", "hosted"]
   pull_request:
-    branches: ["main"]
+    branches: ["main", "hosted"]
   # New advisories appear without any change to this repository.
   schedule:
     - cron: "0 6 * * 1"
