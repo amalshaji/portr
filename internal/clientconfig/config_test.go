@@ -234,6 +234,18 @@ func TestGetDashboardAddress(t *testing.T) {
 		t.Fatalf("expected dashboard address http://localhost:8888, got %q", got)
 	}
 
+	for host, want := range map[string]string{
+		"127.0.0.1":   "http://localhost:8888",
+		"0.0.0.0":     "http://localhost:8888",
+		"192.168.1.5": "http://192.168.1.5:8888",
+		"::1":         "http://[::1]:8888",
+	} {
+		cfg.DashboardHost = host
+		if got := cfg.GetDashboardAddress(); got != want {
+			t.Fatalf("dashboard address for %s: got %q, want %q", host, got, want)
+		}
+	}
+
 	cfg.DisableDashboard = true
 	if got := cfg.GetDashboardAddress(); got != "" {
 		t.Fatalf("expected disabled dashboard address to be empty, got %q", got)

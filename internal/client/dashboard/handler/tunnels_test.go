@@ -265,3 +265,22 @@ func TestReplayRequestWithEditsUsesLocalSchemeAndOverrides(t *testing.T) {
 		t.Fatalf("expected edited body, got %q", observed.Body)
 	}
 }
+
+func TestRenderResponseIsSandboxed(t *testing.T) {
+	app, conn := newTestApp(t)
+	seedRequests(t, conn, 1)
+	for _, contentType := range []string{"text/html", "image/svg+xml", "application/xhtml+xml"} {
+		if err := conn.Model(&db.Request{}).Where("id = ?", "a").
+			Update("response_headers", datatypes.JSON(`{"Content-Type":["`+contentType+`"]}`)).Error; err != nil {
+			t.Fatal(err)
+		}
+		resp, err := app.Test(httptest.NewRequest("GET", "/api/tunnels/render/a?type=response", nil))
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != 200 || resp.Header.Get("Content-Type") != contentType || resp.Header.Get("Content-Security-Policy") != "sandbox" {
+			t.Errorf("%s: status %d, headers %v", contentType, resp.StatusCode, resp.Header)
+		}
+	}
+}

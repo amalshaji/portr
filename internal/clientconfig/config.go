@@ -1,6 +1,7 @@
 package clientconfig
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
@@ -321,6 +322,7 @@ type Config struct {
 	UseLocalHost                    bool                `yaml:"use_localhost"`
 	Debug                           bool                `yaml:"debug"`
 	UseVite                         bool                `yaml:"use_vite"`
+	DashboardHost                   string              `yaml:"dashboard_host"`
 	DashboardPort                   int                 `yaml:"dashboard_port"`
 	DisableDashboard                bool                `yaml:"disable_dashboard"`
 	EnableRequestLogging            *bool               `yaml:"enable_request_logging"`
@@ -354,6 +356,10 @@ func (c *Config) SetDefaults() {
 
 	if c.Transport == "" {
 		c.Transport = TransportSSH
+	}
+
+	if c.DashboardHost == "" {
+		c.DashboardHost = DefaultDashboardHost
 	}
 
 	if c.DashboardPort == 0 {
@@ -592,12 +598,22 @@ func (c Config) GetAdminAddress() string {
 	return protocol + "://" + c.ServerUrl
 }
 
+// DashboardListenAddress is where the inspector listens, on this computer only
+// unless the config says otherwise.
+func (c Config) DashboardListenAddress() string {
+	return net.JoinHostPort(cmp.Or(c.DashboardHost, DefaultDashboardHost), strconv.Itoa(c.DashboardPort))
+}
+
 func (c Config) GetDashboardAddress() string {
 	if c.DisableDashboard {
 		return ""
 	}
 
-	return fmt.Sprintf("http://localhost:%d", c.DashboardPort)
+	host := c.DashboardHost
+	if ip := net.ParseIP(host); host == "" || ip != nil && (ip.IsUnspecified() || ip.Equal(net.IPv4(127, 0, 0, 1))) {
+		host = "localhost"
+	}
+	return "http://" + net.JoinHostPort(host, strconv.Itoa(c.DashboardPort))
 }
 
 func (c Config) GetDashboardDisableLabel() string {
@@ -670,7 +686,10 @@ func (c *Config) redactHeadersForTunnel(tunnel Tunnel) []string {
 	return append(names, "Authorization")
 }
 
-const DefaultDashboardPort = 7777
+const (
+	DefaultDashboardHost = "127.0.0.1"
+	DefaultDashboardPort = 7777
+)
 
 func (c *ClientConfig) GetHttpTunnelAddr() string {
 	protocol := "http"
