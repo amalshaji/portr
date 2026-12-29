@@ -34,14 +34,18 @@ function PageHead({
   children,
 }: {
   title: string
-  description: string
+  description?: string
   children: React.ReactNode
 }) {
   return (
     <div className="flex flex-wrap items-end justify-between gap-5 pt-3 pb-1">
       <div>
         <h2 className={headline}>{title}</h2>
-        <p className="mt-3 max-w-[58ch] text-muted-foreground">{description}</p>
+        {description && (
+          <p className="mt-3 max-w-[58ch] text-muted-foreground">
+            {description}
+          </p>
+        )}
       </div>
       {children}
     </div>
@@ -138,7 +142,10 @@ export default function Overview() {
   const teamName = currentUser?.team?.name || team
   const plan = useTeamPlan(team)
   const problem = plan && planProblem(plan, teamName ?? "")
-  const paused = problem?.paused ? problem : null
+  // The notice above the page says it when staff suspended the team. No date or
+  // payment brings its tunnels back.
+  const suspended = !!currentUser?.team?.suspended
+  const paused = problem?.paused && !suspended ? problem : null
 
   // Which page this is depends on whether the team has ever connected, so hold
   // a neutral frame rather than flashing the wrong one.
@@ -156,7 +163,7 @@ export default function Overview() {
   }
 
   // First run: the whole page is the setup path, because nothing else exists yet.
-  if (totalConnections === 0 && !paused) {
+  if (totalConnections === 0 && !paused && !suspended) {
     return (
       <div className="space-y-6">
         <div className="py-4">
@@ -181,6 +188,14 @@ export default function Overview() {
   if (activeConnections === 0) running = "No tunnels running right now"
   if (activeConnections === 1) running = "1 tunnel running"
 
+  let description = paused?.text
+  if (!paused && activeConnections > 0) {
+    description = "Everything your team is sharing right now."
+  } else if (!paused && !suspended) {
+    description =
+      "Start a tunnel from the Portr client and it appears here within seconds."
+  }
+
   const readouts = [
     { label: "Active tunnels", value: activeConnections },
     { label: "Team members", value: teamMembers },
@@ -191,12 +206,7 @@ export default function Overview() {
     <div className="space-y-6">
       <PageHead
         title={paused?.title ?? running}
-        description={
-          paused?.text ??
-          (activeConnections === 0
-            ? "Start a tunnel from the Portr client and it appears here within seconds."
-            : "Everything your team is sharing right now.")
-        }
+        description={description}
       >
         <div className="flex flex-wrap items-center gap-2">
           {paused ? (

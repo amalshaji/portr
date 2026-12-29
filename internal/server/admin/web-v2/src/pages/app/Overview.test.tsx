@@ -1,10 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
+import { useUserStore } from "@/lib/store"
+import type { AuthConfig, CurrentTeamUser, TeamPlan } from "@/types"
 import Overview from "./Overview"
 
 afterEach(() => {
   cleanup()
+  useUserStore.setState(useUserStore.getInitialState())
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
 })
@@ -174,4 +177,47 @@ describe("Overview", () => {
     ).toBeInTheDocument()
     vi.useRealTimers()
   })
+
+  it.each([true, false])(
+    "says that tunnels are paused, unless the team is suspended: %s",
+    async (suspended) => {
+      const plan = {
+        plan: { id: "team", name: "Team" },
+        suspended,
+        overdue: false,
+        pauses_at: null,
+        data: { used: 5, limit: 5, period_end: "2027-01-18T00:00:00Z" },
+      } as TeamPlan
+      stubFetch({ connections: [], count: 12 })
+      useUserStore.setState({
+        authConfig: { hosted: true } as AuthConfig,
+        currentUser: {
+          role: "owner",
+          team: { id: 1, name: "Acme", slug: "acme", suspended },
+        } as CurrentTeamUser,
+        teamPlan: { team: "acme", plan },
+      })
+      // The plan is known already and doesn't change.
+      const others = fetch
+      vi.stubGlobal(
+        "fetch",
+        vi.fn((input: RequestInfo | URL, init?: RequestInit) =>
+          String(input).includes("/team/plan")
+            ? Promise.resolve(Response.json(plan))
+            : others(input, init),
+        ),
+      )
+      renderPage()
+
+      const title = suspended
+        ? "1 tunnel running"
+        : "Tunnels are paused"
+      expect(
+        await screen.findByRole("heading", { name: title }),
+      ).toBeInTheDocument()
+      expect(screen.queryAllByText(/start again on/)).toHaveLength(
+        suspended ? 0 : 1,
+      )
+    },
+  )
 })
