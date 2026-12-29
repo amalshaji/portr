@@ -30,6 +30,7 @@ import (
 	"github.com/amalshaji/portr/internal/server/admin/utils"
 	serverConfig "github.com/amalshaji/portr/internal/server/config"
 	"github.com/amalshaji/portr/internal/server/stats"
+	"github.com/amalshaji/portr/internal/server/usage"
 	"github.com/charmbracelet/log"
 	"github.com/gofiber/fiber/v2"
 	"github.com/gofiber/fiber/v2/middleware/cors"
@@ -116,6 +117,9 @@ func NewServer(cfg *serverConfig.AdminConfig, database *gorm.DB) *Server {
 	})
 
 	server.scheduler.Add("Check custom domains", 10*time.Minute, services.NewCustomDomainService(database, cfg).Recheck)
+	server.scheduler.Add("Clean up traffic counts", 6*time.Hour, func(ctx context.Context) error {
+		return usage.CleanUp(ctx, database)
+	})
 	server.setupRoutes()
 
 	return server
