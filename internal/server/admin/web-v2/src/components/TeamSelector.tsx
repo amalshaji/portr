@@ -24,8 +24,13 @@ export default function TeamSelector({ onNewTeam }: { onNewTeam: () => void }) {
   // The same rule the server applies.
   const canCreate = hosted || isSuperuser;
   const { team: currentTeamSlug } = useParams<{ team: string }>();
-  const [teams, setTeams] = useState<Team[]>([]);
-  const [currentTeam, setCurrentTeam] = useState<Team | null>(null);
+  const [loadedTeams, setTeams] = useState<Team[]>([]);
+  // Someone may have just renamed the team they are in.
+  const renamed = useUserStore((state) => state.currentUser?.team);
+  const teams = loadedTeams.map((team) =>
+    renamed?.id === team.id ? { ...team, name: renamed.name } : team
+  );
+  const currentTeam = teams.find((team) => team.slug === currentTeamSlug);
 
   useEffect(() => {
     const getMyTeams = async () => {
@@ -36,18 +41,7 @@ export default function TeamSelector({ onNewTeam }: { onNewTeam: () => void }) {
           },
         });
         if (response.ok) {
-          const teamsData = await response.json();
-          setTeams(teamsData);
-
-          // Find current team
-          if (currentTeamSlug) {
-            const team = teamsData.find(
-              (t: Team) => t.slug === currentTeamSlug
-            );
-            if (team) {
-              setCurrentTeam(team);
-            }
-          }
+          setTeams(await response.json());
         }
       } catch (error) {
         console.error("Failed to fetch teams:", error);

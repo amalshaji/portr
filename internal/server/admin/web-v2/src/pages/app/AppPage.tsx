@@ -11,6 +11,7 @@ import NotFound from "../NotFound"
 import ClientTemplate from "./ClientTemplate"
 import Connect from "./Connect"
 import Connections from "./Connections"
+import General from "./General"
 import Metrics from "./Metrics"
 import MyAccount from "./MyAccount"
 import Overview from "./Overview"
@@ -64,6 +65,7 @@ export default function AppPage() {
         <Route path="/reserved-domains" element={<ReservedDomains />} />
         <Route path="/client-template" element={<ClientTemplate />} />
         <Route path="/my-account" element={<MyAccount />} />
+        <Route path="/general" element={<General />} />
         <Route path="/users" element={<UsersPage />} />
         <Route
           path="/auto-signup"

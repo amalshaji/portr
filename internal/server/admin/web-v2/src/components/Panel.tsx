@@ -15,6 +15,8 @@ interface PanelProps {
   icon?: ReactNode
   /** Drop the body padding when the content manages its own (tables, lists). */
   flush?: boolean
+  /** Marks something that cannot be undone. */
+  danger?: boolean
   className?: string
   children: ReactNode
 }
@@ -25,6 +27,7 @@ export default function Panel({
   action,
   icon,
   flush = false,
+  danger = false,
   className,
   children,
 }: PanelProps) {
@@ -32,6 +35,7 @@ export default function Panel({
     <section
       className={cn(
         "overflow-hidden rounded-xl border bg-card",
+        danger && "border-destructive/40",
         className,
       )}
     >
