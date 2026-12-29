@@ -18,6 +18,7 @@ func All() []any {
 		&SubdomainReservation{},
 		&Subscription{},
 		&TeamDomain{},
+		&TeamHandover{},
 		&TeamInvite{},
 		&TeamRemoval{},
 		&TeamUser{},

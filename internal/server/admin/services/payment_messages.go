@@ -132,7 +132,7 @@ func (s *PaymentMessageService) Handle(ctx context.Context, body []byte, signatu
 func apply(tx *gorm.DB, message *paymentMessage, teamID uint, plan string) error {
 	// The lock waits for a deletion of the team that is under way, so that one of
 	// the two sees the other.
-	err := tx.Clauses(clause.Locking{Strength: "SHARE"}).Select("id").First(&models.Team{}, teamID).Error
+	err := tx.Clauses(clause.Locking{Strength: "NO KEY UPDATE"}).Select("id").First(&models.Team{}, teamID).Error
 	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 		return err
 	}
@@ -196,7 +196,17 @@ func apply(tx *gorm.DB, message *paymentMessage, teamID uint, plan string) error
 	} else if message.Event == "subscription.charged" {
 		log.Error("Ignored a charge without a payment that was taken", "alert", "payments", "subscription", entity.ID, "payment", payment.ID, "status", payment.Status)
 	}
-	if subscription.StartsAt != nil && subscription.PaidUntil == nil && isApproved(subscription.Status) {
+	paid := subscription.PaidUntil != nil && subscription.PaidUntil.After(time.Now())
+	if subscription.NewOwnerID != nil && !teamGone && isApproved(subscription.Status) && (paid || subscription.StartsAt != nil) {
+		moved, err := handOver(tx, teamID, *subscription.NewOwnerID)
+		if err != nil {
+			return err
+		}
+		if moved {
+			subscription.NewOwnerID = nil
+		}
+	}
+	if subscription.StartsAt != nil && subscription.PaidUntil == nil && subscription.NewOwnerID == nil && isApproved(subscription.Status) {
 		subscription.PaidUntil = subscription.StartsAt
 	}
 	if err := tx.Save(&subscription).Error; err != nil {

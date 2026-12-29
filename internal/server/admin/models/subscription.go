@@ -32,6 +32,9 @@ type Subscription struct {
 	StartsAt *time.Time
 	// RemindersSent counts the emails about the payment that is late now.
 	RemindersSent int `gorm:"not null;default:0"`
+	// NewOwnerID is the member who becomes the team's owner when this
+	// subscription is paid. It is empty again after that.
+	NewOwnerID *uint
 }
 
 func (Subscription) TableName() string {

@@ -100,7 +100,7 @@ func (s *TeamService) delete(ctx context.Context, owner *models.TeamUser, typedN
 		if err := tx.Model(&models.SubdomainReservation{}).Where("team_id = ?", team.ID).Update("team_user_id", nil).Error; err != nil {
 			return err
 		}
-		for _, held := range []any{&models.Connection{}, &models.TeamInvite{}} {
+		for _, held := range []any{&models.Connection{}, &models.TeamInvite{}, &models.TeamHandover{}} {
 			if err := tx.Where("team_id = ?", team.ID).Delete(held).Error; err != nil {
 				return err
 			}
@@ -173,7 +173,7 @@ func (s *TeamService) Restore(ctx context.Context, slug string) (*models.Team, e
 // because payments have to stay on record.
 var teamData = []any{
 	&models.Connection{}, &models.CustomDomain{}, &models.SubdomainReservation{}, &models.TeamInvite{},
-	&models.TeamDomain{}, &models.TeamRemoval{}, &models.AutoSignupDomain{}, &models.DeletedTeamMember{}, &models.TeamUser{},
+	&models.TeamDomain{}, &models.TeamRemoval{}, &models.TeamHandover{}, &models.AutoSignupDomain{}, &models.DeletedTeamMember{}, &models.TeamUser{},
 	&models.UsageDaily{}, &models.UsageHourly{}, &models.UsageTeamDaily{},
 	&models.TunnelLoginCode{},
 }

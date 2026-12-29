@@ -57,6 +57,9 @@ func (s *SubscriptionService) settle(ctx context.Context, teamID uint) error {
 		}
 	}
 
+	if err := s.endRefusedOwners(ctx, teamID); err != nil {
+		return err
+	}
 	rows, err := s.open(ctx, teamID)
 	if err != nil || len(rows) == 0 {
 		return err
@@ -90,6 +93,32 @@ func (s *SubscriptionService) settle(ctx context.Context, teamID uint) error {
 	return s.cancelEach(ctx, replaced)
 }
 
+// endRefusedOwners cancels what a member approved to become the owner, after
+// they left the team or the request was taken back.
+func (s *SubscriptionService) endRefusedOwners(ctx context.Context, teamID uint) error {
+	rows, err := s.open(ctx, teamID)
+	if err != nil {
+		return err
+	}
+	for i := range rows {
+		if rows[i].NewOwnerID == nil || !isApproved(rows[i].Status) {
+			continue
+		}
+		handover, err := findHandover(s.db.WithContext(ctx), teamID)
+		if err != nil {
+			return err
+		}
+		if handover != nil && handover.TeamUserID == *rows[i].NewOwnerID {
+			continue
+		}
+		log.Error("Someone who cannot become the owner approved payments, refund what was charged", "team_id", teamID, "subscription", rows[i].RazorpayID)
+		if err := s.cancel(ctx, &rows[i]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // SettleAll finishes what failed earlier.
 func (s *SubscriptionService) SettleAll(ctx context.Context) error {
 	var teamIDs []uint
@@ -97,7 +126,7 @@ func (s *SubscriptionService) SettleAll(ctx context.Context) error {
 		Joins(`LEFT JOIN "team" ON "team".id = "subscription".team_id`).
 		Where(`"subscription".status NOT IN ?`, finalStatuses).
 		Group(`"subscription".team_id`).
-		Having(`COUNT(*) > 1 OR COUNT("team".suspended_at) > 0 OR COUNT("team".deleted_at) > 0 OR COUNT("team".id) = 0
+		Having(`COUNT(*) > 1 OR COUNT("team".suspended_at) > 0 OR COUNT("team".deleted_at) > 0 OR COUNT("team".id) = 0 OR COUNT("subscription".new_owner_id) > 0
 			OR EXISTS (SELECT 1 FROM invoice WHERE invoice.team_id = "subscription".team_id AND invoice.refunded_at IS NOT NULL)`).
 		Order(`"subscription".team_id`).Pluck(`"subscription".team_id`, &teamIDs).Error
 	if err != nil {
