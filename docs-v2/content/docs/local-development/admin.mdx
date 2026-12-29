@@ -8,7 +8,7 @@ The admin dashboard is built using Go (Fiber) for the backend and React for the 
 
 ## Requirements
 
-- **Go** (1.25+) - Go programming language
+- **Go** (1.26+) - Go programming language
 - **Bun** (1.1+)
 - **PostgreSQL** (16+) or **SQLite** (3.0+)
 
@@ -189,7 +189,7 @@ For SQLite deployments, the server image can replicate the database to S3-compat
 
 **Database connection errors**: Verify your database instance is running and the connection string is correct. For PostgreSQL, ensure the database exists and credentials are valid.
 
-**Go build errors**: Ensure Go 1.25+ is installed and `go mod tidy` has been run to download dependencies.
+**Go build errors**: Ensure Go 1.26+ is installed and `go mod tidy` has been run to download dependencies.
 
 **Frontend build errors**: Ensure Bun is installed and the lockfile is up to date. Try reinstalling dependencies with `bun install --frozen-lockfile`.
 
