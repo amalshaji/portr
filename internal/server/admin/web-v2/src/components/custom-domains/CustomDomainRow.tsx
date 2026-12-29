@@ -1,5 +1,6 @@
 import { useState } from "react"
 import { Copy, LoaderCircle, Trash2 } from "lucide-react"
+import { Link } from "react-router-dom"
 import { toast } from "sonner"
 import StatusDot from "@/components/StatusDot"
 import { Button } from "@/components/ui/button"
@@ -21,6 +22,7 @@ const stopsAt = (failingSince: string) =>
   })
 
 export default function CustomDomainRow({
+  team,
   domain,
   baseDomain,
   reservations,
@@ -29,6 +31,7 @@ export default function CustomDomainRow({
   onPick,
   onRemove,
 }: {
+  team: string
   domain: CustomDomain
   baseDomain: string
   reservations: ReservedSubdomain[]
@@ -39,7 +42,7 @@ export default function CustomDomainRow({
 }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
-  const [name, ...parent] = domain.domain.split(".")
+  const name = domain.domain.slice(0, -domain.zone.length - 1)
   const waiting = domain.status === "waiting"
   const failing = domain.status === "failing"
   const live =
@@ -101,18 +104,24 @@ export default function CustomDomainRow({
 
       {canManage && !domain.subdomain && (
         <div className="mt-3 mr-2 max-w-60 sm:ml-7">
-          <SubdomainSelect
-            label={`Subdomain that ${domain.domain} opens`}
-            value=""
-            reservations={reservations}
-            disabled={busy || reservations.length === 0}
-            onChange={(subdomain) =>
-              void run(
-                () => onPick(subdomain),
-                `${domain.domain} opens ${subdomain}`,
-              )
-            }
-          />
+          {reservations.length === 0 ? (
+            <Button variant="outline" asChild>
+              <Link to={`/${team}/reserved-domains`}>Reserve a subdomain</Link>
+            </Button>
+          ) : (
+            <SubdomainSelect
+              label={`Subdomain that ${domain.domain} opens`}
+              value=""
+              reservations={reservations}
+              disabled={busy}
+              onChange={(subdomain) =>
+                void run(
+                  () => onPick(subdomain),
+                  `${domain.domain} opens ${subdomain}`,
+                )
+              }
+            />
+          )}
         </div>
       )}
 
@@ -120,8 +129,8 @@ export default function CustomDomainRow({
         <div className="mt-3 mr-2 rounded-lg border bg-subtle p-4 sm:ml-7">
           <p className="text-sm">
             {failing && domain.failing_since
-              ? `The DNS record is gone. Put it back before ${stopsAt(domain.failing_since)}, or the domain stops working. In the DNS of ${parent.join(".")}:`
-              : `Add this record where you manage DNS for ${parent.join(".")}:`}
+              ? `The DNS record is gone. Put it back before ${stopsAt(domain.failing_since)}, or the domain stops working. In the DNS of ${domain.zone}:`
+              : `Add this record where you manage DNS for ${domain.zone}:`}
           </p>
           <dl className="mt-3 grid gap-3 text-sm sm:grid-cols-[90px_minmax(0,1fr)_minmax(0,2fr)]">
             {[

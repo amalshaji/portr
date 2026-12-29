@@ -41,7 +41,8 @@ export default function TeamSelector({ onNewTeam }: { onNewTeam: () => void }) {
           },
         });
         if (response.ok) {
-          setTeams(await response.json());
+          // Null once they have left their last team.
+          setTeams((await response.json()) ?? []);
         }
       } catch (error) {
         console.error("Failed to fetch teams:", error);

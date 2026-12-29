@@ -7,6 +7,8 @@ export interface CustomDomain {
   /** The reserved subdomain it opens. Empty once that was released. */
   subdomain: string
   cname_target: string
+  /** The registered domain, where the DNS record goes. */
+  zone: string
   /** A failing domain still works for 24 hours after `failing_since`. */
   status: "waiting" | "active" | "failing"
   failing_since: string | null

@@ -359,3 +359,14 @@ If you do not need the address any more, remove it in Portr.
 		}
 	}
 }
+
+// RegisteredDomain returns the part of a custom domain that was registered,
+// such as customer.co.in for dev.app.customer.co.in.
+func RegisteredDomain(domain string) string {
+	registered, err := publicsuffix.EffectiveTLDPlusOne(domain)
+	if err != nil {
+		// Only possible for a domain that Add refuses.
+		return domain
+	}
+	return registered
+}

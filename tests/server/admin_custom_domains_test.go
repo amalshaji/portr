@@ -42,7 +42,7 @@ func TestCustomDomainRoutes(t *testing.T) {
 		}
 		call(memberSession, "POST", path, input, http.StatusForbidden)
 		added := call(adminSession, "POST", path, input, http.StatusCreated)
-		if added["status"] != "waiting" || added["subdomain"] != "acme" || !strings.Contains(added["cname_target"].(string), ".domains.") {
+		if added["status"] != "waiting" || added["subdomain"] != "acme" || added["zone"] != "customer.com" || !strings.Contains(added["cname_target"].(string), ".domains.") {
 			t.Fatalf("added: %v", added)
 		}
 

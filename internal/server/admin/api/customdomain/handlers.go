@@ -33,8 +33,10 @@ type domainResponse struct {
 	Domain string `json:"domain"`
 	// Subdomain is empty once the team has released it. The address does not
 	// work then.
-	Subdomain    string     `json:"subdomain"`
-	CNAMETarget  string     `json:"cname_target"`
+	Subdomain   string `json:"subdomain"`
+	CNAMETarget string `json:"cname_target"`
+	// Zone is the domain that the team registered, where the record goes.
+	Zone         string     `json:"zone"`
 	Status       string     `json:"status"`
 	FailingSince *time.Time `json:"failing_since"`
 	CheckedAt    *time.Time `json:"checked_at"`
@@ -45,6 +47,7 @@ func (h *Handler) responseFor(domain *models.CustomDomain) domainResponse {
 		ID:           domain.ID,
 		Domain:       domain.Domain,
 		CNAMETarget:  h.domains.Target(domain),
+		Zone:         services.RegisteredDomain(domain.Domain),
 		Status:       domain.Status(),
 		FailingSince: domain.FailingSince,
 		CheckedAt:    domain.CheckedAt,
