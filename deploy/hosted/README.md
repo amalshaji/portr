@@ -47,6 +47,10 @@ leave `PORTR_CLIENT_IP_HEADER` unset.
    | `*.domains.portr.space` | A | The reserved IP address |
 
    The last one is where customers point their own domains.
+7. Make `support@portr.dev` receive mail, for example by forwarding it to your
+   own inbox, and send it a test message from another address. The website, the
+   legal pages and the dashboard give customers this address for payments, lost
+   accounts, suspended teams, privacy and harmful tunnels.
 
 ## 2. Make the backup key
 
