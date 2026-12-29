@@ -11,11 +11,12 @@ import (
 const activeConnectionSubdomainIndex = "idx_connection_active_subdomain_unique"
 
 type ConnectionService struct {
-	db *gorm.DB
+	db     *gorm.DB
+	hosted bool
 }
 
-func NewConnectionService(db *gorm.DB) *ConnectionService {
-	return &ConnectionService{db: db}
+func NewConnectionService(db *gorm.DB, hosted bool) *ConnectionService {
+	return &ConnectionService{db: db, hosted: hosted}
 }
 
 func (s *ConnectionService) Create(ctx context.Context, teamUser *models.TeamUser, connectionType string, subdomain *string) (*models.Connection, error) {
@@ -31,12 +32,16 @@ func (s *ConnectionService) Create(ctx context.Context, teamUser *models.TeamUse
 }
 
 func (s *ConnectionService) createHTTP(ctx context.Context, teamUser *models.TeamUser, subdomain string) (*models.Connection, error) {
+	if s.hosted && mayNotUse(teamUser, subdomain) {
+		return nil, ErrSubdomainBlocked
+	}
+
 	connection := models.NewConnection(models.ConnectionTypeHTTP, &subdomain, teamUser)
 	err := withSubdomainRetry(ctx, s.db, func(tx *gorm.DB) error {
 		var reservation models.SubdomainReservation
 		err := tx.WithContext(ctx).Where("LOWER(subdomain) = ?", subdomain).First(&reservation).Error
 		switch {
-		case err == nil && reservation.TeamUserID != teamUser.ID:
+		case err == nil && !canUseReservation(teamUser, &reservation, s.hosted):
 			return ErrSubdomainReserved
 		case err != nil && !errors.Is(err, gorm.ErrRecordNotFound):
 			return err

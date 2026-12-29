@@ -80,7 +80,7 @@ func (h *Handler) GetCurrentUser(c *fiber.Ctx) error {
 	}
 
 	// Load full user and team data including GitHub user
-	if err := h.db.Preload("User").Preload("User.GithubUser").Preload("Team").First(teamUser, teamUser.ID).Error; err != nil {
+	if err := h.db.Preload("User").Preload("User.Identities").Preload("Team").First(teamUser, teamUser.ID).Error; err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
 			"error": "Failed to load user data",
 		})
@@ -97,9 +97,9 @@ func (h *Handler) GetCurrentUser(c *fiber.Ctx) error {
 	}
 
 	// Add GitHub user data if it exists
-	if teamUser.User.GithubUser != nil {
+	if github := teamUser.User.GitHub(); github != nil {
 		userResponse.GithubUser = &GithubUserResponse{
-			GithubAvatarURL: teamUser.User.GithubUser.GithubAvatarURL,
+			GithubAvatarURL: github.AvatarURL,
 		}
 	}
 

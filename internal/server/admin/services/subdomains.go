@@ -20,6 +20,7 @@ var (
 	ErrReservationExists      = errors.New("reservation already exists")
 	ErrReservationLimit       = errors.New("reservation limit reached")
 	ErrReservationNotFound    = errors.New("reservation not found")
+	ErrReservationNotYours    = errors.New("reservation belongs to another member")
 	ErrReservationUnavailable = errors.New("reservation service is busy")
 )
 
@@ -42,18 +43,51 @@ type ReservedSubdomain struct {
 	ClaimStatus SubdomainClaimStatus
 }
 
+// SubdomainService manages reserved names. On hosted servers the whole team
+// shares its reservations. On self-hosted servers each member keeps their own.
 type SubdomainService struct {
-	db *gorm.DB
+	db     *gorm.DB
+	hosted bool
 }
 
-func NewSubdomainService(db *gorm.DB) *SubdomainService {
-	return &SubdomainService{db: db}
+func NewSubdomainService(db *gorm.DB, hosted bool) *SubdomainService {
+	return &SubdomainService{db: db, hosted: hosted}
 }
 
-func (s *SubdomainService) List(ctx context.Context, teamUserID uint) ([]ReservedSubdomain, error) {
+// heldBy limits a reservation query to the ones the member may use.
+func (s *SubdomainService) heldBy(db *gorm.DB, teamUser *models.TeamUser) *gorm.DB {
+	if s.hosted {
+		return db.Where("team_id = ?", teamUser.TeamID)
+	}
+	return db.Where("team_user_id = ?", teamUser.ID)
+}
+
+// CanRelease reports whether the member may give up a reservation they can
+// see. Members release their own, admins and owners release any.
+func CanRelease(teamUser *models.TeamUser, reservation *models.SubdomainReservation) bool {
+	return isReservedBy(reservation, teamUser.ID) || teamUser.CanManageTeam()
+}
+
+func isReservedBy(reservation *models.SubdomainReservation, teamUserID uint) bool {
+	return reservation.TeamUserID != nil && *reservation.TeamUserID == teamUserID
+}
+
+// canUseReservation reports whether the member may open a tunnel on the name.
+func canUseReservation(teamUser *models.TeamUser, reservation *models.SubdomainReservation, hosted bool) bool {
+	if hosted {
+		return reservation.TeamID == teamUser.TeamID
+	}
+	return isReservedBy(reservation, teamUser.ID)
+}
+
+func (s *SubdomainService) List(ctx context.Context, teamUser *models.TeamUser) ([]ReservedSubdomain, error) {
 	var reservations []models.SubdomainReservation
-	if err := s.db.WithContext(ctx).
-		Where("team_user_id = ?", teamUserID).
+	query := s.heldBy(s.db.WithContext(ctx), teamUser)
+	if s.hosted {
+		// Shared lists show who reserved each name.
+		query = query.Preload("TeamUser.User")
+	}
+	if err := query.
 		Order("created_at DESC").
 		Find(&reservations).Error; err != nil {
 		return nil, err
@@ -98,7 +132,11 @@ func (s *SubdomainService) List(ctx context.Context, teamUserID uint) ([]Reserve
 	return items, nil
 }
 
-func (s *SubdomainService) Reserve(ctx context.Context, teamUserID uint, subdomain string, limit int) (*ReservedSubdomain, error) {
+func (s *SubdomainService) Reserve(ctx context.Context, member *models.TeamUser, subdomain string, limit int) (*ReservedSubdomain, error) {
+	if s.hosted && mayNotUse(member, subdomain) {
+		return nil, ErrSubdomainBlocked
+	}
+
 	reservation := &ReservedSubdomain{ClaimStatus: SubdomainClaimIdle}
 	err := withSubdomainRetry(ctx, s.db, func(tx *gorm.DB) error {
 		reservation.ClaimStatus = SubdomainClaimIdle
@@ -107,14 +145,14 @@ func (s *SubdomainService) Reserve(ctx context.Context, teamUserID uint, subdoma
 			membershipQuery = membershipQuery.Clauses(clause.Locking{Strength: "UPDATE"})
 		}
 		var teamUser models.TeamUser
-		if err := membershipQuery.First(&teamUser, teamUserID).Error; err != nil {
+		if err := membershipQuery.First(&teamUser, member.ID).Error; err != nil {
 			return err
 		}
 
 		var existing models.SubdomainReservation
 		err := tx.WithContext(ctx).Where("LOWER(subdomain) = ?", subdomain).First(&existing).Error
 		switch {
-		case err == nil && existing.TeamUserID == teamUserID:
+		case err == nil && canUseReservation(&teamUser, &existing, s.hosted):
 			return ErrReservationExists
 		case err == nil:
 			return ErrSubdomainUnavailable
@@ -127,7 +165,7 @@ func (s *SubdomainService) Reserve(ctx context.Context, teamUserID uint, subdoma
 			Where("LOWER(subdomain) = ? AND status IN (?, ?)", subdomain, models.ConnectionStatusReserved, models.ConnectionStatusActive).
 			First(&openConnection).Error
 		switch {
-		case err == nil && openConnection.CreatedByID != teamUserID:
+		case err == nil && openConnection.CreatedByID != teamUser.ID && !(s.hosted && openConnection.TeamID == teamUser.TeamID):
 			return ErrSubdomainUnavailable
 		case err == nil:
 			reservation.ClaimStatus = claimStatusForConnection(openConnection.Status)
@@ -136,8 +174,7 @@ func (s *SubdomainService) Reserve(ctx context.Context, teamUserID uint, subdoma
 		}
 
 		var count int64
-		if err := tx.WithContext(ctx).Model(&models.SubdomainReservation{}).
-			Where("team_user_id = ?", teamUserID).
+		if err := s.heldBy(tx.WithContext(ctx).Model(&models.SubdomainReservation{}), &teamUser).
 			Count(&count).Error; err != nil {
 			return err
 		}
@@ -145,7 +182,7 @@ func (s *SubdomainService) Reserve(ctx context.Context, teamUserID uint, subdoma
 			return ErrReservationLimit
 		}
 
-		created := models.SubdomainReservation{Subdomain: subdomain, TeamUserID: teamUserID}
+		created := models.SubdomainReservation{Subdomain: subdomain, TeamID: teamUser.TeamID, TeamUserID: &teamUser.ID}
 		if err := tx.WithContext(ctx).Create(&created).Error; err != nil {
 			return err
 		}
@@ -161,17 +198,19 @@ func (s *SubdomainService) Reserve(ctx context.Context, teamUserID uint, subdoma
 	return reservation, nil
 }
 
-func (s *SubdomainService) Release(ctx context.Context, teamUserID uint, subdomain string) error {
-	result := s.db.WithContext(ctx).
-		Where("team_user_id = ? AND LOWER(subdomain) = ?", teamUserID, subdomain).
-		Delete(&models.SubdomainReservation{})
-	if result.Error != nil {
-		return result.Error
-	}
-	if result.RowsAffected == 0 {
+func (s *SubdomainService) Release(ctx context.Context, teamUser *models.TeamUser, subdomain string) error {
+	var reservation models.SubdomainReservation
+	err := s.heldBy(s.db.WithContext(ctx), teamUser).Where("LOWER(subdomain) = ?", subdomain).First(&reservation).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return ErrReservationNotFound
 	}
-	return nil
+	if err != nil {
+		return err
+	}
+	if !CanRelease(teamUser, &reservation) {
+		return ErrReservationNotYours
+	}
+	return s.db.WithContext(ctx).Delete(&reservation).Error
 }
 
 func withSubdomainRetry(ctx context.Context, db *gorm.DB, operation func(*gorm.DB) error) error {

@@ -99,7 +99,7 @@ func (s *TeamUserService) Invite(ctx context.Context, actorTeamUserID uint, inpu
 		if createResult.RowsAffected == 0 {
 			return ErrUserAlreadyInTeam
 		}
-		if err := tx.Preload("User").Preload("User.GithubUser").Preload("Team").First(&teamUser, teamUser.ID).Error; err != nil {
+		if err := tx.Preload("User").Preload("User.Identities").Preload("Team").First(&teamUser, teamUser.ID).Error; err != nil {
 			return err
 		}
 

@@ -28,7 +28,7 @@ func NewHandler(db *gorm.DB, store *session.Store, cfg *serverConfig.AdminConfig
 	return &Handler{
 		db:          db,
 		store:       store,
-		connections: services.NewConnectionService(db),
+		connections: services.NewConnectionService(db, cfg.Hosted),
 		limit: middleware.NewRequestLimit(cfg.ClientIPHeader,
 			ratelimit.Rule{Burst: 100, Every: 2 * time.Second},
 			ratelimit.Rule{Burst: 300, Every: 500 * time.Millisecond}),
@@ -215,7 +215,7 @@ func (h *Handler) CreateConnection(c *fiber.Ctx) error {
 
 	// Find team user by secret key
 	var teamUser models.TeamUser
-	err := h.db.Preload("Team").Where("secret_key = ?", secretKey).First(&teamUser).Error
+	err := h.db.Preload("Team").Preload("User").Where("secret_key = ?", secretKey).First(&teamUser).Error
 	if err != nil {
 		return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{
 			"message": "Invalid secret key",
@@ -243,6 +243,11 @@ func tooManyTunnels(c *fiber.Ctx, wait time.Duration) error {
 
 func handleCreateConnectionError(c *fiber.Ctx, err error) error {
 	switch {
+	case errors.Is(err, services.ErrSubdomainBlocked):
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+			"code":    "subdomain_blocked",
+			"message": services.BlockedSubdomainMessage,
+		})
 	case errors.Is(err, services.ErrSubdomainReserved):
 		return c.Status(fiber.StatusConflict).JSON(fiber.Map{
 			"code":    "reserved_subdomain",

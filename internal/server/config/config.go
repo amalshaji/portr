@@ -1,13 +1,16 @@
 package config
 
 import (
+	"crypto/tls"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"strconv"
 	"strings"
 
 	"github.com/charmbracelet/log"
+	"github.com/jackc/pgx/v5/pgconn"
 	_ "github.com/joho/godotenv/autoload"
 )
 
@@ -30,10 +33,16 @@ func (p ProxyConfig) Address() string {
 	return p.Host + ":" + fmt.Sprint(p.Port)
 }
 
+// defaultMaxConnections fits a small managed database, which allows about 22. It
+// leaves room for migrations and for the old server during a deploy.
+const defaultMaxConnections = 15
+
 type DatabaseConfig struct {
 	Url         string
 	Driver      string
 	AutoMigrate bool
+	// MaxConnections only applies to PostgreSQL.
+	MaxConnections int
 }
 
 type TunnelTransport string
@@ -68,6 +77,8 @@ type AdminConfig struct {
 	UseVite                bool
 	GithubClientID         string
 	GithubSecret           string
+	GoogleClientID         string
+	GoogleSecret           string
 	ServerURL              string
 	SshURL                 string
 	WsURL                  string
@@ -82,6 +93,10 @@ type AdminConfig struct {
 
 func (c *AdminConfig) GithubEnabled() bool {
 	return c.GithubClientID != "" && c.GithubSecret != ""
+}
+
+func (c *AdminConfig) GoogleEnabled() bool {
+	return c.GoogleClientID != "" && c.GoogleSecret != ""
 }
 
 // EmailEnabled reports whether email can be sent. Debug servers
@@ -117,10 +132,43 @@ func (c *Config) validateHosted() error {
 	if c.Transport != TransportWebSocket {
 		return errors.New("PORTR_HOSTED needs PORTR_TRANSPORT=websocket, because the ssh transport lets clients choose their public port")
 	}
-	if !c.Admin.GithubEnabled() && !c.Admin.EmailEnabled() {
-		return errors.New("PORTR_HOSTED needs a way to sign in: set PORTR_SMTP_HOST and PORTR_EMAIL_FROM, or the GitHub client id and secret")
+	if !c.Admin.EmailEnabled() {
+		return errors.New("PORTR_HOSTED needs to send email for sign-in codes: set PORTR_SMTP_HOST and PORTR_EMAIL_FROM")
+	}
+	if !c.Admin.Debug && (!c.Admin.GithubEnabled() || !c.Admin.GoogleEnabled()) {
+		return errors.New("PORTR_HOSTED needs both GitHub and Google sign-in: set the PORTR_ADMIN_GITHUB_CLIENT_* and PORTR_ADMIN_GOOGLE_CLIENT_* settings")
+	}
+	if !c.Database.isPrivate() {
+		return errors.New("PORTR_HOSTED needs an encrypted database connection: add sslmode=verify-full, or sslmode=require, to PORTR_DB_URL")
 	}
 	return nil
+}
+
+// isPrivate reports whether nobody between Portr and the database can read the
+// traffic: it is encrypted, or never leaves the machine.
+func (c DatabaseConfig) isPrivate() bool {
+	if c.Driver != "postgres" && c.Driver != "postgresql" {
+		return true
+	}
+	config, err := pgconn.ParseConfig(c.Url)
+	if err != nil {
+		return false
+	}
+	private := func(host string, tlsConfig *tls.Config) bool {
+		ip := net.ParseIP(host)
+		return tlsConfig != nil || host == "localhost" || strings.HasPrefix(host, "/") || (ip != nil && ip.IsLoopback())
+	}
+	if !private(config.Host, config.TLSConfig) {
+		return false
+	}
+	// Fallbacks are tried when the first attempt fails. With sslmode=prefer, the
+	// default, one of them is not encrypted.
+	for _, fallback := range config.Fallbacks {
+		if !private(fallback.Host, fallback.TLSConfig) {
+			return false
+		}
+	}
+	return true
 }
 
 func new() *Config {
@@ -208,6 +256,14 @@ func new() *Config {
 		log.Fatal("Invalid PORTR_RESERVED_SUBDOMAIN_LIMIT", "limit", reservedSubdomainLimitStr)
 	}
 
+	maxConnections := defaultMaxConnections
+	if value := os.Getenv("PORTR_DB_MAX_CONNECTIONS"); value != "" {
+		maxConnections, err = strconv.Atoi(value)
+		if err != nil || maxConnections < 1 {
+			log.Fatal("Invalid PORTR_DB_MAX_CONNECTIONS", "limit", value)
+		}
+	}
+
 	smtpPort := 587
 	if value := os.Getenv("PORTR_SMTP_PORT"); value != "" {
 		smtpPort, err = strconv.Atoi(value)
@@ -231,9 +287,10 @@ func new() *Config {
 		Debug:        os.Getenv("PORTR_TUNNEL_DEBUG") == "true",
 		Transport:    transport,
 		Database: DatabaseConfig{
-			Url:         dbUrl,
-			Driver:      dbDriver,
-			AutoMigrate: os.Getenv("PORTR_AUTO_MIGRATE") == "true",
+			Url:            dbUrl,
+			Driver:         dbDriver,
+			AutoMigrate:    os.Getenv("PORTR_AUTO_MIGRATE") == "true",
+			MaxConnections: maxConnections,
 		},
 		Admin: AdminConfig{
 			Port:                   adminPort,
@@ -245,6 +302,8 @@ func new() *Config {
 			UseVite:                os.Getenv("PORTR_ADMIN_USE_VITE") == "true",
 			GithubClientID:         os.Getenv("PORTR_ADMIN_GITHUB_CLIENT_ID"),
 			GithubSecret:           os.Getenv("PORTR_ADMIN_GITHUB_CLIENT_SECRET"),
+			GoogleClientID:         os.Getenv("PORTR_ADMIN_GOOGLE_CLIENT_ID"),
+			GoogleSecret:           os.Getenv("PORTR_ADMIN_GOOGLE_CLIENT_SECRET"),
 			ServerURL:              serverURL,
 			SshURL:                 sshURL,
 			WsURL:                  wsURL,

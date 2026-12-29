@@ -20,6 +20,7 @@ func newHostedServer(t *testing.T, db *gorm.DB) *serverAdmin.Server {
 	t.Helper()
 	return NewTestServerWithConfig(t, db, func(cfg *serverConfig.AdminConfig) {
 		cfg.Hosted = true
+		cfg.ReservedSubdomainLimit = 3
 		cfg.Transport = serverConfig.TransportWebSocket
 	})
 }
@@ -165,12 +166,8 @@ func TestHosted_SignedInPersonCreatesAndOwnsATeam(t *testing.T) {
 	if _, _, resp := callJSON(t, srv, "GET", "/", "", session, ""); resp.Header.Get("Location") != "/new-team" {
 		t.Fatalf("expected a person without a team to be sent to /new-team, got %q", resp.Header.Get("Location"))
 	}
-	status, body, _ := callJSON(t, srv, "POST", "/api/v1/auth/login", `{"email":"dev@example.com","password":"password123"}`, nil, "")
-	if status != http.StatusOK || body["redirect_to"] != "/new-team" {
-		t.Fatalf("login without a team: status %d, body %v", status, body)
-	}
-
-	if status, body, _ = callJSON(t, srv, "POST", "/api/v1/team/", `{"name":"Acme"}`, session, ""); status != http.StatusOK || body["slug"] != "acme" {
+	status, body, _ := callJSON(t, srv, "POST", "/api/v1/team/", `{"name":"Acme"}`, session, "")
+	if status != http.StatusOK || body["slug"] != "acme" {
 		t.Fatalf("create team: status %d, body %v", status, body)
 	}
 	if status, body, _ = callJSON(t, srv, "GET", "/api/v1/user/me", "", session, "acme"); status != http.StatusOK || body["role"] != models.RoleOwner {
@@ -195,7 +192,7 @@ func TestHosted_FirstVisitorDoesNotGetTheServer(t *testing.T) {
 		t.Fatalf("unexpected hosted config: %v", config)
 	}
 	status, _, _ := callJSON(t, srv, "POST", "/api/v1/auth/login", `{"email":"first@example.com","password":"password123"}`, nil, "")
-	if status != http.StatusBadRequest || countUsers(t, db) != 0 {
+	if status != http.StatusForbidden || countUsers(t, db) != 0 {
 		t.Fatalf("expected no account to be created, got status %d", status)
 	}
 }
@@ -260,5 +257,203 @@ func TestHosted_ChangesOnlyComeFromTheConfiguredAddress(t *testing.T) {
 		if resp.StatusCode != tt.want {
 			t.Errorf("origin %s: got %d, want %d", tt.origin, resp.StatusCode, tt.want)
 		}
+	}
+}
+
+func TestHostedReservations_BelongToTheTeam(t *testing.T) {
+	db, cleanup := NewTestDB(t)
+	defer cleanup()
+	srv := newHostedServer(t, db)
+	const path = "/api/v1/reserved-subdomains/"
+
+	owner := CreateTestUser(t, db, "owner@example.com", false)
+	team, ownerMembership := CreateTeamAndTeamUser(t, db, "Acme", owner, models.RoleOwner)
+	ownerSession := CreateSessionForUser(t, db, owner)
+	addMember := func(email string) (*models.TeamUser, *models.Session) {
+		user := CreateTestUser(t, db, email, false)
+		membership := createTeamMembership(t, db, user, team, models.RoleMember)
+		return membership, CreateSessionForUser(t, db, user)
+	}
+	leaver, leaverSession := addMember("leaver@example.com")
+	teammate, teammateSession := addMember("teammate@example.com")
+	outsider := CreateTestUser(t, db, "outsider@example.com", false)
+	_, outsiderMembership := CreateTeamAndTeamUser(t, db, "Other", outsider, models.RoleOwner)
+
+	if status, body, _ := callJSON(t, srv, "POST", path, `{"subdomain":"shop"}`, leaverSession, team.Slug); status != http.StatusCreated {
+		t.Fatalf("reserve: status %d, body %v", status, body)
+	}
+	if status, _, _ := callJSON(t, srv, "DELETE", path+"shop", "", teammateSession, team.Slug); status != http.StatusForbidden {
+		t.Errorf("expected a member not to release a teammate's name, got %d", status)
+	}
+
+	leaver.Team = *team
+	if status := removeTeamUser(t, srv, ownerSession, leaver); status != http.StatusOK {
+		t.Fatalf("remove member: status %d", status)
+	}
+	_, list, _ := callJSON(t, srv, "GET", path, "", teammateSession, team.Slug)
+	if list["count"] != float64(1) {
+		t.Fatalf("expected the team to keep the name after its member left: %v", list)
+	}
+
+	blocked := createHTTPConnectionRequest(t, srv, outsiderMembership.SecretKey, "shop")
+	defer blocked.Body.Close()
+	if blocked.StatusCode != http.StatusConflict {
+		t.Errorf("expected another team to be refused, got %d", blocked.StatusCode)
+	}
+	allowed := createHTTPConnectionRequest(t, srv, teammate.SecretKey, "shop")
+	defer allowed.Body.Close()
+	if allowed.StatusCode != http.StatusOK {
+		t.Errorf("expected a teammate to use the name, got %d", allowed.StatusCode)
+	}
+
+	if status, _, _ := callJSON(t, srv, "DELETE", path+"shop", "", ownerSession, ownerMembership.Team.Slug); status != http.StatusNoContent {
+		t.Errorf("expected the owner to release the name, got %d", status)
+	}
+}
+
+func TestSelfHostedReservations_AreReleasedWhenTheMemberLeaves(t *testing.T) {
+	db, cleanup := NewTestDB(t)
+	defer cleanup()
+	srv := NewTestServer(t, db)
+	admin := CreateTestUser(t, db, "admin@example.com", false)
+	team, _ := CreateTeamAndTeamUser(t, db, "Acme", admin, models.RoleAdmin)
+	member := createTeamMembership(t, db, CreateTestUser(t, db, "member@example.com", false), team, models.RoleMember)
+	if err := db.Create(&models.SubdomainReservation{Subdomain: "shop", TeamID: team.ID, TeamUserID: &member.ID}).Error; err != nil {
+		t.Fatalf("reserve: %v", err)
+	}
+
+	member.Team = *team
+	if status := removeTeamUser(t, srv, CreateSessionForUser(t, db, admin), member); status != http.StatusOK {
+		t.Fatalf("remove member: status %d", status)
+	}
+	var count int64
+	if err := db.Model(&models.SubdomainReservation{}).Count(&count).Error; err != nil || count != 0 {
+		t.Fatalf("expected the name to be free, got %d reservations, error %v", count, err)
+	}
+}
+
+func TestBlockedNames_OnlyOnHostedServers(t *testing.T) {
+	for _, hosted := range []bool{true, false} {
+		db, cleanup := NewTestDB(t)
+		srv := NewTestServer(t, db)
+		if hosted {
+			srv = newHostedServer(t, db)
+		}
+		user := CreateTestUser(t, db, "owner@example.com", false)
+		team, member := CreateTeamAndTeamUser(t, db, "Acme", user, models.RoleAdmin)
+		session := CreateSessionForUser(t, db, user)
+		reserve := func(name string) (int, map[string]any) {
+			status, body, _ := callJSON(t, srv, "POST", "/api/v1/reserved-subdomains/", fmt.Sprintf(`{"subdomain":%q}`, name), session, team.Slug)
+			return status, body
+		}
+		open := func(name string) (int, map[string]any) {
+			status, body, _ := callJSON(t, srv, "POST", "/api/v1/connections/", fmt.Sprintf(`{"secret_key":%q,"connection_type":"http","subdomain":%q}`, member.SecretKey, name), nil, "")
+			return status, body
+		}
+
+		for path, call := range map[string]func(string) (int, map[string]any){"reserve": reserve, "open": open} {
+			// Names are normalized before the check.
+			status, body := call(" PayPal-Login ")
+			if hosted && (status != http.StatusBadRequest || body["code"] != "subdomain_blocked" || body["message"] == "") {
+				t.Errorf("%s: expected a hosted server to block the name, got %d %v", path, status, body)
+			}
+			if !hosted && status >= 300 {
+				t.Errorf("%s: expected a self-hosted server to allow the name, got %d %v", path, status, body)
+			}
+			if status, body := call("acme-shop"); status >= 300 {
+				t.Errorf("%s: expected an ordinary name to work, got %d %v", path, status, body)
+			}
+		}
+
+		// Staff can use a blocked name, for example for a monitoring tunnel.
+		if hosted {
+			db.Model(user).Update("is_superuser", true)
+			for path, call := range map[string]func(string) (int, map[string]any){"reserve": reserve, "open": open} {
+				if status, body := call("uptime"); status >= 300 {
+					t.Errorf("%s: expected staff to use a blocked name, got %d %v", path, status, body)
+				}
+			}
+			db.Model(user).Update("is_superuser", false)
+			if status, _ := open("uptime"); status != http.StatusBadRequest {
+				t.Errorf("expected uptime to be blocked for customers, got %d", status)
+			}
+		}
+
+		// The config that new users download has to work as it is.
+		_, body, _ := callJSON(t, srv, "POST", "/api/v1/config/download", fmt.Sprintf(`{"secret_key":%q}`, member.SecretKey), nil, "")
+		name := "portr"
+		if hosted {
+			name = "acme-dev"
+		}
+		if message, _ := body["message"].(string); !strings.Contains(message, "subdomain: "+name+"\n") {
+			t.Errorf("hosted = %v: expected the example to use %s: %s", hosted, name, message)
+		}
+		if status, body := open(name); status != http.StatusOK {
+			t.Errorf("hosted = %v: example name does not open: %d %v", hosted, status, body)
+		}
+		cleanup()
+	}
+}
+
+func TestPasswords_OnlyOnSelfHostedServers(t *testing.T) {
+	for _, hosted := range []bool{true, false} {
+		db, cleanup := NewTestDB(t)
+		srv := NewTestServer(t, db)
+		if hosted {
+			srv = newHostedServer(t, db)
+		}
+		user := CreateTestUser(t, db, "staff@example.com", true)
+		team, membership := CreateTeamAndTeamUser(t, db, "Acme", user, models.RoleAdmin)
+		session := CreateSessionForUser(t, db, user)
+
+		_, config, _ := callJSON(t, srv, "GET", "/api/v1/auth/auth-config", "", nil, "")
+		if config["password_enabled"] == hosted {
+			t.Errorf("hosted = %v: unexpected config %v", hosted, config)
+		}
+
+		for _, action := range []struct{ method, path, body string }{
+			{"POST", "/api/v1/auth/login", `{"email":"staff@example.com","password":"password123"}`},
+			{"PATCH", "/api/v1/user/me/change-password", `{"current_password":"password123","password":"password456"}`},
+			{"POST", fmt.Sprintf("/api/v1/team/users/%d/reset-password", membership.ID), `{}`},
+		} {
+			status, body, _ := callJSON(t, srv, action.method, action.path, action.body, session, team.Slug)
+			if hosted && (status != http.StatusForbidden || body["code"] != "passwords_disabled") {
+				t.Errorf("%s: expected a hosted server to refuse, got %d %v", action.path, status, body)
+			}
+			if !hosted && body["code"] == "passwords_disabled" {
+				t.Errorf("%s: expected a self-hosted server to keep passwords", action.path)
+			}
+		}
+
+		// An address alone never gets a code.
+		if status, _, _ := callJSON(t, srv, "POST", "/api/v1/auth/code", `{"email":"dev@example.com"}`, nil, ""); status == http.StatusOK {
+			t.Errorf("hosted = %v: sent a code without GitHub or Google", hosted)
+		}
+		cleanup()
+	}
+}
+
+func TestAccountRoutes(t *testing.T) {
+	for _, hosted := range []bool{false, true} {
+		db, cleanup := NewTestDB(t)
+		srv := NewTestServer(t, db)
+		if hosted {
+			srv = newHostedServer(t, db)
+		}
+		session := CreateSessionForUser(t, db, CreateTestUser(t, db, "dev@example.com", false))
+
+		status, body, _ := callJSON(t, srv, "GET", "/api/v1/user/me/identities", "", session, "")
+		if status != http.StatusOK || body["can_disconnect"] == hosted {
+			t.Errorf("hosted = %v: identities answered %d %v", hosted, status, body)
+		}
+		if status, _, _ := callJSON(t, srv, "GET", "/api/v1/user/me/identities", "", nil, ""); status != http.StatusUnauthorized {
+			t.Errorf("hosted = %v: signed out got %d", hosted, status)
+		}
+		// Only hosted servers can check a new address.
+		status, _, _ = callJSON(t, srv, "POST", "/api/v1/user/me/email", `{"email":"new@example.com"}`, session, "")
+		if (status == http.StatusOK) != hosted {
+			t.Errorf("hosted = %v: changing the address answered %d", hosted, status)
+		}
+		cleanup()
 	}
 }

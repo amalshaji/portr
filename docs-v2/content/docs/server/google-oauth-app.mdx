@@ -1,0 +1,39 @@
+---
+title: Google Sign-In Setup
+description: Set up a Google OAuth client so people can sign in to the Portr dashboard with their Google accounts.
+---
+
+People can sign in to the dashboard with a Google account, next to email and password or [GitHub](/docs/server/github-oauth-app).
+
+<Callout type="info">
+  For this guide, we'll use `example.com` as your domain. Replace it with your actual domain.
+</Callout>
+
+## Setup
+
+### Create a project
+
+Open the [Google Cloud console](https://console.cloud.google.com/), create a project, and fill in the app name and support email on its OAuth consent screen.
+
+### Create a client
+
+Create an OAuth client ID of the type **Web application**, with this authorized redirect URI:
+
+```
+https://example.com/api/v1/auth/google/callback
+```
+
+### Update your environment
+
+```bash
+PORTR_ADMIN_GOOGLE_CLIENT_ID=your_client_id_here
+PORTR_ADMIN_GOOGLE_CLIENT_SECRET=your_client_secret_here
+```
+
+Restart Portr to apply the change.
+
+## Who can sign in
+
+A Google account signs in to the Portr account with the same email address. This works for Gmail and Google Workspace addresses. Google does not run the mailboxes of other addresses and cannot say who owns them today, so those people need another way to sign in.
+
+New people can join only when auto signup is on in the dashboard for their email domain.

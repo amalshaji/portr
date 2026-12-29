@@ -11,10 +11,13 @@ import (
 
 	"github.com/amalshaji/portr/internal/server/admin/api/auth"
 	"github.com/amalshaji/portr/internal/server/admin/api/autosignup"
+	"github.com/amalshaji/portr/internal/server/admin/api/cli"
 	"github.com/amalshaji/portr/internal/server/admin/api/config"
 	"github.com/amalshaji/portr/internal/server/admin/api/connection"
+	"github.com/amalshaji/portr/internal/server/admin/api/invite"
 	"github.com/amalshaji/portr/internal/server/admin/api/subdomain"
 	"github.com/amalshaji/portr/internal/server/admin/api/team"
+	"github.com/amalshaji/portr/internal/server/admin/api/teamdomain"
 	"github.com/amalshaji/portr/internal/server/admin/api/user"
 	"github.com/amalshaji/portr/internal/server/admin/db"
 	"github.com/amalshaji/portr/internal/server/admin/middleware"
@@ -89,7 +92,7 @@ func NewServer(cfg *serverConfig.AdminConfig, database *gorm.DB) *Server {
 		config:         cfg,
 		db:             db.New(database),
 		auth:           middleware.NewAuthMiddleware(database, cfg.Hosted),
-		scheduler:      scheduler.New(database),
+		scheduler:      scheduler.New(database, cfg.Hosted),
 		store:          store,
 		startTime:      time.Now(),
 		statsCollector: stats.NewStatsCollector(),
@@ -135,10 +138,17 @@ func (s *Server) setupRoutes() {
 	s.setupAuthRoutes(v1)
 	s.setupUserRoutes(v1)
 	s.setupTeamRoutes(v1)
+	if s.config.Hosted && s.config.EmailEnabled() {
+		s.setupInviteRoutes(v1)
+		s.setupTeamDomainRoutes(v1)
+	}
 	s.setupConnectionRoutes(v1)
 	s.setupSubdomainRoutes(v1)
 	s.setupConfigRoutes(v1)
-	s.setupAutoSignupRoutes(v1)
+	if !s.config.Hosted {
+		s.setupAutoSignupRoutes(v1)
+	}
+	s.setupCLIRoutes(v1)
 	s.setupAdminRoutes(v1)
 
 	s.app.Use("/static", filesystem.New(filesystem.Config{
@@ -161,11 +171,32 @@ func (s *Server) setupAuthRoutes(v1 fiber.Router) {
 	authGroup := v1.Group("/auth")
 
 	authGroup.Get("/auth-config", authHandler.GetAuthConfig)
-	authGroup.Post("/login", authHandler.Login)
+	if s.config.Hosted {
+		authGroup.Post("/login", middleware.NoPasswords)
+		if s.config.EmailEnabled() {
+			authGroup.Get("/code", authHandler.GetCode)
+			authGroup.Post("/code", authHandler.SendCode)
+			authGroup.Post("/code/verify", authHandler.VerifyCode)
+		}
+	} else {
+		authGroup.Post("/login", authHandler.Login)
+	}
 	authGroup.Post("/logout", s.auth.RequireAuth, authHandler.Logout)
 
 	authGroup.Get("/github", authHandler.GitHubLogin)
-	authGroup.Get("/github/callback", authHandler.GitHubCallback)
+	authGroup.Get("/github/callback", s.auth.OptionalAuth, authHandler.GitHubCallback)
+	authGroup.Get("/google", authHandler.GoogleLogin)
+	authGroup.Get("/google/callback", s.auth.OptionalAuth, authHandler.GoogleCallback)
+
+	account := v1.Group("/user/me", s.auth.RequireAuth)
+	account.Get("/identities", authHandler.ListIdentities)
+	account.Post("/identities/:provider/connect", authHandler.ConnectIdentity)
+	account.Delete("/identities/:provider", authHandler.DisconnectIdentity)
+	if s.config.Hosted && s.config.EmailEnabled() {
+		account.Post("/email", authHandler.SendEmailChange)
+		account.Post("/email/confirm", authHandler.SendEmailConfirm)
+		account.Post("/email/verify", authHandler.VerifyEmail)
+	}
 }
 
 func (s *Server) setupUserRoutes(v1 fiber.Router) {
@@ -175,7 +206,11 @@ func (s *Server) setupUserRoutes(v1 fiber.Router) {
 	userGroup.Get("/me", s.auth.RequireTeamUser, userHandler.GetCurrentUser)
 	userGroup.Get("/me/teams", s.auth.RequireAuth, userHandler.GetUserTeams)
 	userGroup.Patch("/me/update", s.auth.RequireAuth, userHandler.UpdateUser)
-	userGroup.Patch("/me/change-password", s.auth.RequireAuth, userHandler.ChangePassword)
+	if s.config.Hosted {
+		userGroup.Patch("/me/change-password", s.auth.RequireAuth, middleware.NoPasswords)
+	} else {
+		userGroup.Patch("/me/change-password", s.auth.RequireAuth, userHandler.ChangePassword)
+	}
 	userGroup.Patch("/me/rotate-secret-key", s.auth.RequireTeamUser, userHandler.RotateSecretKey)
 }
 
@@ -190,10 +225,29 @@ func (s *Server) setupTeamRoutes(v1 fiber.Router) {
 	} else {
 		teamGroup.Post("/", s.auth.RequireSuperuser, teamHandler.CreateTeam)
 	}
+	teamGroup.Patch("/", s.auth.RequireAdmin, teamHandler.RenameTeam)
 	teamGroup.Get("/users", s.auth.RequireTeamUser, teamHandler.GetTeamUsers)
 	teamGroup.Post("/add", s.auth.RequireAdmin, teamHandler.AddUser)
-	teamGroup.Delete("/users/:id", s.auth.RequireAdmin, teamHandler.RemoveUser)
-	teamGroup.Post("/users/:id/reset-password", s.auth.RequireAdmin, teamHandler.ResetUserPassword)
+	teamGroup.Patch("/users/:id", s.auth.RequireAdmin, teamHandler.ChangeRole)
+	teamGroup.Delete("/users/:id", s.auth.RequireTeamUser, teamHandler.RemoveUser)
+	if s.config.Hosted {
+		teamGroup.Post("/users/:id/reset-password", s.auth.RequireAdmin, middleware.NoPasswords)
+	} else {
+		teamGroup.Post("/users/:id/reset-password", s.auth.RequireAdmin, teamHandler.ResetUserPassword)
+	}
+}
+
+func (s *Server) setupInviteRoutes(v1 fiber.Router) {
+	handler := invite.NewHandler(s.db.DB, s.config)
+	teamInvites := v1.Group("/team/invites", s.auth.RequireAdmin)
+
+	teamInvites.Get("/", handler.List)
+	teamInvites.Post("/", handler.Create)
+	teamInvites.Post("/:id/resend", handler.Resend)
+	teamInvites.Delete("/:id", handler.Cancel)
+
+	v1.Post("/invite", s.auth.OptionalAuth, handler.Show)
+	v1.Post("/invite/accept", s.auth.RequireAuth, handler.Accept)
 }
 
 func (s *Server) setupConnectionRoutes(v1 fiber.Router) {
@@ -230,6 +284,30 @@ func (s *Server) setupAutoSignupRoutes(v1 fiber.Router) {
 
 	autoSignupGroup.Get("/", s.auth.RequireSuperuser, autoSignupHandler.Get)
 	autoSignupGroup.Patch("/", s.auth.RequireSuperuser, autoSignupHandler.Update)
+}
+
+// setupTeamDomainRoutes serves the hosted form of auto signup, which each team
+// sets for itself.
+func (s *Server) setupTeamDomainRoutes(v1 fiber.Router) {
+	handler := teamdomain.NewHandler(s.db.DB)
+	group := v1.Group("/team/auto-signup", s.auth.RequireAdmin)
+
+	group.Get("/", handler.Get)
+	group.Patch("/", handler.Update)
+	group.Post("/domains", handler.Add)
+	group.Post("/domains/:id/verify", handler.Verify)
+	group.Delete("/domains/:id", handler.Remove)
+
+	v1.Get("/user/me/open-teams", s.auth.RequireAuth, handler.ListOpen)
+	v1.Post("/user/me/open-teams/:id/join", s.auth.RequireAuth, handler.Join)
+}
+
+func (s *Server) setupCLIRoutes(v1 fiber.Router) {
+	handler := cli.NewHandler(s.db.DB, s.config)
+	group := v1.Group("/cli")
+
+	group.Post("/authorize", s.auth.RequireAuth, handler.Authorize)
+	group.Post("/token", handler.Token)
 }
 
 func (s *Server) setupAdminRoutes(v1 fiber.Router) {

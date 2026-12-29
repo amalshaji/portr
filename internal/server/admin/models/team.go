@@ -19,6 +19,9 @@ type Team struct {
 	// ClientTemplate is the team-managed tunnels/groups fragment served to the
 	// cli. Served only by the config template endpoint, never in team payloads.
 	ClientTemplate string `gorm:"type:text;not null;default:''" json:"-"`
+	// AutoSignup lets people on the team's verified domains join. It is only
+	// used on hosted servers.
+	AutoSignup bool `gorm:"not null;default:false" json:"-"`
 }
 
 func (Team) TableName() string {

@@ -14,6 +14,9 @@ import (
 
 type Service struct {
 	db *db.Db
+	// TeamReservations is set on hosted servers, where a team shares its
+	// reserved subdomains. Otherwise each belongs to one member.
+	TeamReservations bool
 }
 
 func New(db *db.Db) *Service {
@@ -51,10 +54,15 @@ func (s *Service) checkReopen(ctx context.Context, connection *db.Connection) er
 	if connection.Subdomain == nil {
 		return nil
 	}
+	reservations := s.db.Conn.WithContext(ctx).Table("subdomain_reservation").
+		Where("LOWER(subdomain) = LOWER(?)", *connection.Subdomain)
+	if s.TeamReservations {
+		reservations = reservations.Where("team_id <> ?", connection.CreatedBy.TeamID)
+	} else {
+		reservations = reservations.Where("team_user_id IS NULL OR team_user_id <> ?", connection.CreatedByID)
+	}
 	var heldByOthers int64
-	if err := s.db.Conn.WithContext(ctx).Table("subdomain_reservation").
-		Where("LOWER(subdomain) = LOWER(?) AND team_user_id <> ?", *connection.Subdomain, connection.CreatedByID).
-		Count(&heldByOthers).Error; err != nil {
+	if err := reservations.Count(&heldByOthers).Error; err != nil {
 		log.Error("Failed to check subdomain reservation", "error", err)
 		return err
 	}

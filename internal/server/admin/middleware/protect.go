@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/valyala/fasthttp"
@@ -17,6 +18,7 @@ const (
 	SessionCookie = "__Host-portr_session"
 	OAuthCookie   = "__Host-portr_oauth"
 	csrfCookie    = "__Host-portr_csrf"
+	attemptCookie = "__Host-portr_login"
 	CSRFHeader    = "X-CSRF-Token"
 
 	sessionMaxAge = 7 * 24 * 60 * 60
@@ -41,6 +43,31 @@ func EnsureCSRFCookie(c *fiber.Ctx) {
 		setCookie(c, csrfCookie, CSRFToken(session), sessionMaxAge, false)
 	}
 }
+
+// SetLoginAttempt ties an emailed sign-in code to this browser.
+func SetLoginAttempt(c *fiber.Ctx, attempt string, lifetime time.Duration) {
+	setCookie(c, attemptCookie, attempt, int(lifetime.Seconds()), true)
+}
+
+func LoginAttempt(c *fiber.Ctx) string {
+	return c.Cookies(attemptCookie)
+}
+
+func ClearLoginAttempt(c *fiber.Ctx) {
+	setCookie(c, attemptCookie, "", 0, true)
+}
+
+// NoPasswords refuses the password actions on hosted servers, where people sign
+// in with a connected account.
+func NoPasswords(c *fiber.Ctx) error {
+	return c.Status(fiber.StatusForbidden).JSON(fiber.Map{
+		"code":     "passwords_disabled",
+		"error":    noPasswordsMessage,
+		"password": noPasswordsMessage, // where the sign-in form shows errors
+	})
+}
+
+const noPasswordsMessage = "This server does not use passwords. Sign in with GitHub or Google"
 
 func setCookie(c *fiber.Ctx, name, value string, maxAge int, httpOnly bool) {
 	cookie := &fiber.Cookie{

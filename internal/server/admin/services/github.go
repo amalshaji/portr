@@ -42,12 +42,12 @@ func NewGitHubService(cfg *serverConfig.AdminConfig) *GitHubService {
 	}
 }
 
-func (g *GitHubService) GetAuthURL(state string) string {
-	return g.config.AuthCodeURL(state, oauth2.AccessTypeOffline)
+func (g *GitHubService) GetAuthURL(state, verifier string) string {
+	return g.config.AuthCodeURL(state, oauth2.S256ChallengeOption(verifier))
 }
 
-func (g *GitHubService) ExchangeCode(ctx context.Context, code string) (*oauth2.Token, error) {
-	return g.config.Exchange(ctx, code)
+func (g *GitHubService) ExchangeCode(ctx context.Context, code, verifier string) (*oauth2.Token, error) {
+	return g.config.Exchange(ctx, code, oauth2.VerifierOption(verifier))
 }
 
 func (g *GitHubService) GetUser(ctx context.Context, token *oauth2.Token) (*GitHubUser, error) {
