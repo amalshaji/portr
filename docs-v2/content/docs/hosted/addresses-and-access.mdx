@@ -1,0 +1,54 @@
+---
+title: Addresses and access
+description: Keep the same tunnel address on hosted Portr, and choose who can open your tunnels.
+---
+
+
+## Reserve an address
+
+Without a name, a tunnel gets a random address each time. To keep the same one:
+
+1. Open **Reserved domains** in the dashboard.
+2. Enter a name with lowercase letters, numbers or hyphens, and choose **Reserve**.
+3. Start the tunnel with that name:
+
+```bash
+portr http 3000 --subdomain my-project
+```
+
+It opens on `https://my-project.portr.space`.
+
+The name belongs to your whole team. Anyone in it can use the name, and no other team can. Only one tunnel can use a name at a time. Some names are not allowed, such as the names of well-known companies.
+
+When you choose **Release**, any other team can take the name.
+
+To use your own domain instead of `portr.space`, see [Custom domains](/docs/hosted/custom-domains).
+
+## Choose who can open HTTP tunnels
+
+The owner and admins choose this under **Settings**, **Tunnel access**:
+
+- **Anyone with the link:** visitors don't sign in. This is how a new team starts.
+- **Only people in this team:** visitors sign in to Portr first.
+
+You can set a different rule for one reserved subdomain. If your tunnels are open to the team only, a service that sends webhooks can't sign in. Set the subdomain it uses to **Anyone**.
+
+To put a password on one tunnel, start it with:
+
+```bash
+portr http 3000 --basic-auth name:password
+```
+
+## TCP tunnels
+
+```bash
+portr tcp 5432
+```
+
+The terminal shows an address and a port. The port is different each time, and you can't reserve it.
+
+<Callout type="warning">
+  The rules above don't cover TCP tunnels. Anyone can reach the port, and scanners try open ports all the time. Only share something that asks for a strong password or a key, and stop the tunnel when you are done.
+</Callout>
+
+The owner and admins can limit who in the team opens TCP tunnels, under **Settings**, **General**.

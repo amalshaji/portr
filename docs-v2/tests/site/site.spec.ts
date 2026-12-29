@@ -5,6 +5,16 @@ import { PLANS, planFeatures, rupees } from "../../lib/plans";
 const hosted = process.env.PORTR_HOSTED_SITE === "true";
 const legal = hosted || process.env.PORTR_LEGAL_PAGES === "true";
 const signup = "https://app.portr.dev/signup";
+const HELP_PAGES = [
+  "getting-started",
+  "plans-and-limits",
+  "people-and-roles",
+  "auto-signup",
+  "addresses-and-access",
+  "custom-domains",
+  "cancelling-and-refunds",
+  "support",
+].map((name) => `/docs/hosted/${name}`);
 
 test.describe("before launch", () => {
   test.skip(hosted, "built with PORTR_HOSTED_SITE");
@@ -67,6 +77,62 @@ test("legal pages fit a phone and offer signup only on the hosted site", async (
   }
 });
 
+test("help for hosted customers is published with the hosted site", async ({
+  page,
+  request,
+}) => {
+  const sitemap = await (await request.get("/sitemap.xml")).text();
+  const search = await (await request.get("/api/search")).text();
+  for (const path of ["/docs/hosted", ...HELP_PAGES]) {
+    expect((await request.get(`${path}.html`)).status(), path).toBe(
+      hosted ? 200 : 404,
+    );
+    expect(sitemap.includes(`https://portr.dev${path}<`), path).toBe(hosted);
+    expect(search.includes(`"${path}"`), path).toBe(hosted);
+  }
+  expect(search).toContain('"/docs/server"');
+
+  for (const path of ["/docs", "/docs/client/installation", "/docs/server"]) {
+    await page.goto(`${path}.html`);
+    await expect(page.locator("article")).toBeVisible();
+    await expect(
+      page.locator('article a[href^="/docs/hosted"]').first(),
+    ).toHaveCount(hosted ? 1 : 0);
+    if (!hosted) {
+      await expect(page.locator('a[href*="/docs/hosted"]')).toHaveCount(0);
+      expect(await page.content()).not.toMatch(/(?<!self-)hosted Portr/i);
+    }
+  }
+});
+
+test("links in the docs lead somewhere", async ({ page, request }) => {
+  const sitemap = await (await request.get("/sitemap.xml")).text();
+  const pages = [...sitemap.matchAll(/https:\/\/portr\.dev(\/docs[^<]*)/g)].map(
+    ([, path]) => path,
+  );
+  const targets = new Map<string, string>();
+  const ids = new Map<string, Set<string>>();
+  for (const path of new Set(pages)) {
+    await page.goto(`${path}.html`, { waitUntil: "domcontentloaded" });
+    const found = await page.evaluate(() => ({
+      ids: [...document.querySelectorAll("[id]")].map(({ id }) => id),
+      links: [...document.querySelectorAll('article a[href^="/"]')].map(
+        (link) => link.getAttribute("href")!,
+      ),
+    }));
+    ids.set(path, new Set(found.ids));
+    for (const link of found.links) targets.set(link, path);
+  }
+  for (const [link, from] of targets) {
+    const [path, id] = link.split("#");
+    const response = await request.get(path === "/" ? "/" : `${path}.html`);
+    expect(response.status(), `${link} on ${from}`).toBe(200);
+    if (id) {
+      expect(ids.get(path)?.has(id), `${link} on ${from}`).toBe(true);
+    }
+  }
+});
+
 test.describe("hosted site", () => {
   test.skip(!hosted, "built without PORTR_HOSTED_SITE");
 
@@ -107,6 +173,26 @@ test.describe("hosted site", () => {
         card.getByRole("link", { name: `Get ${PLANS[id].name}` }),
       ).toHaveAttribute("href", signup);
     }
+  });
+
+  test("help pages show the plans of the pricing page and fit a phone", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 360, height: 740 });
+    for (const path of HELP_PAGES) {
+      await page.goto(`${path}.html`);
+      await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth - innerWidth,
+        ),
+        path,
+      ).toBeLessThanOrEqual(0);
+    }
+    await page.goto("/docs/hosted/plans-and-limits.html");
+    const prices = page.getByRole("row", { name: /Price a month/ });
+    await expect(prices).toContainText(rupees(PLANS.solo.month));
+    await expect(prices).toContainText(rupees(PLANS.team.month));
   });
 
   for (const path of ["/", "/pricing.html"]) {

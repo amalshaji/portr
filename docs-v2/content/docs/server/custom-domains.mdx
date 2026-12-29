@@ -3,6 +3,8 @@ title: Custom Domains
 description: Let teams on your Portr server open tunnels on their own addresses, such as dev.customer.com, with certificates that Caddy gets by itself.
 ---
 
+<HostedNote about="domains" />
+
 A team can open a tunnel on its own address, such as `dev.customer.com`, instead of `name.example.com`. An admin adds the address on the Custom domains page of the dashboard, and Portr shows the DNS record that proves the team controls it.
 
 Your server needs one DNS record and one more site in its reverse proxy. Caddy then gets a certificate for each address the first time someone opens it, and renews it later.

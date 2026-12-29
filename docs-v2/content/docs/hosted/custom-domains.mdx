@@ -1,0 +1,38 @@
+---
+title: Custom domains
+description: Open a tunnel on your own domain, such as dev.yourcompany.com, on hosted Portr.
+---
+
+
+Your team can open a tunnel on its own domain, such as `dev.yourcompany.com`. Both plans include one. The owner and admins can set it up, and need to be able to add a DNS record to the domain.
+
+## Add your domain
+
+1. [Reserve a subdomain](/docs/hosted/addresses-and-access#reserve-an-address) if you don't have one yet. Your domain will open whatever runs on it.
+2. Open **Custom domains** and enter your domain. It needs a name in front: `dev.yourcompany.com` works, `yourcompany.com` does not.
+3. Under **Opens this subdomain**, pick the reserved subdomain, then choose **Add domain**.
+4. Portr shows a CNAME record. Add it where you manage DNS for your domain.
+5. Come back and choose **Check record**. A new record can take a while to show up, so try again later if it is not found.
+6. Start the tunnel on the subdomain you picked:
+
+```bash
+portr http 3000 --subdomain my-project
+```
+
+Open your domain in a browser. The first visit can take a few seconds, while Portr gets the HTTPS certificate.
+
+## If the record is not found
+
+- **Your DNS provider proxies traffic:** turn that off for this record. In Cloudflare, set it to **DNS only**.
+- **The name is there twice:** some providers add your domain to the end of the name. Enter it exactly as Portr shows it, and check that you didn't get `dev.yourcompany.com.yourcompany.com`.
+- **Another record has the same name:** a CNAME can't share its name with other records. Remove the old one, or pick a different name.
+
+If the record is found but the browser shows a certificate error, check whether your domain has a CAA record. If it does, it has to allow `letsencrypt.org`.
+
+## Keep it working
+
+Leave the CNAME record in place. Portr checks it every hour. If it is gone, we email the owner, and the domain stops working after 24 hours unless you put it back.
+
+If you release the reserved subdomain, the domain opens nothing until you pick another one on the same page.
+
+To use a different domain, remove the one you have first. Links that use the old one stop working. Then delete its CNAME record from your DNS.
