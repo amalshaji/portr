@@ -1,14 +1,12 @@
 const CHECKOUT_SCRIPT = "https://checkout.razorpay.com/v1/checkout.js"
 
-export interface CheckoutOrder {
+export interface CheckoutSubscription {
   key_id: string
-  order_id: string
-  amount: number
-  currency: string
+  subscription_id: string
 }
 
 export interface CheckoutPayment {
-  razorpay_order_id: string
+  razorpay_subscription_id: string
   razorpay_payment_id: string
   razorpay_signature: string
 }
@@ -52,7 +50,7 @@ function loadCheckout() {
  * try, so it is only reported through onFailedAttempt.
  */
 export async function openCheckout(
-  order: CheckoutOrder,
+  subscription: CheckoutSubscription,
   details: { description: string; email?: string },
   onFailedAttempt: (message: string) => void,
 ): Promise<CheckoutPayment | null> {
@@ -62,10 +60,8 @@ export async function openCheckout(
 
   return new Promise((resolve) => {
     const checkout = new Razorpay({
-      key: order.key_id,
-      order_id: order.order_id,
-      amount: order.amount,
-      currency: order.currency,
+      key: subscription.key_id,
+      subscription_id: subscription.subscription_id,
       name: "Portr",
       description: details.description,
       prefill: { email: details.email },

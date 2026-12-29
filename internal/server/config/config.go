@@ -364,6 +364,8 @@ func new() *Config {
 		}
 	}
 
+	maxTCPConnections := limitFromEnv("PORTR_MAX_TCP_CONNECTIONS_PER_TUNNEL")
+
 	smtpPort := 587
 	if value := os.Getenv("PORTR_SMTP_PORT"); value != "" {
 		smtpPort, err = strconv.Atoi(value)
@@ -371,8 +373,6 @@ func new() *Config {
 			log.Fatal("Invalid PORTR_SMTP_PORT", "port", value, "error", err)
 		}
 	}
-
-	maxTCPConnections := limitFromEnv("PORTR_MAX_TCP_CONNECTIONS_PER_TUNNEL")
 
 	config := &Config{
 		MaxTCPConnections:   maxTCPConnections,

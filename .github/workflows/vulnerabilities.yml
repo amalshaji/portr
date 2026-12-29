@@ -1,0 +1,32 @@
+name: Go vulnerabilities
+
+on:
+  push:
+    branches: ["main", "hosted"]
+  pull_request:
+    branches: ["main", "hosted"]
+  # New advisories appear without any change to this repository.
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  govulncheck:
+    name: Check Go dependencies
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.27"
+          check-latest: true
+          cache: true
+
+      # Fails on advisories for code that Portr actually calls.
+      - name: Run govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 $(./scripts/go-packages.sh)

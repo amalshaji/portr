@@ -1,0 +1,51 @@
+{
+	# A socket instead of port 2019, so only this container can change the config.
+	admin unix//run/caddy/admin.sock
+
+	# Only TCP 443 is open, so don't offer HTTP/3.
+	servers {
+		protocols h1 h2
+	}
+
+	# Caddy asks Portr before it gets or loads a certificate for a customer's
+	# domain, so nobody can use up our certificate limits with made-up names.
+	on_demand_tls {
+		ask http://127.0.0.1:8001/_portr/certificate-check
+	}
+}
+
+app.portr.dev {
+	encode gzip
+	reverse_proxy 127.0.0.1:8000
+}
+
+portr.space {
+	redir https://portr.dev
+}
+
+# Caddy faces the internet directly, so it replaces X-Forwarded-For with the
+# visitor's real address. Don't put a proxying CDN in front of these names.
+*.portr.space {
+	tls {
+		dns cloudflare {env.CLOUDFLARE_API_TOKEN}
+		resolvers 1.1.1.1 8.8.8.8
+	}
+	reverse_proxy 127.0.0.1:8001 {
+		# Send each part of a streaming response as soon as it arrives.
+		flush_interval -1
+	}
+}
+
+# Customers' own domains.
+https:// {
+	tls {
+		on_demand
+	}
+	# The certificate is for one name only. Asking for another one, such as this
+	# server's internal addresses, is never right.
+	@other expression {http.request.host}.lowerAscii() != {http.request.tls.server_name}
+	error @other 421
+	reverse_proxy 127.0.0.1:8001 {
+		flush_interval -1
+	}
+}

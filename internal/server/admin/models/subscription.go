@@ -25,8 +25,13 @@ type Subscription struct {
 	// arrive out of order.
 	StatusAt time.Time `gorm:"not null"`
 	// PaidUntil is the end of the last period that was paid for. Only a payment
-	// moves it.
+	// moves it, or approving a subscription that starts later.
 	PaidUntil *time.Time
+	// StartsAt is when the first payment is taken, if that is not at once. Until
+	// then the team uses what it paid for its earlier plan.
+	StartsAt *time.Time
+	// RemindersSent counts the emails about the payment that is late now.
+	RemindersSent int `gorm:"not null;default:0"`
 }
 
 func (Subscription) TableName() string {
@@ -49,6 +54,9 @@ type Invoice struct {
 	PeriodStart *time.Time
 	PeriodEnd   *time.Time
 	PaidAt      time.Time `gorm:"not null"`
+	// RefundedAt is set when staff gave the whole payment back.
+	RefundedAt       *time.Time
+	RazorpayRefundID string `gorm:"not null;default:''"`
 }
 
 func (Invoice) TableName() string {

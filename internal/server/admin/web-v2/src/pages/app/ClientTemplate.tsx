@@ -130,21 +130,14 @@ export default function ClientTemplate() {
       <Panel
         icon={<FileCode />}
         title="Tunnels and groups"
-        description={
-          <>
-            Members get this template when they run <code>portr auth set</code>,
-            and can refresh it any time with <code>portr config pull</code>. Only{" "}
-            <code>tunnels</code> and <code>groups</code> can be set here. Leave
-            it empty to remove the team template.
-          </>
-        }
+        description="Members get this template when they run portr auth set, and can refresh it any time with portr config pull. Only tunnels and groups can be set here. Leave it empty to remove the team template."
       >
         <YamlEditor
           id="client-template"
           aria-label="Client template"
           aria-invalid={validationError ? true : undefined}
           aria-describedby={validationError ? "client-template-error" : undefined}
-          rows={16}
+          rows={14}
           readOnly={!canEdit}
           placeholder={templatePlaceholder}
           value={template}

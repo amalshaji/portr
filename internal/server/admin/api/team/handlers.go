@@ -27,12 +27,12 @@ type Handler struct {
 	createLimit *ratelimit.Limiter
 }
 
-func NewHandler(db *gorm.DB, store *session.Store, cfg *serverConfig.AdminConfig) *Handler {
+func NewHandler(db *gorm.DB, store *session.Store, cfg *serverConfig.AdminConfig, billing *services.SubscriptionService) *Handler {
 	return &Handler{
 		db:          db,
 		store:       store,
 		teamUsers:   services.NewTeamUserService(db),
-		teams:       services.NewTeamService(db, cfg.Hosted),
+		teams:       services.NewTeamService(db, cfg.Hosted).WithBilling(billing),
 		hosted:      cfg.Hosted,
 		createLimit: ratelimit.New(ratelimit.Rule{Burst: 10, Every: time.Hour}),
 	}
@@ -189,6 +189,9 @@ func (h *Handler) DeleteTeam(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusForbidden).JSON(fiber.Map{"error": "Only the owner can delete the team"})
 	case errors.Is(err, services.ErrTeamNameMismatch):
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Type the team's name to delete it", "code": "name_mismatch"})
+	case errors.Is(err, services.ErrBillingNotStopped):
+		log.Error("Failed to stop a team's payments", "team_id", owner.TeamID, "error", err)
+		return c.Status(fiber.StatusServiceUnavailable).JSON(fiber.Map{"error": "The team's payments could not be stopped, so it was not deleted. Try again in a few minutes", "code": "billing_not_stopped"})
 	case errors.Is(err, services.ErrSubscriptionActive):
 		return c.Status(fiber.StatusConflict).JSON(fiber.Map{"error": "Cancel the team's subscription first", "code": "subscription_active"})
 	default:

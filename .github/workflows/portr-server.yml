@@ -5,7 +5,7 @@ name: Portr server
 
 on:
   push:
-    branches: ["main"]
+    branches: ["main", "hosted"]
     paths:
       - "cmd/**"
       - "internal/**"
@@ -16,7 +16,7 @@ on:
       - "Dockerfile"
       - ".github/workflows/portr-server.yml"
   pull_request:
-    branches: ["main"]
+    branches: ["main", "hosted"]
     paths:
       - "cmd/**"
       - "internal/**"
@@ -56,7 +56,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
-          go-version: "1.25"
+          go-version: "1.27"
           cache: true
 
       - name: Build server

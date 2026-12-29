@@ -49,6 +49,9 @@ var lureWords = []string{
 	"verification", "verify", "wallet",
 }
 
+// signOutNames are other ways to write logout.
+var signOutNames = []string{"log-out", "logoff", "sign-out", "signout"}
+
 var lookalikeDigits = strings.NewReplacer("0", "o", "1", "l", "3", "e", "4", "a", "5", "s", "7", "t")
 
 // IsBlockedSubdomain reports whether hosted servers refuse a name that is
@@ -57,8 +60,20 @@ func IsBlockedSubdomain(name string) bool {
 	return slices.Contains(blockedNames, name) ||
 		slices.Contains(reservedTeamSlugs, name) ||
 		strings.HasPrefix(name, "xn--") || // shows as other letters in a browser
-		imitatesBrand(name) ||
-		imitatesBrand(lookalikeDigits.Replace(name))
+		slices.Contains(signOutNames, name) ||
+		imitatesPortr(name) || imitatesPortr(lookalikeDigits.Replace(name)) ||
+		imitatesBrand(name) || imitatesBrand(lookalikeDigits.Replace(name))
+}
+
+// portWords leaves out ordinary words, because names such as supportrequests
+// and portrait have the letters of Portr in them.
+var portWords = strings.NewReplacer(
+	"airport", "-", "export", "-", "import", "-", "passport", "-", "portrait", "-",
+	"portray", "-", "report", "-", "support", "-", "transport", "-", "viewport", "-",
+)
+
+func imitatesPortr(name string) bool {
+	return strings.Contains(portWords.Replace(name), "portr") || strings.ReplaceAll(name, "-", "") == "portr"
 }
 
 // mayNotUse reports whether the member is refused a blocked name. Staff may use

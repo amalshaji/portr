@@ -33,6 +33,7 @@ import {
 } from "@/components/ui/sidebar"
 import { findPage, mainNav, settingsHome } from "@/lib/navigation"
 import { useUserStore } from "@/lib/store"
+import { cn } from "@/lib/utils"
 
 const linkClass =
   "h-8 gap-2.5 px-2.5 text-muted-foreground pointer-coarse:h-10"
@@ -204,11 +205,16 @@ export default function AppSidebar() {
                 icon={Settings}
                 isActive={current?.inSettings ?? false}
               />
+            </SidebarMenu>
+          </SidebarGroup>
+
+          <SidebarGroup className="py-1.5">
+            <SidebarMenu>
               <SidebarMenuItem>
                 <SidebarMenuButton
                   asChild
                   tooltip="Documentation"
-                  className={linkClass}
+                  className={cn(linkClass, "h-9")}
                 >
                   <a
                     href="https://portr.dev/docs"

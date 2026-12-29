@@ -30,6 +30,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import DateField from "@/components/DateField";
 import InviteUserDialog from "@/components/InviteUserDialog";
+import { initials, personName } from "@/lib/people";
 import { useUserStore } from "@/lib/store";
 import { toast } from "sonner";
 import { Pagination } from "@/components/ui/pagination";
@@ -49,10 +50,7 @@ const roles = [
   { name: "Member", can: "Starts tunnels and reserves subdomains." },
 ];
 
-const displayName = ({ user }: TeamUser) =>
-  user.first_name
-    ? `${user.first_name} ${user.last_name || ""}`.trim()
-    : user.email;
+const displayName = ({ user }: TeamUser) => personName(user);
 
 export default function UsersPage() {
   const { team } = useParams<{ team: string }>();
@@ -155,7 +153,7 @@ export default function UsersPage() {
         <p className="text-muted-foreground">
           {usersLoading && totalUsers === 0
             ? "People who can use this team"
-            : `${totalUsers} ${totalUsers === 1 ? "person" : "people"} in ${team}`}
+            : `${totalUsers} ${totalUsers === 1 ? "person" : "people"} in ${currentUser?.team?.name || team}`}
         </p>
         {canManage && (
           <Button onClick={() => setInviteDialogOpen(true)}>
@@ -218,14 +216,14 @@ export default function UsersPage() {
                                   className="size-8 object-cover"
                                 />
                               ) : (
-                                displayName(teamUser).charAt(0).toUpperCase()
+                                initials(user)
                               )}
                             </span>
                             <span className="min-w-0">
                               <span className="block truncate font-medium">
                                 {displayName(teamUser)}
                               </span>
-                              {user.first_name && (
+                              {displayName(teamUser) !== user.email && (
                                 <span className="block truncate text-muted-foreground">
                                   {user.email}
                                 </span>
@@ -239,7 +237,7 @@ export default function UsersPage() {
                         <TableCell className={joinedColumn}>
                           <DateField
                             date={teamUser.created_at}
-                            format="DD MMM YYYY"
+                            format="D MMM YYYY"
                           />
                         </TableCell>
                         <TableCell>

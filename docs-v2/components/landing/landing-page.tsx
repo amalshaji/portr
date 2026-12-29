@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { GitHubStarsLink } from "@/components/github-stars-link";
 import { Logo } from "@/components/ui/logo";
+import { legalPages } from "@/lib/legal-pages";
 
 const routePath = "M 214 86 C 214 150 332 132 332 222 C 332 302 218 286 218 412";
 
@@ -254,6 +255,7 @@ export function LandingPage() {
           <Link href="/docs/server">Deploy Portr <ArrowRight /></Link>
           <Link href="/docs">Read docs <ArrowRight /></Link>
           <Link href="https://github.com/amalshaji/portr">View source <ArrowRight /></Link>
+          {legalPages && <Link href="/privacy">Privacy <ArrowRight /></Link>}
         </nav>
       </footer>
     </main>

@@ -16,13 +16,13 @@ vi.mock("sonner", () => ({
 }))
 
 const payment = {
-  razorpay_order_id: "order_1",
+  razorpay_subscription_id: "sub_1",
   razorpay_payment_id: "pay_1",
   razorpay_signature: "signature",
 }
 
 type Options = {
-  order_id: string
+  subscription_id: string
   handler: (value: typeof payment) => void
   modal: { ondismiss: () => void }
 }
@@ -47,34 +47,56 @@ function fakeCheckout(
   }
 }
 
-function stubServer(verify = new Response('{"verified":true}')) {
-  const fetchMock = vi.fn((url: string) =>
-    Promise.resolve(
-      url.endsWith("/plans")
-        ? new Response(
-            JSON.stringify({
-              plans: [
-                { id: "team", name: "Team", features: ["Up to 10 people"], amount: 49900 },
-              ],
-            }),
-          )
-        : url.endsWith("/create-order")
-          ? new Response(
-              JSON.stringify({
-                key_id: "rzp_test_x",
-                order_id: "order_1",
-                amount: 49900,
-                currency: "INR",
-              }),
-            )
-          : verify,
-    ),
-  )
+const plans = [
+  { id: "solo", name: "Solo", features: ["One person"], amount: 9900 },
+  { id: "team", name: "Team", features: ["Up to 10 people"], amount: 49900 },
+]
+const none = {
+  plan: "",
+  paid_until: null,
+  next_plan: "",
+  overdue: false,
+  pauses_at: null,
+}
+const paidTeam = {
+  ...none,
+  plan: "team",
+  paid_until: "2027-01-14T10:00:00Z",
+  next_plan: "team",
+}
+
+/** The payment counts at the server once verify-payment has accepted it. */
+function stubServer({
+  subscription = none as object,
+  after = paidTeam as object,
+  starts_at = null as string | null,
+  verify = new Response('{"verified":true}'),
+  invoices = [] as object[],
+  usage = null as object | null,
+} = {}) {
+  let state = subscription
+  const json = (value: unknown) => new Response(JSON.stringify(value))
+  const fetchMock = vi.fn((url: string) => {
+    const path = url.split("/").pop()
+    const answers: Record<string, () => Response> = {
+      plans: () => json({ plans, given_plan: "" }),
+      subscription: () => json(state),
+      overview: () => json({ usage, invoices }),
+      subscribe: () =>
+        json({ key_id: "rzp_test_x", subscription_id: "sub_1", starts_at }),
+      cancel: () => json({ ...state, next_plan: "" }),
+      "verify-payment": () => {
+        if (verify.ok) state = after
+        return verify
+      },
+    }
+    return Promise.resolve(answers[path!]())
+  })
   vi.stubGlobal("fetch", fetchMock)
   return fetchMock
 }
 
-async function pay() {
+const show = () =>
   render(
     <MemoryRouter initialEntries={["/acme/billing"]}>
       <Routes>
@@ -82,7 +104,13 @@ async function pay() {
       </Routes>
     </MemoryRouter>,
   )
-  fireEvent.click(await screen.findByRole("button", { name: "Choose Team" }))
+
+const press = async (name: string | RegExp) =>
+  fireEvent.click(await screen.findByRole("button", { name }))
+
+async function pay() {
+  show()
+  await press("Choose Team")
 }
 
 const setRole = (role: string) =>
@@ -99,6 +127,7 @@ beforeEach(() => setRole("owner"))
 
 afterEach(() => {
   cleanup()
+  vi.useRealTimers()
   delete window.Razorpay
   useUserStore.setState({ currentUser: null })
   vi.unstubAllGlobals()
@@ -106,25 +135,33 @@ afterEach(() => {
 })
 
 describe("Billing", () => {
-  it("sends the signed payment to the server before saying it worked", async () => {
+  it("shows the plan once the server has heard about the payment", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
     fakeCheckout((options) => options.handler(payment))
     const fetchMock = stubServer()
     await pay()
 
-    await waitFor(() => expect(toast.success).toHaveBeenCalled())
+    expect(await screen.findByRole("status")).toHaveTextContent("Waiting")
     expect(fetchMock).toHaveBeenLastCalledWith(
       "/api/v1/billing/verify-payment",
       expect.objectContaining({ body: JSON.stringify(payment) }),
     )
+    expect(screen.getByRole("button", { name: "Choose Team" })).toBeDisabled()
+
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(
+      await screen.findByRole("button", { name: "Your plan" }),
+    ).toBeDisabled()
+    expect(toast.success).toHaveBeenCalledTimes(1)
   })
 
   it("shows an error when the server refuses the payment", async () => {
     fakeCheckout((options) => options.handler(payment))
-    stubServer(
-      new Response('{"error":"This payment could not be verified"}', {
+    stubServer({
+      verify: new Response('{"error":"This payment could not be verified"}', {
         status: 400,
       }),
-    )
+    })
     await pay()
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
@@ -143,8 +180,93 @@ describe("Billing", () => {
 
     await waitFor(() => expect(toast.info).toHaveBeenCalled())
     expect(toast.error).toHaveBeenCalledWith("Card declined")
-    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(fetchMock).toHaveBeenCalledTimes(4)
     expect(screen.getByRole("button", { name: "Choose Team" })).toBeEnabled()
+  })
+
+  it("says when a later payment starts before the owner approves it", async () => {
+    const open = vi.fn()
+    fakeCheckout(open)
+    stubServer({ subscription: paidTeam, starts_at: "2027-01-14T10:00:00Z" })
+    show()
+    await press("Move to Solo")
+
+    expect(await screen.findByRole("alertdialog")).toHaveTextContent(
+      "Solo starts on 14 January 2027. Until then you keep Team. The first ₹99 is charged on 14 January 2027",
+    )
+    expect(open).not.toHaveBeenCalled()
+    await press("Continue")
+    await waitFor(() => expect(open).toHaveBeenCalled())
+  })
+
+  it("cancels only after asking, and offers to keep the plan", async () => {
+    const fetchMock = stubServer({ subscription: paidTeam })
+    show()
+    await press("Cancel plan")
+    expect(await screen.findByRole("alertdialog")).toHaveTextContent(
+      "You keep it until 14 January 2027",
+    )
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+
+    await press("Cancel plan")
+    expect(await screen.findByText("Ends on 14 January 2027")).toBeVisible()
+    expect(screen.getByRole("button", { name: "Keep Team" })).toBeEnabled()
+    expect(screen.queryByText("Payment method")).not.toBeInTheDocument()
+  })
+
+  it("lets the owner pay an overdue bill", async () => {
+    const open = vi.fn()
+    fakeCheckout(open)
+    stubServer({
+      subscription: {
+        ...paidTeam,
+        overdue: true,
+        pauses_at: "2999-01-21T10:00:00Z",
+      },
+      invoices: [
+        {
+          id: "pay_1",
+          plan: "team",
+          amount: 49900,
+          method: "card",
+          paid_at: "2026-12-14T10:00:00Z",
+          refunded_at: null,
+        },
+      ],
+    })
+    show()
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "₹499 is overdue",
+    )
+    expect(screen.getByText("14 Dec 2026")).toBeInTheDocument()
+    await press("Pay ₹499")
+    await waitFor(() => expect(open).toHaveBeenCalled())
+  })
+
+  it("says who has to leave before a move to Solo", async () => {
+    const use = { used: 1, limit: 5 }
+    stubServer({
+      subscription: paidTeam,
+      usage: {
+        data: { used: 23e9, limit: 50e9 },
+        data_resets_at: "2027-01-14T10:00:00Z",
+        http_tunnels: use,
+        tcp_tunnels: use,
+        custom_domains: use,
+        people: { used: 6, limit: 10 },
+      },
+    })
+    show()
+    expect(
+      await screen.findByText(
+        "To move to Solo, first remove 5 people and invites.",
+      ),
+    ).toBeVisible()
+    expect(screen.getByText("23 of 50 GB")).toBeVisible()
+    expect(
+      screen.queryByRole("button", { name: "Move to Solo" }),
+    ).not.toBeInTheDocument()
   })
 
   it("asks the server nothing for people who are not the owner", () => {
