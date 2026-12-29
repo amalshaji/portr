@@ -2,10 +2,12 @@ package server_test
 
 import (
 	"context"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -23,6 +25,7 @@ import (
 func TestRemovingMemberClosesTheirWebSocketTunnel(t *testing.T) {
 	db, cleanup := NewTestDB(t)
 	defer cleanup()
+	useOneConnection(t, db)
 	owner := CreateTestUser(t, db, "owner@example.com", false)
 	team, _ := CreateTeamAndTeamUser(t, db, "Acme", owner, adminmodels.RoleAdmin)
 	member := &adminmodels.TeamUser{UserID: CreateTestUser(t, db, "member@example.com", false).ID, TeamID: team.ID, Role: adminmodels.RoleMember}
@@ -73,6 +76,7 @@ func TestRemovingMemberClosesTheirWebSocketTunnel(t *testing.T) {
 func TestRotatingKeyClosesSSHTunnel(t *testing.T) {
 	db, cleanup := NewTestDB(t)
 	defer cleanup()
+	useOneConnection(t, db)
 	user := CreateTestUser(t, db, "dev@example.com", false)
 	team, member := CreateTeamAndTeamUser(t, db, "Acme", user, adminmodels.RoleAdmin)
 	reserved := adminmodels.NewConnection(adminmodels.ConnectionTypeTCP, nil, member)
@@ -131,5 +135,78 @@ func waitFor(t *testing.T, what string, done func() bool) {
 			t.Fatalf("timed out waiting for %s", what)
 		}
 		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func TestSuspendingTeamStopsItsTunnels(t *testing.T) {
+	for name, hosted := range map[string]bool{"hosted": true, "self-hosted": false} {
+		t.Run(name, func(t *testing.T) {
+			db, cleanup := NewTestDB(t)
+			defer cleanup()
+			useOneConnection(t, db)
+			team, member := CreateTeamAndTeamUser(t, db, "Acme", CreateTestUser(t, db, "owner@example.com", false), adminmodels.RoleOwner)
+			subdomain := "shop"
+			reserved := adminmodels.NewConnection(adminmodels.ConnectionTypeHTTP, &subdomain, member)
+			if err := db.Create(reserved).Error; err != nil {
+				t.Fatal(err)
+			}
+			local, host, port := newHTTPBodyServer(t, "local")
+			defer local.Close()
+
+			tunnels := service.New(&serverdb.Db{Conn: db})
+			tunnels.Hosted = hosted
+			manager := wstunnel.New(&serverconfig.Config{}, tunnels)
+			proxyServer := newWSTunnelHTTPProxy(t, manager, subdomain)
+			defer proxyServer.Close()
+			proxyURL, err := url.Parse(proxyServer.URL)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			startHTTPClient(t, ctx, manager, newClientTestDB(t), proxyURL.Host, member.SecretKey, reserved.ID, subdomain, host, port)
+			waitFor(t, "the tunnel to open", func() bool { return manager.HasHTTPBackend(subdomain) })
+
+			if err := access.CloseRevoked(ctx, manager, tunnels); err != nil || !manager.HasHTTPBackend(subdomain) {
+				t.Fatalf("a team in good standing lost its tunnel, error %v", err)
+			}
+			if err := db.Model(team).Update("suspended_at", time.Now()).Error; err != nil {
+				t.Fatal(err)
+			}
+			if err := access.CloseRevoked(ctx, manager, tunnels); err != nil {
+				t.Fatal(err)
+			}
+			if got := manager.HasHTTPBackend(subdomain); got == hosted {
+				t.Fatalf("tunnel open after suspension = %v", got)
+			}
+
+			server := NewTestServerWithConfig(t, db, func(cfg *serverconfig.AdminConfig) { cfg.Hosted = hosted })
+			request := httptest.NewRequest("POST", "/api/v1/connections/", strings.NewReader(`{"connection_type":"tcp","secret_key":"`+member.SecretKey+`"}`))
+			request.Header.Set("Content-Type", "application/json")
+			response := DoRequest(t, server, request)
+			body, _ := io.ReadAll(response.Body)
+			_ = response.Body.Close()
+			if hosted && (response.StatusCode != http.StatusForbidden || !strings.Contains(string(body), "team_suspended")) {
+				t.Fatalf("request for a tunnel: %d %s", response.StatusCode, body)
+			}
+			if !hosted && response.StatusCode != http.StatusOK {
+				t.Fatalf("self-hosted request for a tunnel: %d %s", response.StatusCode, body)
+			}
+
+			if !hosted {
+				return
+			}
+			// The client keeps trying to come back with the same connection ID.
+			time.Sleep(1500 * time.Millisecond)
+			if manager.HasHTTPBackend(subdomain) {
+				t.Fatal("a suspended team reconnected")
+			}
+			if err := db.Model(team).Update("suspended_at", nil).Error; err != nil {
+				t.Fatal(err)
+			}
+			if _, err := tunnels.GetReservedConnectionById(ctx, reserved.ID); err != nil {
+				t.Fatalf("lifting the suspension did not help: %v", err)
+			}
+		})
 	}
 }

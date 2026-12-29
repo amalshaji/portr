@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/amalshaji/portr/internal/server/admin/models"
+	"github.com/amalshaji/portr/internal/server/teamrules"
 	"gorm.io/gorm"
 )
 
@@ -21,6 +22,11 @@ func NewConnectionService(db *gorm.DB, hosted bool, region string) *ConnectionSe
 }
 
 func (s *ConnectionService) Create(ctx context.Context, teamUser *models.TeamUser, connectionType string, subdomain *string) (*models.Connection, error) {
+	if s.hosted {
+		if err := teamrules.CheckTunnels(ctx, s.db, teamUser.TeamID); err != nil {
+			return nil, err
+		}
+	}
 	if connectionType == models.ConnectionTypeHTTP {
 		return s.createHTTP(ctx, teamUser, *subdomain)
 	}

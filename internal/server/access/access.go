@@ -3,6 +3,7 @@ package access
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"time"
 
@@ -11,6 +12,8 @@ import (
 
 // CheckInterval bounds how long a tunnel outlives its owner's access.
 const CheckInterval = 5 * time.Second
+
+var errNoAccess = errors.New("its owner no longer has access")
 
 // Session is a live tunnel and the credentials it was opened with.
 type Session struct {
@@ -25,9 +28,15 @@ type Tunnels interface {
 }
 
 type Members interface {
-	// SecretKeys returns the current key of each listed member. Members who
-	// have left their team are missing from the result.
-	SecretKeys(ctx context.Context, teamUserIDs []uint) (map[uint]string, error)
+	// Members returns the listed members as they are now. Those who have left
+	// their team are missing from the result.
+	Members(ctx context.Context, teamUserIDs []uint) (map[uint]Member, error)
+}
+
+type Member struct {
+	SecretKey string
+	// Refused is why the member's team may not run tunnels, or nil.
+	Refused error
 }
 
 // Watch checks live tunnels until ctx ends. It polls the database because the
@@ -49,8 +58,9 @@ func Watch(ctx context.Context, tunnels Tunnels, members Members, interval time.
 	}
 }
 
-// CloseRevoked closes the tunnels of removed members and of replaced keys. It
-// closes nothing when it cannot read the current keys.
+// CloseRevoked closes the tunnels of removed members, of replaced keys and of
+// teams that may no longer run any. It closes nothing when it cannot read the
+// current state.
 func CloseRevoked(ctx context.Context, tunnels Tunnels, members Members) error {
 	sessions := tunnels.LiveSessions()
 	if len(sessions) == 0 {
@@ -65,7 +75,7 @@ func CloseRevoked(ctx context.Context, tunnels Tunnels, members Members) error {
 			ids = append(ids, session.TeamUserID)
 		}
 	}
-	keys, err := members.SecretKeys(ctx, ids)
+	current, err := members.Members(ctx, ids)
 	if err != nil {
 		return err
 	}
@@ -74,10 +84,15 @@ func CloseRevoked(ctx context.Context, tunnels Tunnels, members Members) error {
 	var closing sync.WaitGroup
 	defer closing.Wait()
 	for _, session := range sessions {
-		if key, ok := keys[session.TeamUserID]; ok && key == session.SecretKey {
+		member, ok := current[session.TeamUserID]
+		reason := member.Refused
+		if !ok || member.SecretKey != session.SecretKey {
+			reason = errNoAccess
+		}
+		if reason == nil {
 			continue
 		}
-		log.Info("Closing tunnel, its owner no longer has access", "connection_id", session.ConnectionID)
+		log.Info("Closing tunnel", "connection_id", session.ConnectionID, "reason", reason)
 		closing.Go(session.Close)
 	}
 	return nil

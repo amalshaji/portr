@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"regexp"
 	"strings"
+	"time"
 
 	"gorm.io/gorm"
 )
@@ -25,6 +26,9 @@ type Team struct {
 	// DeletedAt hides a deleted team from every query on this model. Its row
 	// stays for a while, so that nobody else gets its addresses.
 	DeletedAt gorm.DeletedAt `json:"-"`
+	// SuspendedAt is set while the team may not run tunnels. It is only used on
+	// hosted servers.
+	SuspendedAt *time.Time `json:"-"`
 }
 
 func (Team) TableName() string {
