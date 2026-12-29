@@ -432,6 +432,9 @@ func TestGetStats_WithTeamUser_ReturnsTeamAndSystemStats(t *testing.T) {
 	if !ok {
 		t.Fatalf("expected numeric 'team_members' in team_stats, got: %v", teamStats)
 	}
+	if teamStats["counts_traffic"] != false {
+		t.Fatalf("expected the SSH transport not to count traffic, got: %v", teamStats)
+	}
 	if int(teamMembers) < 2 {
 		t.Fatalf("expected at least 2 team members, got %v", teamMembers)
 	}

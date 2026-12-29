@@ -165,6 +165,9 @@ func TestHostedStats_HideTheServerFromTeams(t *testing.T) {
 	if status != http.StatusOK || body["team_stats"] == nil || body["system_stats"] != nil {
 		t.Fatalf("expected only team stats: status %d, body %v", status, body)
 	}
+	if stats := body["team_stats"].(map[string]any); stats["counts_traffic"] != true {
+		t.Fatalf("expected the WebSocket transport to count traffic: %v", stats)
+	}
 }
 
 func TestHosted_SignedInPersonCreatesAndOwnsATeam(t *testing.T) {

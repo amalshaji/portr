@@ -1,16 +1,16 @@
 import LineChart, { type ChartPoint } from "@/components/LineChart"
 import Panel from "@/components/Panel"
+import { scaleFor } from "@/lib/usage"
 import { Skeleton } from "@/components/ui/skeleton"
 import type { ChartData, ChartDataPoint } from "@/types"
 
 const MB = 1024 * 1024
 
-/** The first round number above the highest reading, so the scale holds still. */
-const scale = (data: ChartPoint[], smallest: number) => {
-  const top = Math.max(smallest, ...data.map((point) => point.value))
-  const step = 10 ** Math.floor(Math.log10(top))
-  return [1, 2, 4, 6, 8, 10].map((n) => n * step).find((n) => n >= top) ?? top
-}
+const scale = (data: ChartPoint[], smallest: number) =>
+  scaleFor(
+    data.map((point) => point.value),
+    smallest,
+  )
 
 const toPoints = (data: ChartDataPoint[], divideBy = 1): ChartPoint[] =>
   data
