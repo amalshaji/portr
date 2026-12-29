@@ -63,6 +63,7 @@ POSTGRES_DB=postgres
 |----------|-------------|---------|
 | `PORTR_DOMAIN` | Your server domain | `localhost:8001` |
 | `PORTR_TUNNEL_DOMAIN` | Domain for tunnels when they should not share `PORTR_DOMAIN`. See [Separate tunnel domain](#separate-tunnel-domain) | `PORTR_DOMAIN` |
+| `PORTR_REGION` | Short name for where the server runs, such as `in`. Saved with each new tunnel; addresses do not change | Empty |
 | `PORTR_DB_URL` | PostgreSQL connection URL | Required |
 | `PORTR_SERVER_URL` | Public admin/API server URL for clients, without a scheme | `localhost:8000` |
 | `PORTR_TRANSPORT` | Transport to emit in generated client configs: `ssh` or `websocket` | `ssh` |

@@ -71,6 +71,7 @@ type AdminConfig struct {
 	Domain                 string
 	TunnelDomain           string // may include a port
 	TunnelsUseHTTP         bool   // only for local development
+	Region                 string // where this server runs its tunnels, such as "in"
 	ReservedSubdomainLimit int
 	// ClientIPHeader is where the reverse proxy puts the visitor's address.
 	ClientIPHeader         string
@@ -333,6 +334,7 @@ func new() *Config {
 			Domain:                 adminDomain,
 			TunnelDomain:           tunnelDomain,
 			TunnelsUseHTTP:         useLocalHost,
+			Region:                 strings.ToLower(strings.TrimSpace(os.Getenv("PORTR_REGION"))),
 			ReservedSubdomainLimit: reservedSubdomainLimit,
 			ClientIPHeader:         clientIPHeader(),
 			Debug:                  os.Getenv("PORTR_ADMIN_DEBUG") == "true",
