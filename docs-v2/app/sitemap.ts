@@ -1,3 +1,4 @@
+import { hostedSite, LEGAL_PAGES, legalPages } from '@/lib/legal-pages';
 import { source } from '@/lib/source';
 import type { MetadataRoute } from 'next';
 
@@ -20,7 +21,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
       changeFrequency: 'weekly' as const,
       priority: 0.9,
     },
-    ...(process.env.PORTR_HOSTED_SITE === 'true'
+    ...(hostedSite
       ? [
           {
             url: `${baseUrl}/pricing`,
@@ -29,6 +30,14 @@ export default function sitemap(): MetadataRoute.Sitemap {
             priority: 0.9,
           },
         ]
+      : []),
+    ...(legalPages
+      ? LEGAL_PAGES.map(([, path]) => ({
+          url: `${baseUrl}${path}`,
+          lastModified: new Date(),
+          changeFrequency: 'monthly' as const,
+          priority: 0.3,
+        }))
       : []),
   ];
 

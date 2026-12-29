@@ -1,7 +1,9 @@
 import { expect, test } from "@playwright/test";
+import { LEGAL_PAGES } from "../../lib/legal-pages";
 import { PLANS, planFeatures, rupees } from "../../lib/plans";
 
 const hosted = process.env.PORTR_HOSTED_SITE === "true";
+const legal = hosted || process.env.PORTR_LEGAL_PAGES === "true";
 const signup = "https://app.portr.dev/signup";
 
 test.describe("before launch", () => {
@@ -17,6 +19,52 @@ test.describe("before launch", () => {
     const sitemap = await request.get("/sitemap.xml");
     expect(await sitemap.text()).not.toContain("/pricing");
   });
+});
+
+test("legal pages are published only when asked for", async ({
+  page,
+  request,
+}) => {
+  const sitemap = await (await request.get("/sitemap.xml")).text();
+  for (const [, path] of LEGAL_PAGES) {
+    const response = await request.get(`${path}.html`);
+    expect(response.status(), path).toBe(legal ? 200 : 404);
+    expect(sitemap.includes(`https://portr.dev${path}<`), path).toBe(legal);
+  }
+
+  await page.goto("/");
+  await expect(page.locator('footer a[href="/privacy"]')).toHaveCount(
+    legal ? 1 : 0,
+  );
+});
+
+test("legal pages fit a phone and offer signup only on the hosted site", async ({
+  page,
+}) => {
+  test.skip(!legal, "built without the legal pages");
+  await page.setViewportSize({ width: 360, height: 740 });
+  for (const [, path] of LEGAL_PAGES) {
+    await page.goto(`${path}.html`);
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    await expect(page.locator('header a[href*="app.portr.dev"]')).toHaveCount(
+      hosted ? 2 : 0,
+    );
+    await expect(page.locator('footer a[href="/pricing"]')).toHaveCount(
+      hosted ? 1 : 0,
+    );
+    await expect(page.locator('footer a[href$="/report-abuse"]')).toHaveCount(
+      hosted ? 1 : 0,
+    );
+    await expect(page.locator('main a[href$="/report-abuse"]')).toHaveCount(
+      hosted && path === "/acceptable-use" ? 1 : 0,
+    );
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth - innerWidth,
+      ),
+      path,
+    ).toBeLessThanOrEqual(0);
+  }
 });
 
 test.describe("hosted site", () => {

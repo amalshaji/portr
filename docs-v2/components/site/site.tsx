@@ -3,7 +3,13 @@ import "./site.css";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { buttonVariants } from "@/components/ui/button";
-import { LOGIN_URL, REPO_URL, SIGNUP_URL } from "@/lib/hosted";
+import {
+  LOGIN_URL,
+  REPO_URL,
+  REPORT_ABUSE_URL,
+  SIGNUP_URL,
+} from "@/lib/hosted";
+import { hostedSite, LEGAL_PAGES, legalPages } from "@/lib/legal-pages";
 import { cn } from "@/lib/utils";
 import { Mark } from "./mark";
 
@@ -20,10 +26,12 @@ function Wordmark() {
 }
 
 const footerLinks = [
-  ["Pricing", "/pricing"],
+  ...(hostedSite ? [["Pricing", "/pricing"]] : []),
   ["Docs", "/docs"],
   ["Self-host", "/docs/server"],
   ["GitHub", REPO_URL],
+  ...(legalPages ? LEGAL_PAGES : []),
+  ...(hostedSite ? [["Report abuse", REPORT_ABUSE_URL]] : []),
 ];
 
 export function Site({ children }: { children: ReactNode }) {
@@ -35,9 +43,11 @@ export function Site({ children }: { children: ReactNode }) {
         <div className="portr-site__wrap flex h-16 items-center gap-1">
           <Wordmark />
           <nav aria-label="Main" className="ml-4 hidden items-center sm:flex">
-            <Link className={navLink} href="/pricing">
-              Pricing
-            </Link>
+            {hostedSite && (
+              <Link className={navLink} href="/pricing">
+                Pricing
+              </Link>
+            )}
             <Link className={navLink} href="/docs">
               Docs
             </Link>
@@ -45,23 +55,25 @@ export function Site({ children }: { children: ReactNode }) {
               GitHub
             </a>
           </nav>
-          <div className="ml-auto flex items-center gap-2">
-            <Link className={cn(navLink, "sm:hidden")} href="/pricing">
-              Pricing
-            </Link>
-            <a
-              className={cn(
-                buttonVariants({ variant: "outline" }),
-                "hidden sm:inline-flex",
-              )}
-              href={LOGIN_URL}
-            >
-              Log in
-            </a>
-            <a className={buttonVariants()} href={SIGNUP_URL}>
-              Sign up
-            </a>
-          </div>
+          {hostedSite && (
+            <div className="ml-auto flex items-center gap-2">
+              <Link className={cn(navLink, "sm:hidden")} href="/pricing">
+                Pricing
+              </Link>
+              <a
+                className={cn(
+                  buttonVariants({ variant: "outline" }),
+                  "hidden sm:inline-flex",
+                )}
+                href={LOGIN_URL}
+              >
+                Log in
+              </a>
+              <a className={buttonVariants()} href={SIGNUP_URL}>
+                Sign up
+              </a>
+            </div>
+          )}
         </div>
       </header>
       <main>{children}</main>

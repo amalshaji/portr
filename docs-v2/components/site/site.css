@@ -110,3 +110,45 @@
     background: transparent;
   }
 }
+
+.portr-site__legal > * {
+  max-width: 68ch;
+}
+
+.portr-site__legal h1 {
+  font-size: clamp(2.25rem, 6vw, 3.25rem);
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  line-height: 1;
+}
+
+.portr-site__legal .portr-site__legal-intro {
+  margin-block: 20px 12px;
+  color: var(--muted-foreground);
+  font-size: 1.125rem;
+}
+
+.portr-site__legal h2 {
+  margin-block: 40px 8px;
+  font-size: 1.25rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.portr-site__legal :is(p, ul) + :is(p, ul) {
+  margin-block-start: 12px;
+}
+
+.portr-site__legal ul {
+  padding-inline-start: 20px;
+  list-style: disc;
+}
+
+.portr-site__legal li + li {
+  margin-block-start: 6px;
+}
+
+.portr-site__legal a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
