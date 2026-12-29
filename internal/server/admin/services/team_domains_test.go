@@ -21,7 +21,7 @@ type teamDomainTest struct {
 
 func newTeamDomainTest(t *testing.T) *teamDomainTest {
 	db := newAutoSignupServiceTestDB(t)
-	if err := db.AutoMigrate(&models.TeamDomain{}, &models.TeamRemoval{}, &models.Plan{}, &models.Subscription{}); err != nil {
+	if err := db.AutoMigrate(&models.TeamDomain{}, &models.TeamRemoval{}, &models.Plan{}, &models.Subscription{}, &models.UsageTeamDaily{}); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Create(&models.Plan{ID: models.PlanTeam, Name: "Team", MaxPeople: 10}).Error; err != nil {

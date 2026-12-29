@@ -30,6 +30,8 @@ type planResponse struct {
 	// Until is when the paid or given time ends, or null if it has no end.
 	Until     *time.Time `json:"until"`
 	Suspended bool       `json:"suspended"`
+	// Data is null without a plan.
+	Data *teamrules.Data `json:"data"`
 }
 
 // Get answers every member, because everyone's tunnels depend on the plan.
@@ -74,7 +76,7 @@ func (h *Handler) respond(c *fiber.Ctx, teamID uint) error {
 		return h.unavailable(c, err)
 	}
 	team := rules[teamID]
-	response := planResponse{Given: team.PlanGiven, Until: team.PlanUntil, Suspended: team.Suspended}
+	response := planResponse{Given: team.PlanGiven, Until: team.PlanUntil, Suspended: team.Suspended, Data: team.Data}
 	if team.Plan != "" {
 		response.Plan = &models.Plan{}
 		if err := h.db.WithContext(c.UserContext()).First(response.Plan, "id = ?", team.Plan).Error; err != nil {

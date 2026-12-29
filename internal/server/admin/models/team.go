@@ -37,6 +37,10 @@ type Team struct {
 	SuspendedReason string `gorm:"type:text;not null;default:''" json:"-"`
 	// ReservedSubdomainLimit replaces the hosted server's limit for this team.
 	ReservedSubdomainLimit *int `json:"-"`
+	// DataWarnedFor and DataPausedFor are the period and plan that the owner
+	// was last emailed about, at 80% of the plan's data and when it was used up.
+	DataWarnedFor string `gorm:"not null;default:''" json:"-"`
+	DataPausedFor string `gorm:"not null;default:''" json:"-"`
 }
 
 func (Team) TableName() string {

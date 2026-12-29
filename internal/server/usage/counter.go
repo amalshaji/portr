@@ -93,14 +93,27 @@ func (c *Counter) Save(ctx context.Context) {
 	}
 	daily := make([]models.UsageDaily, 0, len(counts))
 	hourly := make([]models.UsageHourly, 0, len(counts))
+	bytes := make(map[uint]int64)
 	for key, count := range counts {
+		bytes[key.TeamID] += count.Bytes
 		daily = append(daily, models.UsageDaily{TeamID: key.TeamID, Day: day, Address: key.Address, UserID: key.UserID, UsageCounts: count})
 		hourly = append(hourly, models.UsageHourly{TeamID: key.TeamID, Hour: hour, Address: key.Address, UserID: key.UserID, UsageCounts: count})
+	}
+
+	teams := make([]models.UsageTeamDaily, 0, len(bytes))
+	for teamID, count := range bytes {
+		teams = append(teams, models.UsageTeamDaily{TeamID: teamID, Day: day, Bytes: count})
 	}
 
 	ctx, cancel := context.WithTimeout(ctx, saveTimeout)
 	defer cancel()
 	err := c.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Clauses(clause.OnConflict{
+			Columns:   []clause.Column{{Name: "team_id"}, {Name: "day"}},
+			DoUpdates: clause.Assignments(map[string]any{"bytes": gorm.Expr("usage_team_daily.bytes + excluded.bytes")}),
+		}).CreateInBatches(teams, 200).Error; err != nil {
+			return err
+		}
 		if err := tx.Clauses(addTo("usage_daily", "day")).CreateInBatches(daily, 200).Error; err != nil {
 			return err
 		}

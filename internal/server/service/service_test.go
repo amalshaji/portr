@@ -64,10 +64,10 @@ func newAccessTestService(t *testing.T) (*Service, *gorm.DB) {
 	if err := database.Exec(`CREATE TABLE subdomain_reservation (id INTEGER PRIMARY KEY, subdomain TEXT, team_id INTEGER, team_user_id INTEGER)`).Error; err != nil {
 		t.Fatalf("create reservations: %v", err)
 	}
-	if err := database.AutoMigrate(&models.Team{}, &models.Subscription{}, &models.Plan{}); err != nil {
+	if err := database.AutoMigrate(&models.Team{}, &models.Subscription{}, &models.Plan{}, &models.UsageTeamDaily{}); err != nil {
 		t.Fatalf("create teams: %v", err)
 	}
-	if err := database.Create(&models.Plan{ID: models.PlanSolo, Name: "Solo"}).Error; err != nil {
+	if err := database.Create(&models.Plan{ID: models.PlanSolo, Name: "Solo", MaxDataGB: 10}).Error; err != nil {
 		t.Fatalf("add plan: %v", err)
 	}
 	if err := database.Create(&[]models.Team{{Name: "One", GivenPlan: models.PlanSolo}, {Name: "Two", GivenPlan: models.PlanSolo}}).Error; err != nil {

@@ -17,7 +17,7 @@ func newTestDB(t *testing.T) *gorm.DB {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.AutoMigrate(&models.UsageDaily{}, &models.UsageHourly{}); err != nil {
+	if err := db.AutoMigrate(&models.UsageDaily{}, &models.UsageHourly{}, &models.UsageTeamDaily{}); err != nil {
 		t.Fatal(err)
 	}
 	return db
@@ -61,6 +61,11 @@ func TestSaveAddsUp(t *testing.T) {
 	}
 	if today := time.Now().UTC().Add(330 * time.Minute).Format(time.DateOnly); days[0].Day != today {
 		t.Fatalf("day %s, want %s in India", days[0].Day, today)
+	}
+	var teams []models.UsageTeamDaily
+	db.Order("team_id").Find(&teams)
+	if len(teams) != 2 || teams[0].Bytes != 0 || teams[1].Bytes != 7 || teams[1].Day != days[0].Day {
+		t.Fatalf("teams: %+v", teams)
 	}
 	var hours []models.UsageHourly
 	db.Order("team_id").Find(&hours)
