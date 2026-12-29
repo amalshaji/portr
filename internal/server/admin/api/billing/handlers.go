@@ -176,7 +176,7 @@ func (h *Handler) Subscribe(c *fiber.Ctx) error {
 		}
 		return fail(c, fiber.StatusConflict, fmt.Sprintf("To choose Solo, first remove %d %s.", tooMany.Extra, people))
 	case errors.Is(err, services.ErrRazorpayAuth):
-		log.Error("Razorpay refused the API keys")
+		log.Error("Razorpay refused the API keys", "alert", "payments")
 		return fail(c, fiber.StatusInternalServerError, "Payments are not set up correctly on this server")
 	case err != nil:
 		log.Error("Failed to start a subscription", "team_id", member.TeamID, "error", err)
