@@ -37,10 +37,18 @@ var reservedTeamSlugs = []string{
 type TeamService struct {
 	db     *gorm.DB
 	hosted bool
+	// billing ends subscriptions. It is nil on servers without payments.
+	billing *SubscriptionService
 }
 
 func NewTeamService(db *gorm.DB, hosted bool) *TeamService {
 	return &TeamService{db: db, hosted: hosted}
+}
+
+// WithBilling makes deleting and suspending a team end its payments too.
+func (s *TeamService) WithBilling(billing *SubscriptionService) *TeamService {
+	s.billing = billing
+	return s
 }
 
 // Create makes a team with the user as its first member. On hosted servers the

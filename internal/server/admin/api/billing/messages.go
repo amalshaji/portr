@@ -14,8 +14,8 @@ type MessageHandler struct {
 	messages *services.PaymentMessageService
 }
 
-func NewMessageHandler(db *gorm.DB, secret string) *MessageHandler {
-	return &MessageHandler{messages: services.NewPaymentMessageService(db, secret)}
+func NewMessageHandler(db *gorm.DB, secret string, subscriptions *services.SubscriptionService) *MessageHandler {
+	return &MessageHandler{messages: services.NewPaymentMessageService(db, secret, subscriptions.Settle)}
 }
 
 // Receive has no signed-in user. The signature shows who sent the message.

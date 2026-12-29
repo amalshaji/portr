@@ -24,12 +24,45 @@ var (
 	ErrOwnerRequired      = errors.New("only the owner can do this")
 	ErrTeamNameMismatch   = errors.New("typed name is not the team's name")
 	ErrSubscriptionActive = errors.New("team has a subscription that can still charge")
+	ErrBillingNotStopped  = errors.New("team's payments could not be stopped")
 )
 
 // Delete takes a team away from its members. Without a membership no key works,
 // open tunnels close within seconds and nobody can open the team. The row and
 // what belongs to it stay until RemoveDeleted.
 func (s *TeamService) Delete(ctx context.Context, owner *models.TeamUser, typedName string) error {
+	if s.billing == nil {
+		return s.delete(ctx, owner, typedName)
+	}
+	// Razorpay is asked before the transaction, so first find out whether the
+	// deletion is allowed at all.
+	var team models.Team
+	if err := s.db.WithContext(ctx).First(&team, owner.TeamID).Error; err != nil {
+		return err
+	}
+	if !owner.IsOwner() {
+		return ErrOwnerRequired
+	}
+	if !isTeamName(&team, typedName) {
+		return ErrTeamNameMismatch
+	}
+	// Nobody can start a subscription until the team is gone.
+	defer s.billing.lock(team.ID)()
+	rows, err := s.billing.open(ctx, team.ID)
+	if err != nil {
+		return err
+	}
+	if err := s.billing.cancelEach(ctx, rows); err != nil {
+		return errors.Join(ErrBillingNotStopped, err)
+	}
+	return s.delete(ctx, owner, typedName)
+}
+
+func isTeamName(team *models.Team, typed string) bool {
+	return strings.TrimSpace(typed) == strings.TrimSpace(team.Name)
+}
+
+func (s *TeamService) delete(ctx context.Context, owner *models.TeamUser, typedName string) error {
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		lock := clause.Locking{Strength: "UPDATE"}
 		// Joining and inviting take this lock first too. It lets others add rows that refer to the team. They may hold a
@@ -56,7 +89,7 @@ func (s *TeamService) Delete(ctx context.Context, owner *models.TeamUser, typedN
 		if !isOwner {
 			return ErrOwnerRequired
 		}
-		if strings.TrimSpace(typedName) != strings.TrimSpace(team.Name) {
+		if !isTeamName(&team, typedName) {
 			return ErrTeamNameMismatch
 		}
 		if err := stopBilling(tx, team.ID); err != nil {
@@ -86,7 +119,7 @@ func (s *TeamService) Delete(ctx context.Context, owner *models.TeamUser, typedN
 }
 
 // stopBilling makes sure that a team that is being deleted is never charged
-// again. It cannot cancel a subscription yet, so it refuses while there is one.
+// again. Its subscriptions have to be cancelled before.
 func stopBilling(tx *gorm.DB, teamID uint) error {
 	var subscriptions []models.Subscription
 	if err := tx.Where("team_id = ?", teamID).Find(&subscriptions).Error; err != nil {

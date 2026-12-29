@@ -50,13 +50,16 @@ var templateFS embed.FS
 var staticFS embed.FS
 
 type Server struct {
-	app            *fiber.App
-	config         *serverConfig.AdminConfig
-	db             *db.AdminDB
-	auth           *middleware.AuthMiddleware
-	scheduler      *scheduler.Scheduler
-	store          *session.Store
-	startTime      time.Time
+	app       *fiber.App
+	config    *serverConfig.AdminConfig
+	db        *db.AdminDB
+	auth      *middleware.AuthMiddleware
+	scheduler *scheduler.Scheduler
+	store     *session.Store
+	startTime time.Time
+	// subscriptions is nil on servers without payments. It holds locks, so there
+	// is only one.
+	subscriptions  *services.SubscriptionService
 	statsCollector *stats.StatsCollector
 }
 
@@ -120,6 +123,11 @@ func NewServer(cfg *serverConfig.AdminConfig, database *gorm.DB) *Server {
 	server.scheduler.Add("Check custom domains", 10*time.Minute, services.NewCustomDomainService(database, cfg).Recheck)
 	if cfg.Hosted {
 		server.scheduler.Add("Send data limit emails", time.Minute, services.NewDataNoticeService(database, cfg).Send)
+	}
+	if cfg.BillingEnabled() {
+		server.subscriptions = services.NewSubscriptionService(database, services.NewRazorpayService(cfg.Razorpay.APIURL, cfg.Razorpay.KeyID, cfg.Razorpay.KeySecret))
+		server.scheduler.Add("End replaced subscriptions", time.Hour, server.subscriptions.SettleAll)
+		server.scheduler.Add("Send payment reminders", time.Hour, services.NewPaymentReminderService(database, cfg).Send)
 	}
 	server.scheduler.Add("Clean up traffic counts", 6*time.Hour, func(ctx context.Context) error {
 		return usage.CleanUp(ctx, database)
@@ -245,7 +253,7 @@ func (s *Server) setupUserRoutes(v1 fiber.Router) {
 }
 
 func (s *Server) setupTeamRoutes(v1 fiber.Router) {
-	teamHandler := team.NewHandler(s.db.DB, s.store, s.config)
+	teamHandler := team.NewHandler(s.db.DB, s.store, s.config, s.subscriptions)
 	teamGroup := v1.Group("/team")
 
 	teamGroup.Get("/", s.auth.RequireSuperuser, teamHandler.ListTeams)
@@ -358,7 +366,7 @@ func (s *Server) setupCLIRoutes(v1 fiber.Router) {
 }
 
 func (s *Server) setupAdminRoutes(v1 fiber.Router) {
-	teamHandler := team.NewHandler(s.db.DB, s.store, s.config)
+	teamHandler := team.NewHandler(s.db.DB, s.store, s.config, s.subscriptions)
 	adminGroup := v1.Group("/admin", s.auth.RequireAPIAuth)
 
 	adminGroup.Post("/users", teamHandler.AddUserWithAPIKey)
@@ -372,14 +380,17 @@ func (s *Server) setupPlanRoutes(v1 fiber.Router) {
 
 func (s *Server) setupBillingRoutes(v1 fiber.Router) {
 	// Outside the group below, because Razorpay has no user.
-	messages := billing.NewMessageHandler(s.db.DB, s.config.Razorpay.WebhookSecret)
+	messages := billing.NewMessageHandler(s.db.DB, s.config.Razorpay.WebhookSecret, s.subscriptions)
 	v1.Post("/razorpay/webhook", messages.Receive)
 
-	handler := billing.NewHandler(s.db.DB, s.config)
+	handler := billing.NewHandler(s.db.DB, s.config, s.subscriptions)
+	v1.Post("/staff/refunds", s.auth.RequireSuperuser, handler.Refund)
 	group := v1.Group("/billing", s.auth.RequireTeamUser, handler.RequireOwner)
 
 	group.Get("/plans", handler.ListPlans)
+	group.Get("/subscription", handler.GetSubscription)
 	group.Post("/subscribe", handler.Subscribe)
+	group.Post("/cancel", handler.Cancel)
 	group.Post("/verify-payment", handler.VerifyPayment)
 }
 

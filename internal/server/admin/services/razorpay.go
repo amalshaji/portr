@@ -12,6 +12,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strings"
 	"sync"
 	"time"
 )
@@ -48,9 +49,11 @@ type RazorpaySubscription struct {
 type RazorpaySubscriptionInput struct {
 	PlanID string `json:"plan_id"`
 	// TotalCount is how many times it renews before it ends by itself.
-	TotalCount int               `json:"total_count"`
-	ExpireBy   int64             `json:"expire_by"`
-	Notes      map[string]string `json:"notes"`
+	TotalCount int   `json:"total_count"`
+	ExpireBy   int64 `json:"expire_by"`
+	// StartAt is when the first payment is taken. Zero means at once.
+	StartAt int64             `json:"start_at,omitempty"`
+	Notes   map[string]string `json:"notes"`
 }
 
 // razorpayPlan is a price on Razorpay's side. Its price can never change.
@@ -156,6 +159,27 @@ func (s *RazorpayService) CancelSubscription(ctx context.Context, id string) (*R
 	return s.subscription(ctx, http.MethodPost, "/"+url.PathEscape(id)+"/cancel", map[string]int{"cancel_at_cycle_end": 0})
 }
 
+// Refund gives a whole payment back. Asking again for the same payment does not
+// pay it back twice. The id is empty when it was already refunded some other way.
+func (s *RazorpayService) Refund(ctx context.Context, paymentID string) (string, error) {
+	var refund struct {
+		ID     string `json:"id"`
+		Status string `json:"status"`
+	}
+	err := s.send(ctx, http.MethodPost, "/v1/payments/"+url.PathEscape(paymentID)+"/refund", struct{}{}, &refund,
+		http.Header{"X-Refund-Idempotency": {"refund-" + paymentID}})
+	if err != nil && strings.Contains(err.Error(), "fully refunded already") {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if refund.ID == "" || refund.Status == "failed" {
+		return "", fmt.Errorf("razorpay did not refund %s: %q", paymentID, refund.Status)
+	}
+	return refund.ID, nil
+}
+
 func (s *RazorpayService) subscription(ctx context.Context, method, path string, input any) (*RazorpaySubscription, error) {
 	var subscription RazorpaySubscription
 	if err := s.call(ctx, method, "/v1/subscriptions"+path, input, &subscription); err != nil {
@@ -168,6 +192,10 @@ func (s *RazorpayService) subscription(ctx context.Context, method, path string,
 }
 
 func (s *RazorpayService) call(ctx context.Context, method, path string, input, output any) error {
+	return s.send(ctx, method, path, input, output, nil)
+}
+
+func (s *RazorpayService) send(ctx context.Context, method, path string, input, output any, headers http.Header) error {
 	var body io.Reader
 	if input != nil {
 		raw, err := json.Marshal(input)
@@ -179,6 +207,9 @@ func (s *RazorpayService) call(ctx context.Context, method, path string, input, 
 	req, err := http.NewRequestWithContext(ctx, method, s.baseURL+path, body)
 	if err != nil {
 		return err
+	}
+	for name, values := range headers {
+		req.Header[name] = values
 	}
 	req.SetBasicAuth(s.keyID, s.keySecret)
 	req.Header.Set("Content-Type", "application/json")
