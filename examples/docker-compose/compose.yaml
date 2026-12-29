@@ -7,8 +7,10 @@ services:
     volumes:
       - ~/.portr/config.yaml:/root/.portr/config.yaml:ro
       - /var/run/docker.sock:/var/run/docker.sock
+    environment:
+      PORTR_DASHBOARD_HOST: 0.0.0.0
     ports:
-      - "7777:7777"
+      - "127.0.0.1:7777:7777"
 
   web:
     image: nginx:alpine
