@@ -48,6 +48,8 @@ type fakeRazorpay struct {
 	refunds       []string
 	// down makes every request fail.
 	down bool
+	// onRefund runs while a refund is under way.
+	onRefund func()
 }
 
 func (f *fakeRazorpay) setStatus(id, status string) {
@@ -85,6 +87,12 @@ func (f *fakeRazorpay) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		answer = input
 	case strings.HasSuffix(r.URL.Path, "/refund"):
 		f.refunds = append(f.refunds, r.URL.Path+" "+r.Header.Get("X-Refund-Idempotency"))
+		if hook := f.onRefund; hook != nil {
+			f.onRefund = nil
+			f.mu.Unlock()
+			hook()
+			f.mu.Lock()
+		}
 		answer = map[string]any{"id": "rfnd_1", "status": "processed"}
 	case f.subscriptions[id] == nil:
 		w.WriteHeader(http.StatusBadRequest)
