@@ -537,7 +537,16 @@ func (s *Client) httpTunnelReverseProxy(src net.Conn, localEndpoint string) {
 		// starts. If the proxy has not seen the end of the body yet, it drops
 		// the local connection and the response is cut off.
 		_ = http.NewResponseController(writer).EnableFullDuplex()
-		s.localReverseProxy(target).ServeHTTP(writer, request.WithContext(logCtx))
+		request = request.WithContext(logCtx)
+		if s.config.DisableCompression {
+			s.localReverseProxy(target).ServeHTTP(writer, request)
+			return
+		}
+		compressing := newCompressingWriter(writer, request)
+		s.localReverseProxy(target).ServeHTTP(compressing, request)
+		// Not deferred: when a response is cut off the proxy panics, and the
+		// body must stay unfinished.
+		compressing.finish()
 	})
 
 	server := &http.Server{
