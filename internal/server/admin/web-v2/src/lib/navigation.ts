@@ -41,6 +41,11 @@ const settingsNav: NavGroup[] = [
   {
     label: "Team",
     items: [
+      {
+        label: "General",
+        path: "general",
+        visible: (viewer) => viewer.canManage,
+      },
       { label: "Users", path: "users" },
       {
         label: "Auto signup",
@@ -71,8 +76,6 @@ const settingsNav: NavGroup[] = [
     ],
   },
 ]
-
-export const settingsHome = settingsNav[0].items[0].path
 
 /** The settings groups this person can open. */
 export const visibleSettings = (viewer: Viewer): NavGroup[] =>

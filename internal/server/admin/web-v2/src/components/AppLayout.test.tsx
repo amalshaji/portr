@@ -55,6 +55,7 @@ describe("AppLayout", () => {
     renderAt("/acme/users", true)
 
     expect(settingsLinks()).toEqual([
+      "/acme/general",
       "/acme/users",
       "/acme/auto-signup",
       "/acme/client-template",
