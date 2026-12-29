@@ -26,7 +26,7 @@ func (h *MessageHandler) Receive(c *fiber.Ctx) error {
 		log.Warn("Refused a payment message with a wrong signature")
 		return fail(c, fiber.StatusBadRequest, "Wrong signature")
 	case err != nil:
-		log.Error("Failed to handle a payment message", "error", err)
+		log.Error("Failed to handle a payment message", "alert", "payments", "error", err)
 		return fail(c, fiber.StatusServiceUnavailable, "Try again later")
 	}
 	return c.SendStatus(fiber.StatusNoContent)

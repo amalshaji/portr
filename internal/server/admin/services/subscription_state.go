@@ -62,9 +62,13 @@ func currentSubscription(db *gorm.DB, teamID uint) (*models.Subscription, error)
 	return &rows[0], nil
 }
 
-// isLate reports whether the next payment failed. Razorpay needs some time for a
-// normal renewal, and its message can be lost.
+// renewalTime is how long a normal renewal can take. A UPI payment often arrives
+// 24 to 36 hours after Razorpay asks for it.
+const renewalTime = 48 * time.Hour
+
+// isLate reports whether the next payment failed. Razorpay's message about that
+// can be lost, so a renewal that takes too long counts too.
 func isLate(subscription *models.Subscription, now time.Time) bool {
 	late := now.Sub(*subscription.PaidUntil)
-	return late >= 0 && (subscription.Status == "pending" || subscription.Status == "halted") || late >= 24*time.Hour
+	return late >= 0 && (subscription.Status == "pending" || subscription.Status == "halted") || late >= renewalTime
 }

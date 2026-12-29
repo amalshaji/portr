@@ -31,6 +31,11 @@ type Proxy struct {
 	requests  *netutil.Limits
 	teams     map[string]uint // subdomain -> team of its backends
 
+	drops    drops
+	waiting  waitingRoom
+	stopping chan struct{} // closed when the server shuts down
+	stopOnce sync.Once
+
 	// Visitors decides who may open a tunnel. Nil lets everyone in.
 	Visitors Visitors
 	// Domains knows the addresses that customers brought. Nil serves none.
@@ -56,7 +61,12 @@ type TunnelBackend interface {
 	Endpoint() string
 	Handler() http.Handler
 	HasHTTPBackend(string) bool
+	// HTTPReady reports whether a client of the subdomain can take a request now.
+	HTTPReady(string) bool
 	HTTPTeam(string) (uint, bool)
+	// OnHTTPEnd sets what to call when the last client of a subdomain is gone.
+	// dropped is false if the tunnel was stopped on purpose.
+	OnHTTPEnd(func(subdomain string, teamID uint, dropped bool))
 	ServeHTTPStream(string, http.ResponseWriter, *http.Request)
 }
 
@@ -84,6 +94,7 @@ func New(config *config.Config) *Proxy {
 		teams:     make(map[string]uint),
 		transport: transport,
 		requests:  netutil.NewLimits("requests at once", config.MaxHTTPRequests),
+		stopping:  make(chan struct{}),
 	}
 	p.server = &http.Server{
 		Addr:              p.GetServerAddr(),
@@ -97,6 +108,7 @@ func New(config *config.Config) *Proxy {
 
 func (p *Proxy) SetTunnelBackend(backend TunnelBackend) {
 	p.tunnel = backend
+	backend.OnHTTPEnd(p.drops.ended)
 }
 
 func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -145,8 +157,10 @@ func (p *Proxy) AddBackend(src, dst string) error {
 	return nil
 }
 
-// RemoveBackend removes a single backend from a subdomain. If it is the last backend, the subdomain is removed.
-func (p *Proxy) RemoveBackend(src, dst string) error {
+// RemoveBackend removes a single backend from a subdomain. If it is the last
+// backend, the subdomain is removed. dropped says that nobody asked for it, so
+// the backend may soon be back.
+func (p *Proxy) RemoveBackend(src, dst string, dropped bool) error {
 	p.lock.Lock()
 	defer p.lock.Unlock()
 
@@ -166,6 +180,7 @@ func (p *Proxy) RemoveBackend(src, dst string) error {
 	}
 	list = append(list[:idx], list[idx+1:]...)
 	if len(list) == 0 {
+		p.drops.ended(src, p.teams[src], dropped)
 		delete(p.routes, src)
 		delete(p.rrIdx, src)
 		delete(p.teams, src)
@@ -228,6 +243,25 @@ func (p *Proxy) handleRequest(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	var release func()
+	if r.Header.Get("X-Portr-Ping-Request") != "true" {
+		var result waitResult
+		r, release, result = p.awaitTunnel(w, r, subdomain, customTeam)
+		switch result {
+		case waitBusy:
+			tooManyRequestsError(w)
+			return
+		case waitTryAgain:
+			reconnectingError(w)
+			return
+		case waitVisitorLeft:
+			return
+		}
+		if release != nil {
+			defer release()
+		}
+	}
+
 	// Only names with a tunnel are counted, so made-up names use no memory.
 	teamID, hasTeam := p.teamOf(subdomain)
 	if isCustom && (!p.hasHTTPBackend(subdomain) || !hasTeam || teamID != customTeam) {
@@ -254,12 +288,13 @@ func (p *Proxy) handleRequest(w http.ResponseWriter, r *http.Request) {
 		defer done()
 		r = admitted
 	}
-	release, ok := p.requests.Acquire(subdomain)
-	if !ok {
-		tooManyRequestsError(w)
-		return
+	if release == nil {
+		if release, ok = p.requests.Acquire(subdomain); !ok {
+			tooManyRequestsError(w)
+			return
+		}
+		defer release()
 	}
-	defer release()
 
 	if p.tunnel != nil && p.tunnel.HasHTTPBackend(subdomain) {
 		enableFullDuplex(w)
@@ -437,6 +472,7 @@ func (p *Proxy) Start() {
 const drainTimeout = 5 * time.Second
 
 func (p *Proxy) Shutdown(ctx context.Context) {
+	p.stopOnce.Do(func() { close(p.stopping) })
 	ctx, cancel := context.WithTimeout(ctx, drainTimeout)
 	defer cancel()
 

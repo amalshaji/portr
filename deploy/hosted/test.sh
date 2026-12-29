@@ -227,4 +227,66 @@ fi
 grep -q '^/server/fail .*' "$work/heartbeats"
 grep -q 'caddy is not created' "$work/heartbeats"
 
+echo "== monitor.sh reports payment problems"
+# Stand-ins for the dashboard's command and for its log, which reads on from the
+# place in the cursor file like the real one.
+mkdir "$work/bin"
+cat >"$work/bin/docker" <<'SH'
+#!/bin/sh
+cat missing
+SH
+cat >"$work/bin/journalctl" <<'SH'
+#!/bin/bash
+for option; do [[ $option != --cursor-file=* ]] || cursor="${option#*=}"; done
+seen="$(cat "$cursor" 2>/dev/null || echo 0)"
+tail -n "+$((seen + 1))" log
+[ ! -f broken ] || exit 1
+wc -l <log >"$cursor"
+SH
+chmod +x "$work/bin/"*
+: >"$work/missing"
+cat >"$work/log" <<'LOG'
+2026/12/29 06:00:00 INFO Ended a subscription team_id=7 subscription=sub_1 status=cancelled
+2026/12/29 06:00:01 WARN Refused a payment message with a wrong signature
+2026/12/29 06:00:02 ERRO Failed to load plans team_id=7 error="x ERRO y alert=payments"
+LOG
+payments() {
+	: >"$work/heartbeats"
+	(cd "$work" && PATH="$work/bin:$PATH" STATE_DIRECTORY="$work/state" \
+		HEARTBEAT_PAYMENTS="http://127.0.0.1:$(cat port)/payments" ./monitor.sh payments 2>/dev/null) || true
+}
+expect() {
+	[ "$(cat "$work/heartbeats")" = "$1" ] || {
+		echo "expected: $1" >&2
+		echo "got: $(cat "$work/heartbeats")" >&2
+		exit 1
+	}
+}
+payments
+expect "" # no Razorpay keys yet
+echo "PORTR_RAZORPAY_KEY_ID=rzp_test_1" >>"$work/server.env"
+payments
+expect "/payments "
+error='2026/12/29 06:01:00 ERRO Failed to handle a payment message alert=payments error="database is down"'
+echo "$error" >>"$work/log"
+touch "$work/broken"
+payments # the log can't be read, so the place in it must stay
+expect "/payments/fail could not read the dashboard's log"
+rm "$work/broken"
+payments
+expect "/payments/fail 1x Failed to handle a payment message"
+payments # nothing new, but nobody has seen it yet
+expect "/payments/fail 1x Failed to handle a payment message"
+echo "$error" >>"$work/log"
+echo '2026/12/29 06:02:00 ERRO A replaced subscription was charged, refund the payment alert=payments team_id=7 payment=pay_1' >>"$work/log"
+payments
+expect "/payments/fail 1x A replaced subscription was charged, refund the payment
+2x Failed to handle a payment message"
+rm "$work/state/payment-problems"
+payments
+expect "/payments "
+echo "1x no message from Razorpay about a payment that was due" >"$work/missing"
+payments
+expect "/payments/fail 1x no message from Razorpay about a payment that was due"
+
 echo "ok"

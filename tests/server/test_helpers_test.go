@@ -53,6 +53,7 @@ func NewTestDB(t *testing.T) (*gorm.DB, func()) {
 		&models.TeamInvite{},
 		&models.TeamDomain{},
 		&models.TeamRemoval{},
+		&models.TeamHandover{},
 		&models.DeletedTeamMember{},
 		&models.CLILoginCode{},
 		&models.Connection{},

@@ -48,7 +48,7 @@ func TestProxy_RemoveBackend(t *testing.T) {
 	_ = p.AddBackend(sub, "127.0.0.1:1001")
 
 	// Remove one backend and ensure the next is consistent
-	if err := p.RemoveBackend(sub, "127.0.0.1:1000"); err != nil {
+	if err := p.RemoveBackend(sub, "127.0.0.1:1000", false); err != nil {
 		t.Fatalf("remove backend: %v", err)
 	}
 
@@ -61,7 +61,7 @@ func TestProxy_RemoveBackend(t *testing.T) {
 	}
 
 	// Remove the last backend; follow-up call should error
-	if err := p.RemoveBackend(sub, "127.0.0.1:1001"); err != nil {
+	if err := p.RemoveBackend(sub, "127.0.0.1:1001", false); err != nil {
 		t.Fatalf("remove last backend: %v", err)
 	}
 	if _, err := p.nextBackends(sub, 1); err == nil {

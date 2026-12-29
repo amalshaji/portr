@@ -17,7 +17,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const currency = "INR"
+const currency = services.Currency
 
 type plan struct {
 	ID       string   `json:"id"`
@@ -55,6 +55,7 @@ func count(number int, thing string) string {
 type Handler struct {
 	db            *gorm.DB
 	keyID         string
+	testMode      bool
 	subscriptions *services.SubscriptionService
 	limit         *middleware.RequestLimit
 }
@@ -63,6 +64,7 @@ func NewHandler(db *gorm.DB, cfg *serverConfig.AdminConfig, subscriptions *servi
 	return &Handler{
 		db:            db,
 		keyID:         cfg.Razorpay.KeyID,
+		testMode:      cfg.Razorpay.TestMode(),
 		subscriptions: subscriptions,
 		limit: middleware.NewRequestLimit(cfg.ClientIPHeader,
 			ratelimit.Rule{Burst: 10, Every: 30 * time.Second},
@@ -106,7 +108,7 @@ func (h *Handler) ListPlans(c *fiber.Ctx) error {
 	for i := range stored {
 		plans[i] = planFor(stored[i])
 	}
-	return c.JSON(fiber.Map{"currency": currency, "plans": plans, "current_plan": paid, "given_plan": given})
+	return c.JSON(fiber.Map{"currency": currency, "plans": plans, "current_plan": paid, "given_plan": given, "test_mode": h.testMode})
 }
 
 // currentPlan returns the plan the team pays for, also while a late renewal is
@@ -176,7 +178,7 @@ func (h *Handler) Subscribe(c *fiber.Ctx) error {
 		}
 		return fail(c, fiber.StatusConflict, fmt.Sprintf("To choose Solo, first remove %d %s.", tooMany.Extra, people))
 	case errors.Is(err, services.ErrRazorpayAuth):
-		log.Error("Razorpay refused the API keys")
+		log.Error("Razorpay refused the API keys", "alert", "payments")
 		return fail(c, fiber.StatusInternalServerError, "Payments are not set up correctly on this server")
 	case err != nil:
 		log.Error("Failed to start a subscription", "team_id", member.TeamID, "error", err)

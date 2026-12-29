@@ -10,6 +10,8 @@ export interface Plans {
   plans: Plan[]
   /** The plan the team has without paying, or empty. */
   given_plan: string
+  /** No money moves in Razorpay's test mode. */
+  test_mode: boolean
 }
 
 export interface Subscription {

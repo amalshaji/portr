@@ -53,6 +53,7 @@ func newDeletionTest(t *testing.T) *deletionTest {
 	d.create(
 		&models.CustomDomain{TeamID: d.team.ID, Domain: "dev.acme.com", ReservationID: &reservation.ID, Token: "t", VerifiedAt: &now, CheckedAt: &now},
 		&models.TeamInvite{TeamID: d.team.ID, Email: "new@example.com", Role: models.RoleMember, TokenHash: "h", ExpiresAt: now.Add(time.Hour)},
+		&models.TeamHandover{TeamID: d.team.ID, TeamUserID: d.admin.ID, ExpiresAt: time.Now().Add(time.Hour)},
 		&models.TeamDomain{TeamID: d.team.ID, Domain: "acme.com", Token: "t", FoundAt: &now},
 		&models.TeamRemoval{TeamID: d.team.ID, UserID: CreateTestUser(t, db, "gone@example.com", false).ID},
 		&models.AutoSignupDomain{TeamID: d.team.ID, Domain: "acme.com"},

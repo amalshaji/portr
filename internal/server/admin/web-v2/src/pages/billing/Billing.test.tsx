@@ -73,13 +73,14 @@ function stubServer({
   verify = new Response('{"verified":true}'),
   invoices = [] as object[],
   usage = null as object | null,
+  test_mode = true,
 } = {}) {
   let state = subscription
   const json = (value: unknown) => new Response(JSON.stringify(value))
   const fetchMock = vi.fn((url: string) => {
     const path = url.split("/").pop()
     const answers: Record<string, () => Response> = {
-      plans: () => json({ plans, given_plan: "" }),
+      plans: () => json({ plans, given_plan: "", test_mode }),
       subscription: () => json(state),
       overview: () => json({ usage, invoices }),
       subscribe: () =>
@@ -267,6 +268,19 @@ describe("Billing", () => {
     expect(
       screen.queryByRole("button", { name: "Move to Solo" }),
     ).not.toBeInTheDocument()
+  })
+
+  it("mentions test mode only with test keys", async () => {
+    const note = /Payments are in test mode/
+    stubServer()
+    const { unmount } = show()
+    expect(await screen.findByText(note)).toBeVisible()
+    unmount()
+
+    stubServer({ test_mode: false })
+    show()
+    await screen.findByRole("button", { name: "Choose Team" })
+    expect(screen.queryByText(note)).not.toBeInTheDocument()
   })
 
   it("asks the server nothing for people who are not the owner", () => {

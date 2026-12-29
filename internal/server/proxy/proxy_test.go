@@ -20,6 +20,10 @@ func (*fakeTunnelBackend) Handler() http.Handler {
 	})
 }
 
+func (*fakeTunnelBackend) HTTPReady(string) bool { return true }
+
+func (*fakeTunnelBackend) OnHTTPEnd(func(string, uint, bool)) {}
+
 func (*fakeTunnelBackend) HTTPTeam(string) (uint, bool) { return 1, true }
 
 func (*fakeTunnelBackend) HasHTTPBackend(subdomain string) bool {

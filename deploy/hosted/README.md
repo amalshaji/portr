@@ -112,6 +112,13 @@ In Razorpay's dashboard, add a webhook for
 choose a long random secret for it. Test mode and live mode each have their own
 keys, webhook and webhook secret, so change all three settings together.
 
+After adding or changing the webhook, make one payment and check that its invoice
+appears in the team's billing page. With a wrong secret, Portr refuses every
+message, and the monitoring notices only when the first renewal is missing.
+
+Test payments turn on real plans. Before you use live keys, make sure that no team
+still has a plan from a test payment.
+
 ## 6. Start
 
 ```bash
@@ -155,16 +162,19 @@ plan allows business use.
    | `HEARTBEAT_DATABASE` in `monitor.env` | 5 minutes, 10 late | Portr can't use the database |
    | `HEARTBEAT_CERTIFICATES` in `monitor.env` | 5 minutes, 10 late | A bad certificate, or one with under 10 days left |
    | `HEARTBEAT_EMAIL` in `monitor.env` | 1 day, 2 hours late | Portr can't send email |
+   | `HEARTBEAT_PAYMENTS` in `monitor.env` | 5 minutes, 10 late | Missing payment messages, and payment errors that need you. Add it together with Razorpay's keys |
    | `BACKUP_PING_URL` in `backup.env` | 6 hours, 1 hour late | No new backup |
 
 3. Start the test tunnel. Customers can't use the name `uptime`, only Portr
    staff can. Create a new account just for this tunnel, not your own, so you can
-   replace its key without affecting anything else. Add it to Portr's own team,
-   make it staff with the first command below, then sign in as it, reserve
-   `uptime` and copy its key:
+   replace its key without affecting anything else. Add it to Portr's own team.
+   The first two commands below make it staff and give the team a plan, because a
+   team without one can't open tunnels. Then sign in as it, reserve `uptime` and
+   copy its key:
 
    ```bash
    docker compose exec dashboard ./portrd make-superuser <the account's email>
+   docker compose exec dashboard ./portrd give-plan <the team's name in its dashboard address> team
    cp monitor.env.example monitor.env
    cp canary.example.yaml secrets/canary.yaml    # add the key
    sed -i 's/^COMPOSE_PROFILES=.*/COMPOSE_PROFILES=canary/' .env
@@ -177,7 +187,18 @@ plan allows business use.
 5. Create the status page with two parts, Dashboard and Tunnels, from the two
    website checks. Point `status.portr.dev` at it.
 
-Payment alerts come with the payment code. Until then nothing watches payments.
+An alert about payment errors stays until you have dealt with them, because each
+one is logged only once. The alert names the kind of error. See the details, with
+the team and the payment, then delete the file to end the alert:
+
+```bash
+cat /var/lib/portr-monitor/payment-problems
+rm /var/lib/portr-monitor/payment-problems
+```
+
+"No message from Razorpay about a payment that was due" ends by itself once the
+message arrives. Look at the webhook in Razorpay's dashboard first: it shows which
+messages Portr refused, and can send them again.
 
 Before launch, check that a real failure reaches you. Each of these should send
 an alert within about 15 minutes:

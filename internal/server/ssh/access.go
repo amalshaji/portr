@@ -32,7 +32,10 @@ func (s *SshServer) LiveSessions() []access.Session {
 			TeamUserID:   connection.CreatedBy.ID,
 			SecretKey:    connection.CreatedBy.SecretKey,
 			Type:         connection.Type,
-			Close:        func() { _ = conn.Close() },
+			Close: func() {
+				key.(ssh.Context).SetValue(stoppedContextKey{}, true)
+				_ = conn.Close()
+			},
 		})
 		return true
 	})

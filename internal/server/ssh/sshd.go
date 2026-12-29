@@ -47,6 +47,9 @@ type reservedConnectionContextKey struct{}
 
 type loginTimerContextKey struct{}
 
+// stoppedContextKey marks a client whose tunnel ends on purpose.
+type stoppedContextKey struct{}
+
 // defaultLoginTimeout bounds how long a client may take to log in, so half-open
 // connections cannot pile up.
 const defaultLoginTimeout = 30 * time.Second
@@ -225,7 +228,7 @@ func (s *SshServer) closeForward(ctx ssh.Context, host string, port uint32) {
 	}
 
 	if lease.connectionType != string(constants.Tcp) {
-		if err := s.proxy.RemoveBackend(lease.subdomain, backend); err != nil {
+		if err := s.proxy.RemoveBackend(lease.subdomain, backend, ctx.Value(stoppedContextKey{}) == nil); err != nil {
 			log.Error("Failed to remove tunnel backend", "connection_id", connectionID, "backend", backend, "error", err)
 		}
 	}

@@ -39,6 +39,23 @@ becomes that address.
   This also starts the portr inspector on [http://localhost:7777](http://localhost:7777) by default, where you can inspect and replay HTTP requests. Change `dashboard_port` in the client config to move it to another local port, or set `disable_dashboard: true` to skip starting it entirely.
 </Callout>
 
+## Compression
+
+Most local servers send text uncompressed. Portr compresses HTML, CSS,
+JavaScript, JSON and other text on your machine, with zstd or gzip, when the
+visitor's browser accepts it. Pages load faster and use less of your upload.
+
+Portr leaves a response alone when it is already compressed, smaller than 1 KB,
+a server-sent event stream or a byte range, or when it has
+`Cache-Control: no-transform`. The inspector always shows the original body.
+
+To receive responses exactly as your server sent them, add this to the client
+config:
+
+```yaml
+disable_compression: true
+```
+
 ## Rewriting the Host header
 
 By default, Portr forwards the public host (`amal-test.portr.dev`) to your local server. Frameworks with host allowlists — Rails host authorization, Django `ALLOWED_HOSTS`, Vite `server.allowedHosts` — reject those requests.
@@ -236,6 +253,18 @@ When you run the HTTP tunnel command:
 2. Opens tunnel workers to the configured `ssh_url` or `ws_url`, based on `transport`
 3. Starts the request inspector interface locally
 4. Routes all incoming requests through the tunnel to your local service
+
+## When the connection drops
+
+Portr reconnects by itself and the tunnel keeps its address. New requests that
+arrive in the meantime wait up to 10 seconds and then go to your local service,
+each of them once. If the tunnel isn't back by then, visitors get a `503` with a
+`Retry-After` header.
+
+A request that was already on its way when the connection dropped also gets a
+`503`. Portr never sends it again, because your service may have received it.
+
+Requests don't wait for a tunnel that you stopped yourself.
 
 ## Inspector Features
 

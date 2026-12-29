@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/amalshaji/portr/internal/server/admin/models"
-	"github.com/amalshaji/portr/internal/server/teamrules"
 	"github.com/charmbracelet/log"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -85,14 +84,15 @@ type StartedSubscription struct {
 // returns the same one, so a team cannot pay twice.
 func (s *SubscriptionService) Start(ctx context.Context, teamID uint, plan PlanPrice) (*StartedSubscription, error) {
 	defer s.lock(teamID)()
-	db := s.db.WithContext(ctx)
+	return s.start(ctx, teamID, plan, nil)
+}
 
-	var team models.Team
-	if err := db.Select("id", "suspended_at").First(&team, teamID).Error; err != nil {
+// start needs the team's lock. With a new owner, who is a member of the team,
+// the subscription replaces the one of the current owner.
+func (s *SubscriptionService) start(ctx context.Context, teamID uint, plan PlanPrice, newOwnerID *uint) (*StartedSubscription, error) {
+	db := s.db.WithContext(ctx)
+	if err := checkNotSuspended(db, teamID); err != nil {
 		return nil, err
-	}
-	if team.SuspendedAt != nil {
-		return nil, teamrules.ErrSuspended
 	}
 	if plan.ID == models.PlanSolo {
 		if err := checkSoloFits(db, teamID); err != nil {
@@ -102,7 +102,7 @@ func (s *SubscriptionService) Start(ctx context.Context, teamID uint, plan PlanP
 	if err := s.settle(ctx, teamID); err != nil {
 		return nil, err
 	}
-	unpaid, err := s.checkCurrent(ctx, teamID, plan.ID)
+	unpaid, err := s.checkCurrent(ctx, teamID, plan.ID, newOwnerID != nil)
 	if err != nil {
 		return nil, err
 	}
@@ -117,7 +117,7 @@ func (s *SubscriptionService) Start(ctx context.Context, teamID uint, plan PlanP
 	var reusable *StartedSubscription
 	for i := range unpaid {
 		row := &unpaid[i]
-		if reusable == nil && row.remotePlanID == planID && sameStart(row.StartsAt, startsAt) {
+		if reusable == nil && row.remotePlanID == planID && sameStart(row.StartsAt, startsAt) && sameMember(row.NewOwnerID, newOwnerID) {
 			reusable = &StartedSubscription{ID: row.RazorpayID, StartsAt: row.StartsAt}
 			continue
 		}
@@ -143,7 +143,7 @@ func (s *SubscriptionService) Start(ctx context.Context, teamID uint, plan PlanP
 	if err != nil {
 		return nil, err
 	}
-	row := models.Subscription{TeamID: teamID, RazorpayID: created.ID, Plan: plan.ID, Status: created.Status, StatusAt: time.Unix(created.CreatedAt, 0).UTC(), StartsAt: startsAt}
+	row := models.Subscription{TeamID: teamID, RazorpayID: created.ID, Plan: plan.ID, Status: created.Status, StatusAt: time.Unix(created.CreatedAt, 0).UTC(), StartsAt: startsAt, NewOwnerID: newOwnerID}
 	if err := db.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "razorpay_id"}}, DoNothing: true}).Create(&row).Error; err != nil {
 		return nil, err
 	}
@@ -157,8 +157,9 @@ type unpaidSubscription struct {
 
 // checkCurrent asks Razorpay about the team's subscriptions, because its
 // messages can be late. It returns the unpaid ones, and fails when the team
-// already pays for this plan or a payment is on its way.
-func (s *SubscriptionService) checkCurrent(ctx context.Context, teamID uint, plan string) ([]unpaidSubscription, error) {
+// already pays for this plan or a payment is on its way. A new owner replaces
+// the payments for the same plan too.
+func (s *SubscriptionService) checkCurrent(ctx context.Context, teamID uint, plan string, newOwner bool) ([]unpaidSubscription, error) {
 	rows, err := s.open(ctx, teamID)
 	if err != nil {
 		return nil, err
@@ -182,7 +183,7 @@ func (s *SubscriptionService) checkCurrent(ctx context.Context, teamID uint, pla
 				return nil, err
 			}
 		case "authenticated", "active":
-			if row.Plan == plan || row.PaidUntil == nil || !row.PaidUntil.After(time.Now()) {
+			if row.Plan == plan && !newOwner || row.PaidUntil == nil || !row.PaidUntil.After(time.Now()) {
 				return nil, ErrAlreadySubscribed
 			}
 			if time.Until(*row.PaidUntil) < shortestDelay {
@@ -253,6 +254,10 @@ func sameStart(a, b *time.Time) bool {
 		return a == b
 	}
 	return a.Sub(*b).Abs() < shortestDelay
+}
+
+func sameMember(a, b *uint) bool {
+	return a == b || a != nil && b != nil && *a == *b
 }
 
 func checkSoloFits(db *gorm.DB, teamID uint) error {
