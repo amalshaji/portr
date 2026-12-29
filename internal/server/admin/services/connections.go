@@ -3,7 +3,9 @@ package services
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
+	"time"
 
 	"github.com/amalshaji/portr/internal/server/admin/models"
 	"github.com/amalshaji/portr/internal/server/teamrules"
@@ -11,6 +13,15 @@ import (
 )
 
 const activeConnectionSubdomainIndex = "idx_connection_active_subdomain_unique"
+
+// A client that is stopped and started again can ask for its subdomain before
+// the server has closed the old tunnel. It gets this long to do that.
+const (
+	ownTunnelClosingWait  = 2 * time.Second
+	ownTunnelClosingCheck = 100 * time.Millisecond
+)
+
+var errOwnTunnelInUse = fmt.Errorf("%w by the same person", ErrSubdomainInUse)
 
 type ConnectionService struct {
 	db     *gorm.DB
@@ -32,7 +43,18 @@ func (s *ConnectionService) Create(ctx context.Context, teamUser *models.TeamUse
 		}
 	}
 	if connectionType == models.ConnectionTypeHTTP {
-		return s.createHTTP(ctx, teamUser, *subdomain, previousID)
+		deadline := time.Now().Add(ownTunnelClosingWait)
+		for {
+			connection, err := s.createHTTP(ctx, teamUser, *subdomain, previousID)
+			if !errors.Is(err, errOwnTunnelInUse) || time.Now().After(deadline) {
+				return connection, err
+			}
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-time.After(ownTunnelClosingCheck):
+			}
+		}
 	}
 
 	if err := teamrules.CheckTCP(ctx, s.db, teamUser.ID); err != nil {
@@ -119,6 +141,8 @@ func (s *ConnectionService) createHTTP(ctx context.Context, teamUser *models.Tea
 		case err == nil && previous != nil && existing.ID == previous.ID:
 			connection = previous
 			return s.reconnect(tx.WithContext(ctx), previous)
+		case err == nil && existing.CreatedByID == teamUser.ID:
+			return errOwnTunnelInUse
 		case err == nil:
 			return ErrSubdomainInUse
 		case !errors.Is(err, gorm.ErrRecordNotFound):
