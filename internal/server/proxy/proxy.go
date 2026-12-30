@@ -211,6 +211,28 @@ func noTunnelOnDomainError(w http.ResponseWriter) {
 	_, _ = w.Write([]byte(utils.NoticePage("Nothing is open here right now", "The tunnel for this address is not running.", "", "")))
 }
 
+const (
+	websiteURL = "https://portr.dev"
+	docsURL    = websiteURL + "/docs"
+)
+
+// serveRoot answers on the tunnel domain itself, which is not a tunnel.
+func (p *Proxy) serveRoot(w http.ResponseWriter, r *http.Request) {
+	if p.config.Admin.Hosted {
+		http.Redirect(w, r, websiteURL, http.StatusFound)
+		return
+	}
+	// Anything but opening the page is meant for a tunnel, so it must not look
+	// like it worked.
+	status := http.StatusNotFound
+	if r.URL.Path == "/" && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
+		status = http.StatusOK
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(status)
+	_, _ = w.Write([]byte(utils.NoticePage("This is a Portr tunnel server", "Tunnels run on subdomains of this address.", docsURL, "Read the docs")))
+}
+
 func connectionLostError(w http.ResponseWriter) {
 	w.Header().Set("X-Portr-Error", "true")
 	w.Header().Set("X-Portr-Error-Reason", "connection-lost")
@@ -226,6 +248,10 @@ func tooManyRequestsError(w http.ResponseWriter) {
 }
 
 func (p *Proxy) handleRequest(w http.ResponseWriter, r *http.Request) {
+	if strings.EqualFold(r.Host, p.config.TunnelDomain) {
+		p.serveRoot(w, r)
+		return
+	}
 	subdomain, ok := p.config.TunnelSubdomain(r.Host)
 	var customTeam uint
 	isCustom := false
