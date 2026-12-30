@@ -172,6 +172,7 @@ PORTR_WS_URL=tunnel.example.net
 - Point `portr.example.com`, `example.net` and `*.example.net` at the server.
 - The bundled Caddy service requests the wildcard certificate for the tunnel domain. `CLOUDFLARE_API_TOKEN` must be able to edit that domain's DNS.
 - The dashboard does not answer on the tunnel domain, and tunnels do not answer on the dashboard's address.
+- `example.net` itself is not a tunnel. If you want it to show a short page that says what the server is, send it to port 8001 in your web server. The bundled Caddy service sends only the subdomains there.
 - Restart the server after changing the setting. Tunnels then get addresses on the new domain, and clients show them after a restart. Clients released before this setting need `portr auth set` first.
 - Set the same values for the admin server and the tunnel server if you run them separately.
 
