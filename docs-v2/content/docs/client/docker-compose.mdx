@@ -16,8 +16,10 @@ services:
     volumes:
       - ~/.portr/config.yaml:/root/.portr/config.yaml:ro
       - /var/run/docker.sock:/var/run/docker.sock
+    environment:
+      PORTR_DASHBOARD_HOST: 0.0.0.0 # lets the port below reach the inspector
     ports:
-      - "7777:7777" # local request inspector
+      - "127.0.0.1:7777:7777" # local request inspector
 
   web:
     build: .
@@ -119,6 +121,7 @@ attach `portr` to each of them. Services using `network_mode: host` or
 | --- | --- | --- |
 | `--docker-host` | `DOCKER_HOST` | Docker daemon address. Defaults to `unix:///var/run/docker.sock`. `tcp://` is also supported. |
 | `--project` | `PORTR_DOCKER_PROJECT` | Watch this compose project instead of the one the `portr` container belongs to. |
+| `--dashboard-host` | `PORTR_DASHBOARD_HOST` | Address the request inspector listens on inside the container. Defaults to `dashboard_host` in the config, which is `127.0.0.1`. Set it to `0.0.0.0` to open the inspector through a published port. |
 
 <Callout type="warning">
   Mounting the Docker socket gives the container root-equivalent access to the

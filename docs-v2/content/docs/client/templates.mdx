@@ -312,6 +312,7 @@ These options apply to the entire client configuration:
 - **groups**: Named sets of tunnel names; `portr start <group>` starts every tunnel in the set
 - **disable_tui**: Disable the interactive terminal interface (default: false)
 - **enable_qr_code**: Offer a QR code toggle (press `r`) in the terminal interface for the tunnel URL (default: true). The code is only rendered once the key is pressed. Ignored when `disable_tui` is true.
+- **dashboard_host**: Address the inspector dashboard listens on (default: `127.0.0.1`, this computer only). Use another address only on a network you trust.
 - **dashboard_port**: Local port for the inspector dashboard (default: 7777)
 - **disable_dashboard**: Disable the local inspector dashboard completely (default: false)
 - **disable_update_check**: Disable automatic update checks and notifications (default: false)
