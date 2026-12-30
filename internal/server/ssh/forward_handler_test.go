@@ -144,3 +144,61 @@ func TestForwardHandlerCancelIsIdempotent(t *testing.T) {
 		t.Fatal("canceling an already-closed forward should succeed")
 	}
 }
+
+func TestForwardsAreKeptPerConnection(t *testing.T) {
+	sshServer, _, _ := newLeaseTestServer(t)
+	server := sshServer.Build()
+	handler := &forwardedTCPHandler{
+		onBound: func(sshserver.Context, string, uint32) error { return nil },
+	}
+	server.RequestHandlers["tcpip-forward"] = handler.HandleSSHRequest
+	server.RequestHandlers["cancel-tcpip-forward"] = handler.HandleSSHRequest
+	server.PasswordHandler = func(sshserver.Context, string) bool { return true }
+	sshListener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() { _ = server.Serve(sshListener) }()
+	t.Cleanup(func() { _ = server.Close() })
+	dial := func(user string) *gossh.Client {
+		client, err := gossh.Dial("tcp", sshListener.Addr().String(), &gossh.ClientConfig{
+			User:            user,
+			Auth:            []gossh.AuthMethod{gossh.Password("")},
+			HostKeyCallback: gossh.InsecureIgnoreHostKey(),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = client.Close() })
+		return client
+	}
+	first, second := dial("first:secret"), dial("second:secret")
+
+	forward, err := first.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	address := forward.Addr().(*net.TCPAddr)
+	reachable := func() bool {
+		conn, err := net.DialTimeout("tcp", address.String(), time.Second)
+		if err != nil {
+			return false
+		}
+		_ = conn.Close()
+		return true
+	}
+
+	cancel := gossh.Marshal(&remoteForwardCancelRequest{BindAddr: "127.0.0.1", BindPort: uint32(address.Port)})
+	if _, _, err := second.SendRequest("cancel-tcpip-forward", true, cancel); err != nil {
+		t.Fatal(err)
+	}
+	if !reachable() {
+		t.Fatal("the forward of the first connection is gone")
+	}
+	if ok, _, err := first.SendRequest("cancel-tcpip-forward", true, cancel); err != nil || !ok {
+		t.Fatalf("cancelling failed: ok=%t err=%v", ok, err)
+	}
+	if reachable() {
+		t.Fatal("the forward is still open after it was cancelled")
+	}
+}

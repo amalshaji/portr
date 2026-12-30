@@ -39,9 +39,16 @@ type boundForward struct {
 	close  func()
 }
 
+// forwardID names a forward by the address the client asked for and the client's
+// connection, so that each connection only finds its own.
+type forwardID struct {
+	connection sshserver.Context
+	address    string
+}
+
 type forwardedTCPHandler struct {
 	mu       sync.Mutex
-	forwards map[string]*boundForward
+	forwards map[forwardID]*boundForward
 	onBound  func(sshserver.Context, string, uint32) error
 	onClosed func(sshserver.Context, string, uint32)
 }
@@ -51,7 +58,7 @@ func (h *forwardedTCPHandler) HandleSSHRequest(ctx sshserver.Context, _ *sshserv
 	case "tcpip-forward":
 		return h.open(ctx, req)
 	case "cancel-tcpip-forward":
-		return h.cancel(req)
+		return h.cancel(ctx, req)
 	default:
 		return false, nil
 	}
@@ -91,21 +98,22 @@ func (h *forwardedTCPHandler) open(ctx sshserver.Context, req *gossh.Request) (b
 		return false, nil
 	}
 
+	id := forwardID{connection: ctx, address: boundAddr}
 	forward := &boundForward{}
 	h.mu.Lock()
 	if h.forwards == nil {
-		h.forwards = make(map[string]*boundForward)
+		h.forwards = make(map[forwardID]*boundForward)
 	}
-	h.forwards[boundAddr] = forward
+	h.forwards[id] = forward
 	h.mu.Unlock()
 
 	closeForward := func() {
 		forward.closed.Do(func() {
 			_ = listener.Close()
 			h.mu.Lock()
-			current := h.forwards[boundAddr]
+			current := h.forwards[id]
 			if current == forward {
-				delete(h.forwards, boundAddr)
+				delete(h.forwards, id)
 			}
 			h.mu.Unlock()
 			if current == forward && h.onClosed != nil {
@@ -124,7 +132,7 @@ func (h *forwardedTCPHandler) open(ctx sshserver.Context, req *gossh.Request) (b
 	return true, gossh.Marshal(&remoteForwardSuccess{BindPort: boundPort})
 }
 
-func (h *forwardedTCPHandler) cancel(req *gossh.Request) (bool, []byte) {
+func (h *forwardedTCPHandler) cancel(ctx sshserver.Context, req *gossh.Request) (bool, []byte) {
 	var payload remoteForwardCancelRequest
 	if err := gossh.Unmarshal(req.Payload, &payload); err != nil {
 		return false, nil
@@ -132,7 +140,7 @@ func (h *forwardedTCPHandler) cancel(req *gossh.Request) (bool, []byte) {
 
 	addr := net.JoinHostPort(payload.BindAddr, strconv.Itoa(int(payload.BindPort)))
 	h.mu.Lock()
-	forward := h.forwards[addr]
+	forward := h.forwards[forwardID{connection: ctx, address: addr}]
 	h.mu.Unlock()
 	if forward == nil {
 		return true, nil
