@@ -14,6 +14,17 @@ export interface Team {
   id: number
   name: string
   slug: string
+  /** Its tunnels cannot open until staff lift the suspension. */
+  suspended?: boolean
+}
+
+/** What staff see about a team. */
+export interface StaffTeam {
+  id: number
+  name: string
+  slug: string
+  suspended_at?: string
+  suspended_reason?: string
 }
 
 export interface CurrentTeamUser {
@@ -21,6 +32,7 @@ export interface CurrentTeamUser {
   secret_key: string
   role: string
   user: User
+  team?: Team
 }
 
 export interface TeamUser {
@@ -30,7 +42,15 @@ export interface TeamUser {
   deleted_at: string | null
   team: Team
   user: User
+  role: "owner" | "admin" | "member"
+}
+
+/** An emailed invite that nobody has accepted yet. */
+export interface TeamInvite {
+  id: number
+  email: string
   role: "admin" | "member"
+  expired: boolean
 }
 
 export interface AutoSignupSettings {
@@ -49,6 +69,16 @@ export interface AutoSignupDomain {
 export interface AuthConfig {
   is_first_signup: boolean
   github_auth_enabled: boolean
+  google_auth_enabled: boolean
+  password_enabled: boolean
+  /** One server for many teams, where anyone can sign up. */
+  hosted: boolean
+  /** Only true on hosted servers that take payments. */
+  billing_enabled: boolean
+  /** The cheapest plan's monthly price in paise, or 0. */
+  lowest_price: number
+  /** Where customers write. Empty when the server has no address for it. */
+  support_email?: string
 }
 
 export type ConnectionStatus = "reserved" | "active" | "closed"
@@ -68,22 +98,27 @@ export interface Connection {
 
 export type SubdomainClaimStatus = "idle" | "starting" | "active"
 
+/** Who can open an HTTP tunnel: anyone, or people in the team. */
+export type TunnelAccess = "public" | "team"
+
 export interface ReservedSubdomain {
   subdomain: string
   created_at: string
   claim_status: SubdomainClaimStatus
+  /** Only set when the team shares its names, and empty once they have left. */
+  reserved_by: string
+  can_release: boolean
+  /** Its own rule. Empty follows the team's. */
+  access: TunnelAccess | ""
 }
 
 export interface ReservedSubdomainsResponse {
   data: ReservedSubdomain[]
   count: number
   limit: number
+  /** On hosted servers the names belong to the team, without a plan limit. */
+  shared: boolean
   base_domain: string
-}
-
-export interface DashboardStats {
-  activeConnections: number
-  totalUsers: number
 }
 
 export interface ChartDataPoint {
@@ -119,4 +154,31 @@ export interface SystemStats {
 export interface ClientTemplate {
   template: string
   updated_at: string | null
+}
+
+export interface TeamPlan {
+  /** Null while the team has no plan. */
+  plan: {
+    id: string
+    name: string
+    max_people: number
+    max_http_tunnels: number
+    max_tcp_tunnels: number
+    max_custom_domains: number
+    max_data_gb: number
+  } | null
+  /** From staff rather than from a payment. */
+  given: boolean
+  until: string | null
+  suspended: boolean
+  /** A payment failed. Tunnels pause at `pauses_at`, which can be over. */
+  overdue: boolean
+  pauses_at: string | null
+  /** Null without a plan. In bytes. */
+  data: {
+    used: number
+    limit: number
+    period_start: string
+    period_end: string
+  } | null
 }

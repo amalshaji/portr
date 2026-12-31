@@ -38,6 +38,8 @@ func (s *session) serveLegacyFrames(conn *websocket.Conn) {
 
 func (m *Manager) pipeLegacyStream(sess *session, conn net.Conn, initial []byte) {
 	defer conn.Close()
+	sess.meter.CountBytes(len(initial))
+	conn = sess.meter.Conn(conn)
 
 	streamID := ulid.Make().String()
 	stream := sess.addStream(streamID)

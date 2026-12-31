@@ -73,6 +73,11 @@ func (e *muxErrors) String() string {
 	return e.first
 }
 
+// RefusedError is the server's reason for not opening the tunnel.
+type RefusedError struct{ Message string }
+
+func (e *RefusedError) Error() string { return e.Message }
+
 // errServerSpeaksV1 marks a handshake rejected by a server that only knows
 // protocol v1.
 var errServerSpeaksV1 = errors.New("server only speaks websocket protocol v1")
@@ -137,7 +142,7 @@ func connect(ctx context.Context, cfg config.ClientConfig, wsURL, connectionID s
 			if version != wsproto.LegacyProtocolVersion && strings.Contains(readyFrame.Message, "server speaks v1,") {
 				return nil, fmt.Errorf("%w: %s", errServerSpeaksV1, readyFrame.Message)
 			}
-			return nil, errors.New(readyFrame.Message)
+			return nil, &RefusedError{Message: readyFrame.Message}
 		}
 		if readyFrame.Type != wsproto.TypeReady {
 			_ = conn.Close()
@@ -219,6 +224,30 @@ func (s *Session) HealthCheck(timeout time.Duration) error {
 		_ = s.Close()
 		return fmt.Errorf("websocket tunnel ping timed out")
 	}
+}
+
+// stopTimeout bounds how long a client waits for the server when it stops.
+const stopTimeout = time.Second
+
+// Stop tells the server that the tunnel ends on purpose, and closes it. After
+// a plain Close the server keeps visitors waiting for the client to return.
+func (s *Session) Stop() error {
+	if s.legacy == nil {
+		told := make(chan struct{})
+		go func() {
+			defer close(told)
+			// Clients open no other streams. The ping's answer shows that the
+			// server saw this one. Older servers ignore it.
+			if _, err := s.mux.OpenStream(); err == nil {
+				_, _ = s.mux.Ping()
+			}
+		}()
+		select {
+		case <-told:
+		case <-time.After(stopTimeout):
+		}
+	}
+	return s.Close()
 }
 
 func (s *Session) Close() error {

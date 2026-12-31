@@ -1,16 +1,13 @@
 import { useCallback, useEffect, useState } from "react"
 import { useParams } from "react-router-dom"
-import { FileCode, LoaderCircle, Save } from "lucide-react"
+import { FileCode, LoaderCircle } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card"
-import { Textarea } from "@/components/ui/textarea"
+import { Skeleton } from "@/components/ui/skeleton"
+import NeedsTeamPlan from "@/components/NeedsTeamPlan"
+import Panel from "@/components/Panel"
+import YamlEditor from "@/components/YamlEditor"
+import { useTeamPlan } from "@/hooks/use-team-plan"
 import { useUserStore } from "@/lib/store"
 import type { ClientTemplate as ClientTemplateType } from "@/types"
 
@@ -27,6 +24,7 @@ groups:
 export default function ClientTemplate() {
   const { team } = useParams<{ team: string }>()
   const { currentUser } = useUserStore()
+  const plan = useTeamPlan(team)?.plan
   const canEdit = currentUser?.role !== "member"
 
   const [template, setTemplate] = useState("")
@@ -98,103 +96,95 @@ export default function ClientTemplate() {
     }
   }
 
+  if (plan?.id === "solo") {
+    return (
+      <NeedsTeamPlan title="Share one setup with your team">
+        Client templates give everyone the same tunnels and groups. They come
+        with the Team plan, along with invites and roles.
+      </NeedsTeamPlan>
+    )
+  }
+
   if (loading) {
     return (
-      <div className="min-h-screen p-8">
-        <div className="max-w-4xl mx-auto">
-          <div className="text-center py-8">
-            <p className="text-muted-foreground">Loading client template...</p>
-          </div>
-        </div>
+      <div className="space-y-6" role="status" aria-label="Loading client template">
+        <Skeleton className="h-5 w-72 max-w-full" />
+        <Skeleton className="h-96 w-full rounded-xl" />
       </div>
     )
   }
 
   if (loadError) {
     return (
-      <div className="min-h-screen p-8">
-        <div className="max-w-4xl mx-auto space-y-4 text-center py-8">
-          <p className="font-medium">The client template could not be loaded.</p>
-          <p className="text-sm text-muted-foreground">
-            Your saved template has not been changed.
-          </p>
-          <Button type="button" variant="outline" onClick={loadTemplate}>
-            Retry
-          </Button>
-        </div>
+      <div className="py-12 text-center">
+        <p className="font-medium">The client template could not be loaded.</p>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Your saved template has not been changed.
+        </p>
+        <Button
+          type="button"
+          variant="outline"
+          className="mt-5"
+          onClick={loadTemplate}
+        >
+          Retry
+        </Button>
       </div>
     )
   }
 
   return (
-    <div className="min-h-screen p-8">
-      <div className="max-w-4xl mx-auto space-y-6">
-        <div>
-          <h1 className="text-3xl font-bold tracking-tight">Client template</h1>
-          <p className="text-muted-foreground">
-            Share one set of tunnels and groups with everyone on the team.
-          </p>
-        </div>
+    <div className="space-y-6">
+      <p className="text-muted-foreground">
+        Share one set of tunnels and groups with everyone on the team.
+      </p>
 
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <FileCode className="h-5 w-5" />
-              Tunnels and groups
-            </CardTitle>
-            <CardDescription>
-              Members get this template when they run{" "}
-              <code>portr auth set</code>, and can refresh it any time with{" "}
-              <code>portr config pull</code>. Only <code>tunnels</code> and{" "}
-              <code>groups</code> can be set here — the server url, ssh url and
-              auth token stay managed by portr. Leave it empty to remove the
-              team template.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            <Textarea
-              id="client-template"
-              aria-label="Client template"
-              className="font-mono text-sm"
-              rows={18}
-              spellCheck={false}
-              readOnly={!canEdit}
-              placeholder={templatePlaceholder}
-              value={template}
-              onChange={(e) => {
-                setTemplate(e.target.value)
-                setValidationError("")
-              }}
-            />
+      <Panel
+        icon={<FileCode />}
+        title="Tunnels and groups"
+        description="Members get this template when they run portr auth set, and can refresh it any time with portr config pull. Only tunnels and groups can be set here. Leave it empty to remove the team template."
+      >
+        <YamlEditor
+          id="client-template"
+          aria-label="Client template"
+          aria-invalid={validationError ? true : undefined}
+          aria-describedby={validationError ? "client-template-error" : undefined}
+          rows={14}
+          readOnly={!canEdit}
+          placeholder={templatePlaceholder}
+          value={template}
+          onChange={(e) => {
+            setTemplate(e.target.value)
+            setValidationError("")
+          }}
+        />
 
-            {validationError && (
-              <p className="text-sm text-destructive" role="alert">
-                {validationError}
-              </p>
-            )}
-
-            {!canEdit && (
-              <p className="text-sm text-muted-foreground">
-                Only team admins can change the client template.
-              </p>
-            )}
-          </CardContent>
-        </Card>
-
-        <div className="flex justify-end">
-          <Button
-            onClick={handleSave}
-            disabled={!canEdit || saving || template === savedTemplate}
+        {validationError && (
+          <p
+            id="client-template-error"
+            className="text-sm text-destructive"
+            role="alert"
           >
-            {saving ? (
-              <LoaderCircle className="h-4 w-4 mr-2 animate-spin" />
-            ) : (
-              <Save className="h-4 w-4 mr-2" />
-            )}
-            {saving ? "Saving..." : "Save template"}
-          </Button>
-        </div>
-      </div>
+            {validationError}
+          </p>
+        )}
+
+        {canEdit ? (
+          <div className="flex justify-end">
+            <Button
+              onClick={handleSave}
+              disabled={saving || template === savedTemplate}
+            >
+              {saving && <LoaderCircle className="animate-spin" />}
+              Save template
+            </Button>
+          </div>
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            Only team admins can change the client template.
+          </p>
+        )}
+      </Panel>
     </div>
   )
 }

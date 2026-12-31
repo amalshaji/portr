@@ -102,7 +102,7 @@ export default function InviteUserDialog({
         }
       } else {
         const errorData = await res.json();
-        setError(errorData.message || "Failed to add user");
+        setError(errorData.error || errorData.message || "Failed to add user");
       }
     } catch (err) {
       console.error("Error adding user:", err);
@@ -133,15 +133,15 @@ export default function InviteUserDialog({
       <Dialog open={isOpen} onOpenChange={setIsOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Add member</DialogTitle>
+            <DialogTitle>Invite to {team}</DialogTitle>
             <DialogDescription>
-              Invite a new member to join your team
+              They can sign in and start tunnels straight away.
             </DialogDescription>
           </DialogHeader>
 
           <form onSubmit={handleSubmit} className="space-y-4">
             {error && (
-              <div className="p-3 text-sm text-red-600 bg-red-50 border border-red-200 rounded-md">
+              <div className="rounded-md border border-destructive/40 p-3 text-sm text-destructive">
                 {error}
               </div>
             )}
@@ -151,7 +151,7 @@ export default function InviteUserDialog({
               <Input
                 id="email"
                 type="email"
-                placeholder="user@example.com"
+                placeholder="ada@example.com"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 required
@@ -165,7 +165,7 @@ export default function InviteUserDialog({
                 onValueChange={setRole}
                 disabled={setSuperuser}
               >
-                <SelectTrigger>
+                <SelectTrigger id="role" className="w-full">
                   <SelectValue placeholder="Select a role" />
                 </SelectTrigger>
                 <SelectContent>
@@ -179,7 +179,7 @@ export default function InviteUserDialog({
             </div>
 
             {currentUser?.user?.is_superuser && (
-              <div className="flex items-center space-x-2">
+              <div className="flex items-center gap-2">
                 <Checkbox
                   id="set_superuser"
                   checked={setSuperuser}
@@ -189,7 +189,7 @@ export default function InviteUserDialog({
                 />
                 <Label
                   htmlFor="set_superuser"
-                  className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70"
+                  
                 >
                   Make superuser
                 </Label>
@@ -207,9 +207,9 @@ export default function InviteUserDialog({
               </Button>
               <Button type="submit" disabled={isLoading}>
                 {isLoading && (
-                  <LoaderCircle className="mr-2 h-4 w-4 animate-spin" />
+                  <LoaderCircle className="animate-spin" />
                 )}
-                Add Member
+                Add user
               </Button>
             </DialogFooter>
           </form>
@@ -223,27 +223,32 @@ export default function InviteUserDialog({
       >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Generated Password</DialogTitle>
+            <DialogTitle>Generated password</DialogTitle>
             <DialogDescription>
-              Here's the generated password for the new user. Make sure to save
-              it securely.
+              Send this to the new user so they can sign in. It is only shown
+              once.
             </DialogDescription>
           </DialogHeader>
 
           <div className="space-y-4">
-            <div className="flex items-center space-x-2">
-              <Input value={generatedPassword} readOnly className="font-mono" />
+            <div className="flex items-center gap-2">
+              <Input
+                value={generatedPassword}
+                readOnly
+                aria-label="Generated password"
+                className="font-mono"
+              />
               <Button
                 type="button"
                 variant="outline"
-                size="sm"
+                size="icon"
+                aria-label="Copy password"
                 onClick={handleCopyPassword}
-                className="shrink-0"
               >
                 {copied ? (
-                  <Check className="h-4 w-4" />
+                  <Check />
                 ) : (
-                  <Copy className="h-4 w-4" />
+                  <Copy />
                 )}
               </Button>
             </div>

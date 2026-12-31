@@ -20,6 +20,12 @@ func (*fakeTunnelBackend) Handler() http.Handler {
 	})
 }
 
+func (*fakeTunnelBackend) HTTPReady(string) bool { return true }
+
+func (*fakeTunnelBackend) OnHTTPEnd(func(string, uint, bool)) {}
+
+func (*fakeTunnelBackend) HTTPTeam(string) (uint, bool) { return 1, true }
+
 func (*fakeTunnelBackend) HasHTTPBackend(subdomain string) bool {
 	return subdomain == "demo"
 }
@@ -31,7 +37,7 @@ func (b *fakeTunnelBackend) ServeHTTPStream(_ string, writer http.ResponseWriter
 
 func TestProxyDelegatesTunnelEndpointAndHTTPStreams(t *testing.T) {
 	backend := &fakeTunnelBackend{}
-	proxyServer := New(&config.Config{Domain: "example.com"})
+	proxyServer := New(&config.Config{TunnelDomain: "example.com"})
 	proxyServer.SetTunnelBackend(backend)
 
 	endpointResponse := httptest.NewRecorder()

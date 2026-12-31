@@ -1,0 +1,8 @@
+[Unit]
+Description=Check Portr's email once a day
+
+[Timer]
+OnCalendar=*-*-* 03:30:00
+
+[Install]
+WantedBy=timers.target

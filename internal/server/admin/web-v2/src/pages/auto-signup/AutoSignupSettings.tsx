@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { Plus, Save, Trash2, UserPlus } from 'lucide-react'
+import { LoaderCircle, Plus, Trash2, UserPlus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import Panel from '@/components/Panel'
@@ -157,21 +157,21 @@ export default function AutoSignupSettings() {
 
   if (loading) {
     return (
-      <div className="mx-auto w-full max-w-3xl space-y-3">
+      <div className="max-w-3xl space-y-3">
         <Skeleton className="h-4 w-72" />
-        <Skeleton className="h-56 w-full rounded-md" />
+        <Skeleton className="h-56 w-full rounded-xl" />
       </div>
     )
   }
 
   if (loadError) {
     return (
-      <div className="mx-auto w-full max-w-3xl space-y-3 py-12 text-center">
+      <div className="max-w-3xl space-y-3 py-12 text-center">
         <p className="font-medium">Auto signup settings could not be loaded.</p>
         <p className="text-sm text-muted-foreground">
           Your saved configuration has not been changed.
         </p>
-        <Button type="button" variant="outline" size="sm" onClick={fetchSettings}>
+        <Button type="button" variant="outline" onClick={fetchSettings}>
           Retry
         </Button>
       </div>
@@ -179,17 +179,30 @@ export default function AutoSignupSettings() {
   }
 
   return (
-      <div className="mx-auto w-full max-w-3xl space-y-5">
-        <p className="text-sm text-muted-foreground">
+      <div className="max-w-3xl space-y-6">
+        <p className="text-muted-foreground">
           Allow GitHub users from trusted domains to join selected teams.
         </p>
 
         <Panel
-          icon={<UserPlus className="size-4" />}
-          title="Trusted domain mappings"
-          description="Each domain maps new GitHub signups to the team they should join."
+          icon={<UserPlus />}
+          title="Trusted domains"
+          description="Each domain sends new GitHub signups to the team they should join."
+          action={
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-9"
+              disabled={!settings.auto_signup_enabled}
+              onClick={addDomainMapping}
+            >
+              <Plus />
+              Add domain
+            </Button>
+          }
         >
-            <div className="flex items-center space-x-2">
+            <div className="flex h-9 items-center gap-3">
               <Switch
                 id="auto-signup-enabled"
                 checked={settings.auto_signup_enabled}
@@ -205,33 +218,19 @@ export default function AutoSignupSettings() {
               </p>
             )}
 
-            <div className="space-y-3">
-              <div className="flex items-center justify-between gap-3">
-                <Label>Domain mappings</Label>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={!settings.auto_signup_enabled}
-                  onClick={addDomainMapping}
-                >
-                  <Plus className="h-4 w-4 mr-2" />
-                  Add domain
-                </Button>
-              </div>
-
+            <div>
               {settings.auto_signup_domains.length === 0 ? (
                 <div className="rounded-md border border-dashed p-4 text-sm text-muted-foreground">
                   No auto signup domains configured.
                 </div>
               ) : (
-                <div className="space-y-3">
+                <div className="divide-y sm:space-y-4 sm:divide-y-0">
                   {settings.auto_signup_domains.map((mapping, index) => (
                     <div
                       key={mapping.id ?? `new-${index}`}
-                      className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(180px,240px)_auto] sm:items-end"
+                      className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-3 max-sm:py-4 max-sm:first:pt-0 max-sm:last:pb-0 sm:grid-cols-[minmax(0,1fr)_minmax(180px,240px)_auto]"
                     >
-                      <div className="space-y-2">
+                      <div className="space-y-3 max-sm:col-span-2">
                         <Label htmlFor={`auto-signup-domain-${index}`}>Domain</Label>
                         <Input
                           id={`auto-signup-domain-${index}`}
@@ -242,14 +241,14 @@ export default function AutoSignupSettings() {
                         />
                       </div>
 
-                      <div className="space-y-2">
+                      <div className="space-y-3">
                         <Label htmlFor={`auto-signup-team-${index}`}>Team</Label>
                         <Select
                           value={mapping.team_id ? String(mapping.team_id) : ''}
                           disabled={!settings.auto_signup_enabled || teams.length === 0}
                           onValueChange={(value) => handleDomainMappingChange(index, { team_id: Number(value) })}
                         >
-                          <SelectTrigger id={`auto-signup-team-${index}`}>
+                          <SelectTrigger id={`auto-signup-team-${index}`} className="w-full">
                             <SelectValue placeholder="Select a team" />
                           </SelectTrigger>
                           <SelectContent>
@@ -268,9 +267,10 @@ export default function AutoSignupSettings() {
                         size="icon"
                         disabled={!settings.auto_signup_enabled}
                         onClick={() => removeDomainMapping(index)}
-                        aria-label="Remove domain mapping"
+                        aria-label={`Remove ${mapping.domain || 'domain'}`}
+                        className="text-muted-foreground"
                       >
-                        <Trash2 className="h-4 w-4" />
+                        <Trash2 />
                       </Button>
                     </div>
                   ))}
@@ -279,15 +279,15 @@ export default function AutoSignupSettings() {
             </div>
         </Panel>
 
-        <div className="flex items-center justify-end gap-3">
+        <div className="flex flex-wrap items-center justify-end gap-3">
           {missingDomainMapping && (
             <p className="text-sm text-muted-foreground">
-              Add at least one domain mapping to enable auto signup.
+              Add a domain and its team to turn on auto signup.
             </p>
           )}
-          <Button onClick={handleSave} disabled={saving || missingDomainMapping} size="sm">
-            <Save className="size-4" />
-            {saving ? 'Saving...' : 'Save Settings'}
+          <Button onClick={handleSave} disabled={saving || missingDomainMapping}>
+            {saving && <LoaderCircle className="animate-spin" />}
+            Save settings
           </Button>
         </div>
       </div>

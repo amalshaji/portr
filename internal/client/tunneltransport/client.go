@@ -184,27 +184,62 @@ func (s *Client) closeTransport() error {
 	if transport == nil {
 		return nil
 	}
-	return transport.Close()
+	return stopSession(transport)
 }
 
-func CreateNewConnection(cfg config.ClientConfig) (string, error) {
+// refusedError is an answer from the portr server that retrying is unlikely to
+// change, such as a revoked secret key. During an outage a load balancer may
+// answer with the same status codes, but without portr's error message.
+type refusedError struct{ error }
+
+func (e refusedError) Unwrap() error { return e.error }
+
+// pausedError is a refusal that ends without a change on this computer: the
+// next data period starts, the team pays, or its suspension is lifted.
+type pausedError struct{ error }
+
+func (e pausedError) Unwrap() error { return e.error }
+
+func isPause(code string) bool {
+	return code == "data_limit" || code == "no_plan" || code == "team_suspended"
+}
+
+func isRefusal(status int) bool {
+	switch status {
+	case http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden, http.StatusConflict:
+		return true
+	default:
+		return false
+	}
+}
+
+func CreateNewConnection(cfg config.ClientConfig) (config.ClientConfig, error) {
 	return CreateNewConnectionWithContext(context.Background(), cfg)
 }
 
-func CreateNewConnectionWithContext(ctx context.Context, cfg config.ClientConfig) (string, error) {
+// CreateNewConnectionWithContext requests a tunnel from the server and returns
+// cfg with the connection's ID and public address filled in.
+func CreateNewConnectionWithContext(ctx context.Context, cfg config.ClientConfig) (config.ClientConfig, error) {
 	client := newRestyClient().SetTimeout(10 * time.Second)
 	var reqErr struct {
 		Message string `json:"message"`
 		Code    string `json:"code"`
 	}
 	var response struct {
-		ConnectionId string `json:"connection_id"`
+		ConnectionId string   `json:"connection_id"`
+		TunnelURL    string   `json:"tunnel_url"`
+		TunnelHost   string   `json:"tunnel_host"`
+		CustomURLs   []string `json:"custom_urls"`
 	}
 
 	payload := map[string]any{
 		"connection_type": string(cfg.Tunnel.Type.WireType()),
 		"secret_key":      cfg.SecretKey,
 		"subdomain":       nil,
+	}
+	// Servers that don't know it start a new connection.
+	if cfg.PreviousConnectionID != "" {
+		payload["previous_connection_id"] = cfg.PreviousConnectionID
 	}
 	request := client.R().
 		SetError(&reqErr).
@@ -217,26 +252,49 @@ func CreateNewConnectionWithContext(ctx context.Context, cfg config.ClientConfig
 	resp, err := request.SetContext(ctx).SetBody(payload).Post(cfg.GetServerAddr() + "/api/v1/connections/")
 
 	if err != nil {
-		return "", err
+		return cfg, err
 	}
 
 	if resp.StatusCode() != 200 {
 		if reqErr.Code == "reserved_subdomain" {
-			return "", ErrReservedSubdomain
+			return cfg, refusedError{ErrReservedSubdomain}
 		}
+		refused := reqErr.Message != "" && isRefusal(resp.StatusCode())
 		if reqErr.Message == "" {
 			reqErr.Message = resp.Status()
 		}
-		return "", fmt.Errorf("server error: %s", reqErr.Message)
+		err := fmt.Errorf("server error: %s", reqErr.Message)
+		if refused && isPause(reqErr.Code) {
+			return cfg, refusedError{pausedError{err}}
+		}
+		if refused {
+			return cfg, refusedError{err}
+		}
+		return cfg, err
 	}
-	return response.ConnectionId, nil
+	cfg.ConnectionID = response.ConnectionId
+	// Servers released before the tunnel domain setting send no address; the
+	// client then uses its own tunnel_url, as it does for a local server.
+	if !cfg.UseLocalHost {
+		cfg.PublicURL, cfg.PublicHost, cfg.CustomURLs = response.TunnelURL, response.TunnelHost, response.CustomURLs
+	}
+	return cfg, nil
 }
 
 func (s *Client) createNewConnection(ctx context.Context) (string, error) {
-	if s.config.ConnectionID != "" {
-		return s.config.ConnectionID, nil
+	cfg := s.ConfigSnapshot()
+	if cfg.ConnectionID != "" {
+		return cfg.ConnectionID, nil
 	}
-	return CreateNewConnectionWithContext(ctx, s.config)
+	created, err := CreateNewConnectionWithContext(ctx, cfg)
+	if err != nil {
+		return "", err
+	}
+	s.mu.Lock()
+	s.config.PublicURL, s.config.PublicHost, s.config.CustomURLs = created.PublicURL, created.PublicHost, created.CustomURLs
+	s.config.PreviousConnectionID = created.ConnectionID
+	s.mu.Unlock()
+	return created.ConnectionID, nil
 }
 
 func (s *Client) httpTunnel(src net.Conn, localEndpoint string) {
@@ -475,7 +533,20 @@ func (s *Client) httpTunnelReverseProxy(src net.Conn, localEndpoint string) {
 			startTime: time.Now(),
 		})
 
-		s.localReverseProxy(target).ServeHTTP(writer, request.WithContext(logCtx))
+		// Without this, net/http closes the request body once the response
+		// starts. If the proxy has not seen the end of the body yet, it drops
+		// the local connection and the response is cut off.
+		_ = http.NewResponseController(writer).EnableFullDuplex()
+		request = request.WithContext(logCtx)
+		if s.config.DisableCompression {
+			s.localReverseProxy(target).ServeHTTP(writer, request)
+			return
+		}
+		compressing := newCompressingWriter(writer, request)
+		s.localReverseProxy(target).ServeHTTP(compressing, request)
+		// Not deferred: when a response is cut off the proxy panics, and the
+		// body must stay unfinished.
+		compressing.finish()
 	})
 
 	server := &http.Server{

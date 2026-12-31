@@ -9,6 +9,8 @@
     "reserved-subdomains",
     "cloudflare-api-token",
     "custom-reverse-proxy",
-    "github-oauth-app"
+    "custom-domains",
+    "github-oauth-app",
+    "google-oauth-app"
   ]
 }

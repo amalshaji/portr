@@ -1,6 +1,7 @@
 package clientconfig
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
@@ -321,9 +322,11 @@ type Config struct {
 	UseLocalHost                    bool                `yaml:"use_localhost"`
 	Debug                           bool                `yaml:"debug"`
 	UseVite                         bool                `yaml:"use_vite"`
+	DashboardHost                   string              `yaml:"dashboard_host"`
 	DashboardPort                   int                 `yaml:"dashboard_port"`
 	DisableDashboard                bool                `yaml:"disable_dashboard"`
 	EnableRequestLogging            *bool               `yaml:"enable_request_logging"`
+	DisableCompression              bool                `yaml:"disable_compression"`
 	RedactHeaders                   []string            `yaml:"redact_headers"`
 	ConnectionLogRetentionDays      int                 `yaml:"connection_log_retention_days"`
 	HealthCheckInterval             int                 `yaml:"health_check_interval"`
@@ -356,16 +359,16 @@ func (c *Config) SetDefaults() {
 		c.Transport = TransportSSH
 	}
 
+	if c.DashboardHost == "" {
+		c.DashboardHost = DefaultDashboardHost
+	}
+
 	if c.DashboardPort == 0 {
 		c.DashboardPort = DefaultDashboardPort
 	}
 
 	if c.HealthCheckInterval == 0 {
 		c.HealthCheckInterval = 3
-	}
-
-	if c.HealthCheckMaxRetries == 0 {
-		c.HealthCheckMaxRetries = 10
 	}
 
 	if c.EnableRequestLogging == nil {
@@ -592,12 +595,22 @@ func (c Config) GetAdminAddress() string {
 	return protocol + "://" + c.ServerUrl
 }
 
+// DashboardListenAddress is where the inspector listens, on this computer only
+// unless the config says otherwise.
+func (c Config) DashboardListenAddress() string {
+	return net.JoinHostPort(cmp.Or(c.DashboardHost, DefaultDashboardHost), strconv.Itoa(c.DashboardPort))
+}
+
 func (c Config) GetDashboardAddress() string {
 	if c.DisableDashboard {
 		return ""
 	}
 
-	return fmt.Sprintf("http://localhost:%d", c.DashboardPort)
+	host := c.DashboardHost
+	if ip := net.ParseIP(host); host == "" || ip != nil && (ip.IsUnspecified() || ip.Equal(net.IPv4(127, 0, 0, 1))) {
+		host = "localhost"
+	}
+	return "http://" + net.JoinHostPort(host, strconv.Itoa(c.DashboardPort))
 }
 
 func (c Config) GetDashboardDisableLabel() string {
@@ -616,10 +629,15 @@ type ClientConfig struct {
 	Transport                       Transport
 	SecretKey                       string
 	ConnectionID                    string
+	PreviousConnectionID            string   // the connection to continue on after a drop
+	PublicURL                       string   // http tunnel address sent by the server
+	PublicHost                      string   // tcp tunnel host sent by the server
+	CustomURLs                      []string // the team's own addresses for the same http tunnel
 	Tunnel                          Tunnel
 	UseLocalHost                    bool
 	Debug                           bool
 	EnableRequestLogging            bool
+	DisableCompression              bool
 	RedactHeaders                   []string
 	HealthCheckInterval             int
 	HealthCheckMaxRetries           int
@@ -646,6 +664,7 @@ func (c *Config) ClientConfigForTunnel(tunnel Tunnel) ClientConfig {
 		UseLocalHost:                    c.UseLocalHost,
 		Debug:                           c.Debug,
 		EnableRequestLogging:            *c.EnableRequestLogging,
+		DisableCompression:              c.DisableCompression,
 		RedactHeaders:                   c.redactHeadersForTunnel(tunnel),
 		HealthCheckInterval:             c.HealthCheckInterval,
 		HealthCheckMaxRetries:           c.HealthCheckMaxRetries,
@@ -670,9 +689,15 @@ func (c *Config) redactHeadersForTunnel(tunnel Tunnel) []string {
 	return append(names, "Authorization")
 }
 
-const DefaultDashboardPort = 7777
+const (
+	DefaultDashboardHost = "127.0.0.1"
+	DefaultDashboardPort = 7777
+)
 
 func (c *ClientConfig) GetHttpTunnelAddr() string {
+	if c.PublicURL != "" {
+		return c.PublicURL
+	}
 	protocol := "http"
 	if !c.UseLocalHost {
 		protocol = "https"
@@ -686,8 +711,11 @@ func (c *ClientConfig) GetStubTunnelAddr() string {
 }
 
 func (c *ClientConfig) GetTcpTunnelAddr() string {
-	split := strings.Split(c.TunnelUrl, ":")
-	return split[0] + ":" + fmt.Sprint(c.Tunnel.RemotePort)
+	host := c.PublicHost
+	if host == "" {
+		host, _, _ = strings.Cut(c.TunnelUrl, ":")
+	}
+	return host + ":" + fmt.Sprint(c.Tunnel.RemotePort)
 }
 
 func (c *ClientConfig) GetTunnelAddr() string {

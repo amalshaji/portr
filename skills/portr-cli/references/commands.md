@@ -13,6 +13,7 @@ This file mirrors the CLI surface for quick lookup. The skill body contains the 
 | Command | Purpose | Key flags and args |
 | --- | --- | --- |
 | `portr help [command]` | Show general or command-specific help. | command name as optional positional arg |
+| `portr auth login` | Connect this machine by approving it in the browser. | `--remote`, `-r` defaults to the server in the config, or `app.portr.dev` |
 | `portr auth set` | Configure client auth from a Portr server/admin UI token. | `--token`, `-t`; `--remote`, `-r` |
 | `portr admin users add <email>` | Add a user to a team. | `--team <slug>` defaults to `default-team`; `--role member\|admin` defaults to `member` |
 | `portr config edit` | Open the default config file in the OS editor. | none |
@@ -27,7 +28,7 @@ This file mirrors the CLI surface for quick lookup. The skill body contains the 
 
 ## Config Keys
 
-- Global: `server_url`, `ssh_url`, `tunnel_url`, `secret_key`, `use_localhost`, `debug`, `use_vite`, `dashboard_host`, `dashboard_port`, `disable_dashboard`, `enable_request_logging`, `connection_log_retention_days`, `health_check_interval`, `health_check_max_retries`, `disable_tui`, `disable_update_check`, `insecure_skip_host_key_verification`, `groups`.
+- Global: `server_url`, `ssh_url`, `tunnel_url`, `secret_key`, `use_localhost`, `debug`, `use_vite`, `dashboard_host`, `dashboard_port`, `disable_dashboard`, `enable_request_logging`, `disable_compression`, `connection_log_retention_days`, `health_check_interval`, `health_check_max_retries`, `disable_tui`, `disable_update_check`, `insecure_skip_host_key_verification`, `groups`.
 - Tunnel: `name`, `type`, `host`, `port`, `subdomain`, `pool_size`, `response_format`, `response_tmpl`, `response_tmpl_file`.
 
 ## Team Administration

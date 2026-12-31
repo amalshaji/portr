@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -154,10 +155,25 @@ func TestServerRequiresBearerTokenWhenConfigured(t *testing.T) {
 	}
 }
 
+func TestServerWithoutTokenRefusesWebsites(t *testing.T) {
+	for name, header := range map[string]string{"Origin": "https://example.com", "Sec-Fetch-Site": "cross-site"} {
+		service := &fakeTunnelService{}
+		req := newRequest(t, http.MethodPost, "/api/v1/tunnels", strings.NewReader("Type=tcp&Port=5432"))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set(name, header)
+
+		resp := doRequest(t, NewServer(service, "").App(), req)
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusForbidden {
+			t.Fatalf("%s: expected forbidden status, got %d", name, resp.StatusCode)
+		}
+	}
+}
+
 func newRequest(t *testing.T, method, target string, body io.Reader) *http.Request {
 	t.Helper()
 
-	req, err := http.NewRequest(method, target, body)
+	req, err := http.NewRequest(method, "http://localhost"+target, body)
 	if err != nil {
 		t.Fatalf("failed to build request: %v", err)
 	}

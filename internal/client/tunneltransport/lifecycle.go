@@ -5,10 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"math/rand/v2"
+	"strings"
 	"sync/atomic"
 	"time"
 
 	"github.com/amalshaji/portr/internal/client/tui"
+	"github.com/amalshaji/portr/internal/client/tunnel"
+	"github.com/amalshaji/portr/internal/constants"
 	"github.com/charmbracelet/log"
 )
 
@@ -54,7 +57,61 @@ func reconnectBackoff(attempt int) time.Duration {
 		attempt = 5
 	}
 	base := time.Second * time.Duration(1<<(attempt-1))
-	return base + time.Duration(rand.IntN(500))*time.Millisecond
+	// Spread clients out, so they do not all return at once after an outage.
+	return base + rand.N(base/2)
+}
+
+// pausedRetry is how often a client asks whether its team's pause is over. A
+// pause can last for weeks.
+const pausedRetry = time.Minute
+
+func isPaused(err error) bool {
+	var paused pausedError
+	return errors.As(err, &paused)
+}
+
+func reconnectDelay(attempt int, err error) time.Duration {
+	if isPaused(err) {
+		return pausedRetry + rand.N(pausedRetry/2)
+	}
+	return reconnectBackoff(attempt)
+}
+
+// maxRefusals is how many times in a row the server may refuse a reconnect
+// before the client gives up. A few retries are needed because the server can
+// hold the subdomain until it notices that the old connection is gone.
+const maxRefusals = 10
+
+// reconnectPolicy decides when to stop reconnecting. By default an outage never
+// ends the tunnel, and neither does a pause of the team; only repeated refusals
+// for other reasons do.
+type reconnectPolicy struct {
+	maxRetries int // 0 means no limit
+	refusals   int
+}
+
+func (p *reconnectPolicy) giveUp(attempt int, err error) bool {
+	if p.maxRetries > 0 {
+		return attempt >= p.maxRetries
+	}
+	var refused refusedError
+	if !errors.As(err, &refused) || isPaused(err) {
+		p.refusals = 0
+		return false
+	}
+	p.refusals++
+	return p.refusals >= maxRefusals
+}
+
+// refusalReason is why the server refused the tunnel. It is empty for an
+// outage, which says nothing that the person can act on.
+func refusalReason(err error) string {
+	var refused refusedError
+	var refusedTunnel *tunnel.RefusedError
+	if errors.As(err, &refused) || errors.As(err, &refusedTunnel) {
+		return strings.TrimPrefix(err.Error(), "server error: ")
+	}
+	return ""
 }
 
 func (s *Client) startError(err error) error {
@@ -102,10 +159,6 @@ func (s *Client) Start(ctx context.Context) error {
 	}
 	s.announceTransportReady(true)
 
-	maxRetries := s.config.HealthCheckMaxRetries
-	if maxRetries < 1 {
-		maxRetries = 1
-	}
 	for {
 		err = s.monitorTransport(lifecycleCtx, transport)
 		s.clearTransport(transport)
@@ -115,6 +168,8 @@ func (s *Client) Start(ctx context.Context) error {
 		}
 		s.announceTransportLost(err)
 
+		policy := reconnectPolicy{maxRetries: s.config.HealthCheckMaxRetries}
+		var reported string
 		for attempt := 1; ; attempt++ {
 			transport, err = s.establishWithTimeout(lifecycleCtx)
 			if err == nil && s.installTransport(lifecycleCtx, transport) {
@@ -127,10 +182,14 @@ func (s *Client) Start(ctx context.Context) error {
 			if s.config.Debug {
 				s.logDebug(fmt.Sprintf("Failed to reconnect tunnel transport (attempt %d)", attempt), err)
 			}
-			if attempt >= maxRetries {
+			if reason := refusalReason(err); reason != "" && reason != reported {
+				reported = reason
+				s.announceRefusal(err, reason)
+			}
+			if policy.giveUp(attempt, err) {
 				return fmt.Errorf("failed to reconnect tunnel '%s' after %d attempts: %w", s.config.Tunnel.DisplayName(), attempt, err)
 			}
-			if !waitForReconnect(lifecycleCtx, reconnectBackoff(attempt)) {
+			if !waitForReconnect(lifecycleCtx, reconnectDelay(attempt, err)) {
 				return nil
 			}
 		}
@@ -174,7 +233,7 @@ func (s *Client) monitorTransport(ctx context.Context, transport tunnelSession) 
 	for {
 		select {
 		case <-ctx.Done():
-			_ = transport.Close()
+			_ = stopSession(transport)
 			<-serveErr
 			return errClientShuttingDown
 		case err := <-serveErr:
@@ -199,6 +258,12 @@ func (s *Client) announceTransportReady(initial bool) {
 			s.tui.Send(tui.AddTunnelMsg{Config: &cfg.Tunnel, ClientConfig: &cfg, Healthy: true})
 		} else if !cfg.DisableTerminalLogs {
 			fmt.Printf("✅ Tunnel started: %s → %s\n", cfg.Tunnel.GetLocalAddr(), cfg.GetTunnelAddr())
+			for _, url := range cfg.CustomURLs {
+				fmt.Printf("   Also at %s\n", url)
+			}
+			if cfg.Tunnel.Type == constants.Tcp {
+				fmt.Printf("⚠️  %s\n", tui.TCPWarning)
+			}
 		}
 		s.emitEvent(EventStarted, nil)
 	} else {
@@ -222,6 +287,17 @@ func (s *Client) announceTransportLost(err error) {
 		s.tui.Send(tui.UpdateHealthMsg{Port: cfg.Tunnel.StatusKey(), Healthy: false})
 	} else if !cfg.DisableTerminalLogs {
 		fmt.Printf("❌ Tunnel unhealthy: %s (attempting reconnect)\n", cfg.GetTunnelAddr())
+	}
+	s.emitEvent(EventUnhealthy, err)
+}
+
+// announceRefusal says why a tunnel does not come back. The client keeps
+// trying, because the reason can go away, such as a plan that is full.
+func (s *Client) announceRefusal(err error, reason string) {
+	if s.tui != nil {
+		s.tui.Send(tui.UpdateHealthMsg{Port: s.config.Tunnel.StatusKey(), Healthy: false, Reason: reason})
+	} else if !s.config.DisableTerminalLogs {
+		fmt.Printf("❌ %s: %s\n", s.config.Tunnel.DisplayName(), reason)
 	}
 	s.emitEvent(EventUnhealthy, err)
 }

@@ -1,9 +1,6 @@
 package auth
 
 import (
-	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"net/mail"
 	"strings"
@@ -12,27 +9,23 @@ import (
 	"github.com/amalshaji/portr/internal/server/admin/models"
 	"github.com/amalshaji/portr/internal/server/admin/services"
 	serverConfig "github.com/amalshaji/portr/internal/server/config"
+	"github.com/amalshaji/portr/internal/server/support"
 	"github.com/charmbracelet/log"
 	"github.com/gofiber/fiber/v2"
 	"github.com/gofiber/fiber/v2/middleware/session"
-	"golang.org/x/oauth2"
 	"gorm.io/gorm"
 )
-
-type githubOAuthService interface {
-	IsEnabled() bool
-	GetAuthURL(state string) string
-	ExchangeCode(ctx context.Context, code string) (*oauth2.Token, error)
-	GetUser(ctx context.Context, token *oauth2.Token) (*services.GitHubUser, error)
-	GetVerifiedEmail(ctx context.Context, token *oauth2.Token, publicEmail string) (string, error)
-}
 
 type Handler struct {
 	db            *gorm.DB
 	store         *session.Store
 	githubService githubOAuthService
+	googleService googleOAuthService
 	config        *serverConfig.AdminConfig
 	loginLimit    *loginLimit
+	mailer        services.Mailer
+	codes         *services.LoginCodeService
+	codeLimit     *codeLimit
 }
 
 func NewHandler(db *gorm.DB, store *session.Store, cfg *serverConfig.AdminConfig) *Handler {
@@ -41,12 +34,21 @@ func NewHandler(db *gorm.DB, store *session.Store, cfg *serverConfig.AdminConfig
 		githubService = service
 	}
 
+	var googleService googleOAuthService
+	if service := services.NewGoogleService(cfg); service != nil {
+		googleService = service
+	}
+
 	return &Handler{
 		db:            db,
 		store:         store,
 		githubService: githubService,
+		googleService: googleService,
 		config:        cfg,
 		loginLimit:    newLoginLimit(),
+		mailer:        services.NewMailer(cfg),
+		codes:         services.NewLoginCodeService(db),
+		codeLimit:     newCodeLimit(),
 	}
 }
 
@@ -57,7 +59,7 @@ type LoginInput struct {
 
 func safeNextPath(raw string) (string, bool) {
 	path := strings.TrimSpace(raw)
-	if path == "" || !strings.HasPrefix(path, "/") || strings.HasPrefix(path, "//") {
+	if path == "" || !strings.HasPrefix(path, "/") || strings.HasPrefix(path, "//") || strings.Contains(path, "\\") {
 		return "", false
 	}
 
@@ -81,10 +83,23 @@ func (h *Handler) GetAuthConfig(c *fiber.Ctx) error {
 
 	githubEnabled := h.githubService != nil && h.githubService.IsEnabled()
 
+	// The sign-up page names the lowest price. It can do without it.
+	var lowestPrice int
+	if h.config.BillingEnabled() {
+		if err := h.db.Model(&models.Plan{}).Select("COALESCE(MIN(monthly_price), 0)").Scan(&lowestPrice).Error; err != nil {
+			log.Error("Failed to load the lowest plan price", "error", err)
+		}
+	}
+
 	return c.JSON(fiber.Map{
 		"is_first_signup":     userCount == 0 && !h.config.Hosted,
 		"github_auth_enabled": githubEnabled,
+		"google_auth_enabled": h.googleService != nil,
+		"password_enabled":    !h.config.Hosted,
 		"hosted":              h.config.Hosted,
+		"billing_enabled":     h.config.BillingEnabled(),
+		"support_email":       support.Email(),
+		"lowest_price":        lowestPrice,
 	})
 }
 
@@ -196,7 +211,7 @@ func (h *Handler) Login(c *fiber.Ctx) error {
 	}
 	h.loginLimit.succeeded(network, input.Email)
 
-	if err := h.startSession(c, user.ID); err != nil {
+	if err := h.startSession(c, user.ID, ""); err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
 			"error": "Failed to create session",
 		})
@@ -207,8 +222,13 @@ func (h *Handler) Login(c *fiber.Ctx) error {
 	})
 }
 
-func (h *Handler) startSession(c *fiber.Ctx, userID uint) error {
+// startSession signs the user in. provedEmail is the address that signing in
+// showed to be theirs today, if any.
+func (h *Handler) startSession(c *fiber.Ctx, userID uint, provedEmail string) error {
 	session := models.NewSession(userID)
+	if provedEmail != "" {
+		session.Prove(provedEmail)
+	}
 	if err := h.db.Create(session).Error; err != nil {
 		return err
 	}
@@ -244,138 +264,4 @@ func (h *Handler) Logout(c *fiber.Ctx) error {
 	middleware.ClearSessionCookies(c)
 
 	return c.SendStatus(fiber.StatusOK)
-}
-
-func (h *Handler) GitHubLogin(c *fiber.Ctx) error {
-	if h.githubService == nil || !h.githubService.IsEnabled() {
-		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
-			"error": "GitHub authentication is not enabled",
-		})
-	}
-
-	// Generate state parameter for CSRF protection
-	state, err := generateRandomString(32)
-	if err != nil {
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
-			"error": "Failed to generate state",
-		})
-	}
-
-	// Store state in session for verification
-	sess, err := h.store.Get(c)
-	if err != nil {
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
-			"error": "Failed to get session",
-		})
-	}
-	sess.Set("oauth_state", state)
-	if err := sess.Save(); err != nil {
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
-			"error": "Failed to save session",
-		})
-	}
-
-	// Handle next URL parameter for post-login redirect
-	if nextURL, ok := safeNextPath(c.Query("next")); ok {
-		sess.Set("portr_next_url", nextURL)
-		if err := sess.Save(); err != nil {
-			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
-				"error": "Failed to save session",
-			})
-		}
-	}
-
-	authURL := h.githubService.GetAuthURL(state)
-
-	// Return redirect response like Python implementation
-	return c.Redirect(authURL, fiber.StatusFound)
-}
-
-func (h *Handler) GitHubCallback(c *fiber.Ctx) error {
-	if h.githubService == nil || !h.githubService.IsEnabled() {
-		return c.Redirect("/?code=github-disabled", fiber.StatusFound)
-	}
-
-	// Verify state parameter
-	sess, err := h.store.Get(c)
-	if err != nil {
-		return c.Redirect("/?code=invalid-session", fiber.StatusFound)
-	}
-
-	storedState := sess.Get("oauth_state")
-	if storedState == nil || storedState != c.Query("state") {
-		return c.Redirect("/?code=invalid-state", fiber.StatusFound)
-	}
-
-	// Clear the state from session
-	sess.Delete("oauth_state")
-
-	// Get authorization code
-	code := c.Query("code")
-	if code == "" {
-		return c.Redirect("/?code=no-code", fiber.StatusFound)
-	}
-
-	// Exchange code for token
-	ctx := context.Background()
-	token, err := h.githubService.ExchangeCode(ctx, code)
-	if err != nil {
-		log.Error("Failed to exchange GitHub code", "error", err)
-		return c.Redirect("/?code=token-exchange-failed", fiber.StatusFound)
-	}
-
-	// Get user info from GitHub
-	githubUser, err := h.githubService.GetUser(ctx, token)
-	if err != nil {
-		log.Error("Failed to get GitHub user", "error", err)
-		return c.Redirect("/?code=user-fetch-failed", fiber.StatusFound)
-	}
-
-	loginResult, err := newGitHubLoginResolver(h.db, h.config.Hosted).resolve(ctx, h.githubService, githubUser, token)
-	if err != nil {
-		var deniedErr githubLoginDeniedError
-		if errors.As(err, &deniedErr) {
-			return c.Redirect("/?code="+deniedErr.Code(), fiber.StatusFound)
-		}
-		var verificationErr githubEmailVerificationError
-		if errors.As(err, &verificationErr) {
-			log.Error("Failed to get verified GitHub email", "error", err)
-			return c.Redirect("/?code=email-verification-failed", fiber.StatusFound)
-		}
-
-		log.Error("Database error during GitHub login", "error", err)
-		return c.Redirect("/?code=database-error", fiber.StatusFound)
-	}
-
-	if err := h.startSession(c, loginResult.User.ID); err != nil {
-		return c.Redirect("/?code=session-creation-failed", fiber.StatusFound)
-	}
-
-	// Get next URL or default redirect
-	nextURL := sess.Get("portr_next_url")
-	sess.Delete("portr_next_url")
-	sess.Save()
-
-	if nextURL != nil {
-		if nextURLStr, ok := nextURL.(string); ok {
-			if safePath, ok := safeNextPath(nextURLStr); ok {
-				return c.Redirect(safePath, fiber.StatusFound)
-			}
-		}
-	}
-
-	if loginResult.RedirectTeamSlug != "" {
-		return c.Redirect("/"+loginResult.RedirectTeamSlug+"/overview", fiber.StatusFound)
-	}
-
-	return c.Redirect(h.landingPath(loginResult.User.ID), fiber.StatusFound)
-}
-
-// generateRandomString generates a random string of the specified length
-func generateRandomString(length int) (string, error) {
-	bytes := make([]byte, length)
-	if _, err := rand.Read(bytes); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(bytes), nil
 }

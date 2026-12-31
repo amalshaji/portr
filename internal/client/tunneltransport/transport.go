@@ -24,6 +24,14 @@ type tunnelSession interface {
 	Close() error
 }
 
+// stopSession closes a session whose tunnel ends on purpose.
+func stopSession(session tunnelSession) error {
+	if stopper, ok := session.(interface{ Stop() error }); ok {
+		return stopper.Stop()
+	}
+	return session.Close()
+}
+
 type connectSession func(context.Context, config.ClientConfig, string) (tunnelSession, error)
 
 func connectorFor(transport config.Transport) connectSession {

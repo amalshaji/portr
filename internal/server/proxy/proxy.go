@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/amalshaji/portr/internal/server/config"
+	"github.com/amalshaji/portr/internal/server/netutil"
 	"github.com/amalshaji/portr/internal/utils"
 	"github.com/charmbracelet/log"
 )
@@ -27,12 +28,45 @@ type Proxy struct {
 	server    *http.Server
 	transport *http.Transport
 	tunnel    TunnelBackend
+	requests  *netutil.Limits
+	teams     map[string]uint // subdomain -> team of its backends
+
+	drops    drops
+	waiting  waitingRoom
+	stopping chan struct{} // closed when the server shuts down
+	stopOnce sync.Once
+
+	// Visitors decides who may open a tunnel. Nil lets everyone in.
+	Visitors Visitors
+	// Domains knows the addresses that customers brought. Nil serves none.
+	Domains CustomDomains
+}
+
+// CertificateCheckPath is where the web server in front of Portr asks, with
+// ?domain=, whether it may get a certificate for a name.
+const CertificateCheckPath = "/_portr/certificate-check"
+
+type CustomDomains interface {
+	Find(domain string) (teamID uint, subdomain string, ok bool)
+	MayHaveCertificate(ctx context.Context, domain string) (bool, error)
+}
+
+// Visitors answers a visitor who may not open the tunnel and returns nil, or
+// returns the request to pass on.
+type Visitors interface {
+	Admit(w http.ResponseWriter, r *http.Request, subdomain string, teamID uint) (admitted *http.Request, done func())
 }
 
 type TunnelBackend interface {
 	Endpoint() string
 	Handler() http.Handler
 	HasHTTPBackend(string) bool
+	// HTTPReady reports whether a client of the subdomain can take a request now.
+	HTTPReady(string) bool
+	HTTPTeam(string) (uint, bool)
+	// OnHTTPEnd sets what to call when the last client of a subdomain is gone.
+	// dropped is false if the tunnel was stopped on purpose.
+	OnHTTPEnd(func(subdomain string, teamID uint, dropped bool))
 	ServeHTTPStream(string, http.ResponseWriter, *http.Request)
 }
 
@@ -57,7 +91,10 @@ func New(config *config.Config) *Proxy {
 		config:    config,
 		routes:    make(map[string][]string),
 		rrIdx:     make(map[string]int),
+		teams:     make(map[string]uint),
 		transport: transport,
+		requests:  netutil.NewLimits("requests at once", config.MaxHTTPRequests),
+		stopping:  make(chan struct{}),
 	}
 	p.server = &http.Server{
 		Addr:              p.GetServerAddr(),
@@ -71,6 +108,7 @@ func New(config *config.Config) *Proxy {
 
 func (p *Proxy) SetTunnelBackend(backend TunnelBackend) {
 	p.tunnel = backend
+	backend.OnHTTPEnd(p.drops.ended)
 }
 
 func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -79,6 +117,25 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p.handleRequest(w, r)
+}
+
+// SetTeam records whose tunnel serves a subdomain, until its last backend goes.
+func (p *Proxy) SetTeam(subdomain string, teamID uint) {
+	p.lock.Lock()
+	defer p.lock.Unlock()
+	p.teams[subdomain] = teamID
+}
+
+func (p *Proxy) teamOf(subdomain string) (uint, bool) {
+	if p.tunnel != nil {
+		if teamID, ok := p.tunnel.HTTPTeam(subdomain); ok {
+			return teamID, true
+		}
+	}
+	p.lock.RLock()
+	defer p.lock.RUnlock()
+	teamID, ok := p.teams[subdomain]
+	return teamID, ok
 }
 
 // AddBackend adds a backend to a subdomain, creating the subdomain entry if needed.
@@ -100,8 +157,10 @@ func (p *Proxy) AddBackend(src, dst string) error {
 	return nil
 }
 
-// RemoveBackend removes a single backend from a subdomain. If it is the last backend, the subdomain is removed.
-func (p *Proxy) RemoveBackend(src, dst string) error {
+// RemoveBackend removes a single backend from a subdomain. If it is the last
+// backend, the subdomain is removed. dropped says that nobody asked for it, so
+// the backend may soon be back.
+func (p *Proxy) RemoveBackend(src, dst string, dropped bool) error {
 	p.lock.Lock()
 	defer p.lock.Unlock()
 
@@ -121,8 +180,10 @@ func (p *Proxy) RemoveBackend(src, dst string) error {
 	}
 	list = append(list[:idx], list[idx+1:]...)
 	if len(list) == 0 {
+		p.drops.ended(src, p.teams[src], dropped)
 		delete(p.routes, src)
 		delete(p.rrIdx, src)
+		delete(p.teams, src)
 		return nil
 	}
 	p.routes[src] = list
@@ -140,6 +201,38 @@ func unregisteredSubdomainError(w http.ResponseWriter, subdomain string) {
 	w.Write([]byte(utils.UnregisteredSubdomain(subdomain)))
 }
 
+// noTunnelOnDomainError is for visitors of a customer's own address. They don't
+// need to know which subdomain is behind it.
+func noTunnelOnDomainError(w http.ResponseWriter) {
+	w.Header().Set("X-Portr-Error", "true")
+	w.Header().Set("X-Portr-Error-Reason", "unregistered-subdomain")
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(http.StatusNotFound)
+	_, _ = w.Write([]byte(utils.NoticePage("Nothing is open here right now", "The tunnel for this address is not running.", "", "")))
+}
+
+const (
+	websiteURL = "https://portr.dev"
+	docsURL    = websiteURL + "/docs"
+)
+
+// serveRoot answers on the tunnel domain itself, which is not a tunnel.
+func (p *Proxy) serveRoot(w http.ResponseWriter, r *http.Request) {
+	if p.config.Admin.Hosted {
+		http.Redirect(w, r, websiteURL, http.StatusFound)
+		return
+	}
+	// Anything but opening the page is meant for a tunnel, so it must not look
+	// like it worked.
+	status := http.StatusNotFound
+	if r.URL.Path == "/" && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
+		status = http.StatusOK
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(status)
+	_, _ = w.Write([]byte(utils.NoticePage("This is a Portr tunnel server", "Tunnels run on subdomains of this address.", docsURL, "Read the docs")))
+}
+
 func connectionLostError(w http.ResponseWriter) {
 	w.Header().Set("X-Portr-Error", "true")
 	w.Header().Set("X-Portr-Error-Reason", "connection-lost")
@@ -147,19 +240,90 @@ func connectionLostError(w http.ResponseWriter) {
 	w.Write([]byte(utils.ConnectionLost()))
 }
 
-func (p *Proxy) handleRequest(w http.ResponseWriter, r *http.Request) {
-	subdomain := p.config.ExtractSubdomain(r.Host)
+func tooManyRequestsError(w http.ResponseWriter) {
+	w.Header().Set("X-Portr-Error", "true")
+	w.Header().Set("X-Portr-Error-Reason", "tunnel-busy")
+	w.Header().Set("Retry-After", "1")
+	http.Error(w, "This tunnel is handling too many requests. Try again in a moment.", http.StatusServiceUnavailable)
+}
 
-	if r.Header.Get("X-Portr-Ping-Request") == "true" {
-		if p.hasHTTPBackend(subdomain) {
-			w.WriteHeader(http.StatusOK)
+func (p *Proxy) handleRequest(w http.ResponseWriter, r *http.Request) {
+	if strings.EqualFold(r.Host, p.config.TunnelDomain) {
+		p.serveRoot(w, r)
+		return
+	}
+	subdomain, ok := p.config.TunnelSubdomain(r.Host)
+	var customTeam uint
+	isCustom := false
+	if !ok {
+		if p.Domains != nil {
+			customTeam, subdomain, isCustom = p.Domains.Find(hostname(r.Host))
+		}
+		if !isCustom {
+			if p.isCertificateCheck(r) {
+				p.checkCertificate(w, r)
+				return
+			}
+			unregisteredSubdomainError(w, r.Host)
 			return
 		}
+	}
+
+	var release func()
+	if r.Header.Get("X-Portr-Ping-Request") != "true" {
+		var result waitResult
+		r, release, result = p.awaitTunnel(w, r, subdomain, customTeam)
+		switch result {
+		case waitBusy:
+			tooManyRequestsError(w)
+			return
+		case waitTryAgain:
+			reconnectingError(w)
+			return
+		case waitVisitorLeft:
+			return
+		}
+		if release != nil {
+			defer release()
+		}
+	}
+
+	// Only names with a tunnel are counted, so made-up names use no memory.
+	teamID, hasTeam := p.teamOf(subdomain)
+	if isCustom && (!p.hasHTTPBackend(subdomain) || !hasTeam || teamID != customTeam) {
+		noTunnelOnDomainError(w)
+		return
+	}
+	if !p.hasHTTPBackend(subdomain) {
 		unregisteredSubdomainError(w, subdomain)
 		return
 	}
+	if r.Header.Get("X-Portr-Ping-Request") == "true" {
+		w.WriteHeader(http.StatusOK)
+		return
+	}
+	if p.Visitors != nil {
+		if !hasTeam {
+			unregisteredSubdomainError(w, subdomain)
+			return
+		}
+		admitted, done := p.Visitors.Admit(w, r, subdomain, teamID)
+		if admitted == nil {
+			return
+		}
+		defer done()
+		r = admitted
+	}
+	if release == nil {
+		if release, ok = p.requests.Acquire(subdomain); !ok {
+			tooManyRequestsError(w)
+			return
+		}
+		defer release()
+	}
 
 	if p.tunnel != nil && p.tunnel.HasHTTPBackend(subdomain) {
+		enableFullDuplex(w)
 		p.tunnel.ServeHTTPStream(subdomain, w, r)
 		return
 	}
@@ -185,7 +349,55 @@ func (p *Proxy) handleRequest(w http.ResponseWriter, r *http.Request) {
 		}
 		connectionLostError(res)
 	}
+	enableFullDuplex(w)
 	proxy.ServeHTTP(w, r)
+}
+
+// hostname returns the name in a Host header, as custom domains are saved.
+func hostname(host string) string {
+	if name, _, err := net.SplitHostPort(host); err == nil {
+		host = name
+	}
+	return strings.TrimSuffix(strings.ToLower(host), ".")
+}
+
+// isCertificateCheck reports whether the web server on this machine asks, and
+// not a visitor. Visitors' requests arrive with a header that it adds.
+func (p *Proxy) isCertificateCheck(r *http.Request) bool {
+	return p.Domains != nil && r.Method == http.MethodGet && r.URL.Path == CertificateCheckPath &&
+		len(r.Header["X-Forwarded-For"]) == 0 && !p.isOwnName(r.Host)
+}
+
+// isOwnName reports whether Portr itself is reached at host.
+func (p *Proxy) isOwnName(host string) bool {
+	_, isTunnel := p.config.TunnelSubdomain(host)
+	return isTunnel || strings.EqualFold(host, p.config.Domain) || strings.EqualFold(host, p.config.TunnelDomain)
+}
+
+func (p *Proxy) checkCertificate(w http.ResponseWriter, r *http.Request) {
+	name := strings.ToLower(r.URL.Query().Get("domain"))
+	if name == "" || p.isOwnName(name) {
+		http.Error(w, "not a custom domain", http.StatusForbidden)
+		return
+	}
+	allowed, err := p.Domains.MayHaveCertificate(r.Context(), name)
+	switch {
+	case err != nil:
+		log.Error("Failed to check whether a domain may have a certificate", "domain", name, "error", err)
+		http.Error(w, "try again later", http.StatusServiceUnavailable)
+	case !allowed:
+		http.Error(w, "not a custom domain", http.StatusForbidden)
+	default:
+		w.WriteHeader(http.StatusOK)
+	}
+}
+
+// enableFullDuplex keeps the request body open after the response starts.
+// Otherwise net/http closes it, and if the proxy has not seen the end of the
+// body yet, it drops the backend connection and the response is cut off.
+func enableFullDuplex(w http.ResponseWriter) {
+	// Writers without support keep the default behavior.
+	_ = http.NewResponseController(w).EnableFullDuplex()
 }
 
 func (p *Proxy) hasHTTPBackend(subdomain string) bool {
@@ -286,6 +498,7 @@ func (p *Proxy) Start() {
 const drainTimeout = 5 * time.Second
 
 func (p *Proxy) Shutdown(ctx context.Context) {
+	p.stopOnce.Do(func() { close(p.stopping) })
 	ctx, cancel := context.WithTimeout(ctx, drainTimeout)
 	defer cancel()
 

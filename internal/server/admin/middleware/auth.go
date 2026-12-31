@@ -3,6 +3,7 @@ package middleware
 import (
 	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 	"time"
 
@@ -30,6 +31,12 @@ func (m *AuthMiddleware) RequireAuth(c *fiber.Ctx) error {
 	return c.Next()
 }
 
+// OptionalAuth loads the user when someone is signed in.
+func (m *AuthMiddleware) OptionalAuth(c *fiber.Ctx) error {
+	_ = m.checkAuth(c)
+	return c.Next()
+}
+
 func (m *AuthMiddleware) RequireAPIAuth(c *fiber.Ctx) error {
 	authorization := strings.Fields(c.Get("Authorization"))
 	if len(authorization) != 2 || !strings.EqualFold(authorization[0], "Bearer") || authorization[1] == "" {
@@ -46,17 +53,45 @@ func (m *AuthMiddleware) RequireAPIAuth(c *fiber.Ctx) error {
 	return c.Next()
 }
 
+// ConnectPath is the page where someone proves with an emailed code that an
+// existing account is theirs.
+const ConnectPath = "/link-account"
+
+// SignUpPath is the sign-in page worded for new people.
+const SignUpPath = "/signup"
+
+// InvitePath is the page that emailed team invites open.
+const InvitePath = "/invite"
+
+// ReportAbusePath is the page where anyone can report a tunnel.
+const ReportAbusePath = "/report-abuse"
+
+// CLILoginPath is the page that portr auth login opens.
+const CLILoginPath = "/cli/login"
+
+// opensSignedOut reports whether a page handles signing in by itself.
+func (m *AuthMiddleware) opensSignedOut(path string) bool {
+	switch path {
+	case "/", CLILoginPath:
+		return true
+	case SignUpPath, ConnectPath, InvitePath, ReportAbusePath:
+		return m.hosted
+	}
+	return false
+}
+
 func (m *AuthMiddleware) RequireAuthRedirect(c *fiber.Ctx) error {
 	err := m.checkAuth(c)
 	if err != nil {
-		if c.Path() != "/" {
-			return c.Redirect("/", fiber.StatusFound)
+		if !m.opensSignedOut(c.Path()) {
+			// Signing in leads back to the page they asked for.
+			return c.Redirect("/?next="+url.QueryEscape(c.OriginalURL()), fiber.StatusFound)
 		}
 		return c.Next()
 	}
 
 	// Handle no error
-	if c.Path() == "/" {
+	if c.Path() == "/" || (m.hosted && c.Path() == SignUpPath) {
 		// Get user from locals
 		user := GetCurrentUser(c)
 		if user == nil {

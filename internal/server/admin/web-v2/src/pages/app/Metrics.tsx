@@ -1,232 +1,471 @@
-import { useState, useEffect } from "react";
-import { useParams } from "react-router-dom";
-import { Globe, Shield, Users } from "lucide-react";
-import type { DashboardStats, SystemStats, ChartData } from "@/types";
-import { MetricsChart } from "@/components/MetricsChart";
-import Panel from "@/components/Panel";
-import { Skeleton } from "@/components/ui/skeleton";
-import { formatDuration } from "@/lib/humanize";
+import { useState } from "react"
+import { Link, useParams } from "react-router-dom"
+import BarChart from "@/components/BarChart"
+import LineChart from "@/components/LineChart"
+import SegmentedControl from "@/components/SegmentedControl"
+import ServerMetrics from "@/components/ServerMetrics"
+import Stats from "@/components/Stats"
+import RangeControl from "@/components/usage/RangeControl"
+import UsageAddress from "@/components/usage/UsageAddress"
+import UsagePanel from "@/components/usage/UsagePanel"
+import { Button } from "@/components/ui/button"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
+import { Skeleton } from "@/components/ui/skeleton"
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table"
+import { useTeamOverview } from "@/hooks/use-team-overview"
+import { useTeamPlan } from "@/hooks/use-team-plan"
+import { useUsage } from "@/hooks/use-usage"
+import { useUserStore } from "@/lib/store"
+import {
+  byteUnit,
+  dataText,
+  failsOften,
+  failureRate,
+  gigabytes,
+  periodLabel,
+  rangeText,
+  requestChange,
+  scaleFor,
+  type UsageNumbers,
+  type UsageRange,
+  type UsageReport,
+} from "@/lib/usage"
+import { cn } from "@/lib/utils"
+
+// Radix selects cannot have an empty value.
+const ALL = "all"
+
+function Totals({
+  report,
+  dataNote,
+}: {
+  report: UsageReport | null
+  dataNote: string
+}) {
+  const change = report && requestChange(report)
+  const total = report?.total
+  const items = [
+    {
+      label: "Requests",
+      value: total?.requests.toLocaleString(),
+      note:
+        change === null
+          ? "None in the time before"
+          : change === 0
+            ? "Same as before"
+            : `${change >= 0 ? "Up" : "Down"} ${Math.abs(change)}%`,
+    },
+    {
+      label: "Failed",
+      value: total && failureRate(total),
+      note: `${total?.failures.toLocaleString()} ${total?.failures === 1 ? "request" : "requests"}`,
+    },
+    {
+      label: "Typical response",
+      value: total && (total.typical_ms === null ? "None" : `${total.typical_ms} ms`),
+      note:
+        report?.before.typical_ms == null
+          ? "So far"
+          : `${report.before.typical_ms} ms before`,
+    },
+    {
+      label: "Data",
+      value: total && dataText(total.bytes),
+      note: dataNote,
+    },
+  ]
+
+  return (
+    <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border bg-border lg:grid-cols-4">
+      {items.map(({ label, value, note }) => (
+        <div key={label} className="bg-card px-5 py-4">
+          <dt className="text-sm text-muted-foreground">{label}</dt>
+          <dd className="mt-1 text-3xl font-semibold tracking-[-0.03em] tabular-nums max-sm:text-2xl">
+            {value ?? <Skeleton className="h-9 w-24" />}
+          </dd>
+          <dd className="mt-1 text-sm text-muted-foreground">
+            {report ? note : <Skeleton className="h-5 w-20" />}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  )
+}
+
+function Charts({
+  usage,
+  range,
+}: {
+  usage: ReturnType<typeof useUsage>
+  range: UsageRange
+}) {
+  const series = (
+    report: UsageReport,
+    value: (row: UsageNumbers) => number,
+  ) =>
+    report.rows.map((row) => ({
+      label: periodLabel(row.start ?? "", range),
+      value: value(row),
+    }))
+
+  return (
+    <div className="grid gap-6 lg:grid-cols-2">
+      <UsagePanel title="Requests" usage={usage}>
+        {(report) => (
+          <BarChart
+            title="Requests"
+            unit="requests"
+            data={series(report, (row) => row.requests)}
+          />
+        )}
+      </UsagePanel>
+      <UsagePanel title="Failed requests" usage={usage}>
+        {(report) => (
+          <BarChart
+            title="Failed requests"
+            unit="failed"
+            data={series(report, (row) => row.failures)}
+          />
+        )}
+      </UsagePanel>
+      <UsagePanel title="Response time" usage={usage}>
+        {(report) => {
+          const measured = report.rows.filter((row) => row.typical_ms !== null)
+          if (measured.length === 0) {
+            return (
+              <p className="flex h-60 items-center justify-center text-sm text-muted-foreground">
+                No responses in this period
+              </p>
+            )
+          }
+          const labels = new Map(
+            measured.map((row) => [
+              Date.parse(row.start ?? ""),
+              periodLabel(row.start ?? "", range),
+            ]),
+          )
+          const data = measured.map((row) => ({
+            time: Date.parse(row.start ?? ""),
+            value: row.typical_ms ?? 0,
+          }))
+          return (
+            <LineChart
+              title="Response time"
+              unit="ms"
+              max={scaleFor(
+                data.map((point) => point.value),
+                50,
+              )}
+              data={data}
+              label={(time) => labels.get(time) ?? ""}
+            />
+          )
+        }}
+      </UsagePanel>
+      <UsagePanel title="Data" usage={usage}>
+        {(report) => {
+          const unit = byteUnit(Math.max(...report.rows.map((row) => row.bytes)))
+          return (
+            <BarChart
+              title="Data"
+              unit={unit.name}
+              unitOnScale
+              data={series(report, (row) => row.bytes / unit.size)}
+            />
+          )
+        }}
+      </UsagePanel>
+    </div>
+  )
+}
+
+function Responses({ usage }: { usage: ReturnType<typeof useUsage> }) {
+  return (
+    <UsagePanel title="Responses" usage={usage}>
+      {({ total }) => {
+        const answered =
+          total.status_2xx +
+          total.status_3xx +
+          total.status_4xx +
+          total.status_5xx
+        const rows = [
+          { code: "2xx", meaning: "Worked", count: total.status_2xx },
+          { code: "3xx", meaning: "Sent elsewhere", count: total.status_3xx },
+          {
+            code: "4xx",
+            meaning: "Refused or not found",
+            count: total.status_4xx,
+          },
+          { code: "5xx", meaning: "Your app failed", count: total.status_5xx },
+        ]
+        if (total.requests > answered) {
+          rows.push({
+            code: "None",
+            meaning: "No answer",
+            count: total.requests - answered,
+          })
+        }
+        return (
+          <ul className="divide-y">
+            {rows.map(({ code, meaning, count }) => (
+              <li
+                key={code}
+                className="grid grid-cols-[44px_minmax(0,1fr)_auto] items-center gap-x-3 px-5 py-3 text-sm sm:grid-cols-[44px_170px_minmax(0,1fr)_72px]"
+              >
+                <span className="font-mono text-[13px]">{code}</span>
+                <span className="text-muted-foreground">{meaning}</span>
+                <span
+                  aria-hidden="true"
+                  className="h-2 max-sm:order-last max-sm:col-span-3 max-sm:mt-2"
+                >
+                  <span
+                    className="block h-full min-w-0.5 rounded-r-[4px] bg-foreground"
+                    style={{
+                      width: `${(count / (total.requests || 1)) * 100}%`,
+                    }}
+                  />
+                </span>
+                <span className="text-right font-medium tabular-nums">
+                  {count.toLocaleString()}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )
+      }}
+    </UsagePanel>
+  )
+}
+
+type BreakdownBy = "address" | "person"
+
+const breakdowns = [
+  { value: "address" as const, content: "By address" },
+  { value: "person" as const, content: "By person" },
+]
+
+function Breakdown({
+  team,
+  range,
+  baseDomain,
+}: {
+  team: string
+  range: UsageRange
+  baseDomain: string
+}) {
+  const [by, setBy] = useState<BreakdownBy>("address")
+  const usage = useUsage(team, range, by)
+
+  return (
+    <UsagePanel
+      title="Breakdown"
+      usage={usage}
+      action={
+        <SegmentedControl
+          ariaLabel="Break down by"
+          options={breakdowns}
+          value={by}
+          onChange={setBy}
+        />
+      }
+    >
+      {(report) =>
+        report.rows.length === 0 ? (
+          <p className="px-6 py-12 text-center text-muted-foreground">
+            No traffic in this period.
+          </p>
+        ) : (
+          <>
+            <Table>
+              <TableHeader>
+                <TableRow className="hover:bg-transparent">
+                  <TableHead>{by === "address" ? "Address" : "Person"}</TableHead>
+                  <TableHead className="text-right">Requests</TableHead>
+                  <TableHead className="text-right">Failed</TableHead>
+                  {by === "address" && (
+                    <TableHead className="hidden text-right sm:table-cell">
+                      Response
+                    </TableHead>
+                  )}
+                  <TableHead className="text-right">Data</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {report.rows.map((row) => {
+                  const tcp = by === "address" ? !row.address : !row.requests
+                  return (
+                    <TableRow key={row.person?.id ?? row.address}>
+                      <TableCell className="h-12 w-full max-w-0 truncate font-medium">
+                        {by === "address" ? (
+                          <UsageAddress
+                            address={row.address ?? ""}
+                            baseDomain={baseDomain}
+                            suffixClass="max-sm:hidden"
+                          />
+                        ) : (
+                          row.person?.email || "Someone who left"
+                        )}
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums">
+                        {tcp ? (
+                          <span className="text-muted-foreground">TCP</span>
+                        ) : (
+                          row.requests.toLocaleString()
+                        )}
+                      </TableCell>
+                      <TableCell
+                        className={cn(
+                          "text-right tabular-nums",
+                          failsOften(row)
+                            ? "font-medium text-destructive"
+                            : "text-muted-foreground",
+                        )}
+                      >
+                        {!tcp && failureRate(row)}
+                      </TableCell>
+                      {by === "address" && (
+                        <TableCell className="hidden text-right text-muted-foreground tabular-nums sm:table-cell">
+                          {row.typical_ms !== null && `${row.typical_ms} ms`}
+                        </TableCell>
+                      )}
+                      <TableCell className="text-right tabular-nums">
+                        {dataText(row.bytes)}
+                      </TableCell>
+                    </TableRow>
+                  )
+                })}
+              </TableBody>
+            </Table>
+            {report.row_count > report.rows.length && (
+              <p className="border-t px-5 py-3 text-sm text-muted-foreground">
+                The busiest {report.rows.length} of {report.row_count}.
+              </p>
+            )}
+          </>
+        )
+      }
+    </UsagePanel>
+  )
+}
+
+function TrafficMetrics({
+  team,
+  baseDomain,
+}: {
+  team: string
+  baseDomain: string
+}) {
+  const [range, setRange] = useState<UsageRange>("7d")
+  const [address, setAddress] = useState("")
+  const usage = useUsage(team, range, "time", address)
+  const { report: addresses } = useUsage(team, range, "address")
+  const data = useTeamPlan(team)?.data
+
+  // The chosen one stays in the list when the new period has nothing for it.
+  const names = new Set(
+    addresses?.rows.flatMap((row) => row.address || []).concat(address || []),
+  )
+
+  return (
+    <>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <Select
+          value={address || ALL}
+          onValueChange={(next) => setAddress(next === ALL ? "" : next)}
+        >
+          <SelectTrigger aria-label="Address" className="w-56">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={ALL}>All addresses</SelectItem>
+            {[...names].map((name) => (
+              <SelectItem key={name} value={name}>
+                {name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <RangeControl value={range} onChange={setRange} />
+      </div>
+      <Totals
+        report={usage.report}
+        dataNote={
+          data
+            ? `${gigabytes(data.used)} of ${gigabytes(data.limit)} GB this month`
+            : `In and out over ${rangeText[range]}`
+        }
+      />
+      <Charts usage={usage} range={range} />
+      <Responses usage={usage} />
+      <Breakdown team={team} range={range} baseDomain={baseDomain} />
+    </>
+  )
+}
 
 export default function Metrics() {
-  const { team } = useParams<{ team: string }>();
-  const [statsLoading, setStatsLoading] = useState(true);
-  const [serverStartTime, setServerStartTime] = useState<string | null>(null);
-  const [uptimeDisplay, setUptimeDisplay] = useState("...");
-
-  const [dashboardStats, setDashboardStats] = useState<DashboardStats>({
-    activeConnections: 0,
-    totalUsers: 0,
-  });
-
-  const [systemStats, setSystemStats] = useState<SystemStats>({
-    memoryUsedMB: 0,
-    memoryTotalMB: 0,
-    systemMemoryUsedGB: 0,
-    systemMemoryTotalGB: 0,
-    systemMemoryUsagePercent: 0,
-    cpuUsagePercent: 0,
-    numCpu: 0,
-    goroutines: 0,
-    hostname: "",
-    os: "",
-    architecture: "",
-  });
-
-  const [chartData, setChartData] = useState<ChartData>({
-    memory_usage: [],
-    cpu_usage: [],
-  });
-
-  const getDashboardStats = async (showLoading = true) => {
-    if (!team) return;
-    if (showLoading) {
-      setStatsLoading(true);
-    }
-    try {
-      const res = await fetch("/api/v1/config/stats", {
-        headers: {
-          "x-team-slug": team,
-        },
-      });
-
-      if (res.ok) {
-        const data = await res.json();
-        const teamStats = data.team_stats;
-        const sysStats = data.system_stats;
-
-        setDashboardStats({
-          activeConnections: teamStats.active_connections,
-          totalUsers: teamStats.team_members,
-        });
-
-        setSystemStats({
-          memoryUsedMB: sysStats.memory_used_mb || 0,
-          memoryTotalMB: sysStats.memory_total_mb || 0,
-          systemMemoryUsedGB: sysStats.system_memory_used_gb || 0,
-          systemMemoryTotalGB: sysStats.system_memory_total_gb || 0,
-          systemMemoryUsagePercent: sysStats.system_memory_usage_percent || 0,
-          cpuUsagePercent: sysStats.cpu_usage_percent || 0,
-          numCpu: sysStats.num_cpu || 0,
-          goroutines: sysStats.goroutines || 0,
-          hostname: sysStats.hostname || "",
-          os: sysStats.os || "",
-          architecture: sysStats.architecture || "",
-        });
-
-        // Set chart data if available
-        if (data.chart_data) {
-          setChartData({
-            memory_usage: data.chart_data.memory_usage || [],
-            cpu_usage: data.chart_data.cpu_usage || [],
-            latest: data.chart_data.latest,
-          });
-        }
-
-        if (sysStats?.server_start_time) {
-          setServerStartTime(sysStats.server_start_time);
-        }
-      }
-    } catch (error) {
-      console.error("Failed to fetch stats:", error);
-      if (showLoading) {
-        setDashboardStats({
-          activeConnections: 0,
-          totalUsers: 0,
-        });
-        setSystemStats({
-          memoryUsedMB: 0,
-          memoryTotalMB: 0,
-          systemMemoryUsedGB: 0,
-          systemMemoryTotalGB: 0,
-          systemMemoryUsagePercent: 0,
-          cpuUsagePercent: 0,
-          numCpu: 0,
-          goroutines: 0,
-          hostname: "",
-          os: "",
-          architecture: "",
-        });
-        setChartData({
-          memory_usage: [],
-          cpu_usage: [],
-        });
-        setUptimeDisplay("Unknown");
-      }
-    } finally {
-      if (showLoading) {
-        setStatsLoading(false);
-      }
-    }
-  };
-
-  useEffect(() => {
-    getDashboardStats(true);
-
-    // Set up polling interval to refresh stats every 5 seconds
-    const statsPollingInterval = setInterval(() => {
-      getDashboardStats(false);
-    }, 5000);
-
-    return () => clearInterval(statsPollingInterval);
-  }, [team]);
-
-  // Ticks the uptime once a second. Keyed on serverStartTime so the interval is
-  // rebuilt when it arrives — previously the effect only depended on `team`, so
-  // the tick closed over a null start time and the display never advanced.
-  useEffect(() => {
-    if (!serverStartTime) return;
-
-    const start = new Date(serverStartTime).getTime();
-    const tick = () => setUptimeDisplay(formatDuration(Date.now() - start));
-
-    tick();
-    const uptimeInterval = setInterval(tick, 1000);
-    return () => clearInterval(uptimeInterval);
-  }, [serverStartTime]);
-
-  const readouts = [
-    {
-      label: "Active tunnels",
-      value: dashboardStats.activeConnections.toString(),
-      Icon: Globe,
-    },
-    {
-      label: "Team members",
-      value: dashboardStats.totalUsers.toString(),
-      Icon: Users,
-    },
-    { label: "Server uptime", value: uptimeDisplay, Icon: Shield },
-  ];
-
-  const systemInfo = [
-    { label: "Hostname", value: systemStats.hostname || "unknown" },
-    { label: "Operating system", value: systemStats.os || "unknown" },
-    { label: "Architecture", value: systemStats.architecture || "unknown" },
-    { label: "CPU cores", value: `${systemStats.numCpu}` },
-    { label: "CPU usage", value: `${systemStats.cpuUsagePercent.toFixed(2)}%` },
-    {
-      label: "System memory",
-      value: `${systemStats.systemMemoryTotalGB.toFixed(2)} GB`,
-    },
-    {
-      label: "App memory in use",
-      value: `${systemStats.memoryUsedMB.toFixed(1)} MB`,
-    },
-    {
-      label: "App memory pool",
-      value: `${systemStats.memoryTotalMB.toFixed(1)} MB`,
-    },
-    { label: "Goroutines", value: systemStats.goroutines.toLocaleString() },
-  ];
+  const { team = "" } = useParams<{ team: string }>()
+  const {
+    loading,
+    totalConnections,
+    activeConnections,
+    teamMembers,
+    countsTraffic,
+    baseDomain,
+  } = useTeamOverview(team, 1)
+  const authConfig = useUserStore((state) => state.authConfig)
+  const isSuperuser = useUserStore(
+    (state) => state.currentUser?.user.is_superuser ?? false,
+  )
+  const seesServer = isSuperuser || authConfig?.hosted === false
 
   return (
     <div className="space-y-6">
-      <div className="grid gap-3 sm:grid-cols-3">
-        {readouts.map(({ label, value, Icon }) => (
-          <div
-            key={label}
-            className="rounded-md border border-border bg-card p-4"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <p className="eyebrow">{label}</p>
-              <Icon className="size-3.5 text-muted-foreground" />
-            </div>
-            {statsLoading ? (
-              <Skeleton className="mt-2 h-8 w-24" />
-            ) : (
-              <p className="tabular mt-1 font-display text-2xl font-semibold">
-                {value}
-              </p>
-            )}
-          </div>
-        ))}
-      </div>
-
-      <MetricsChart chartData={chartData} isLoading={statsLoading} />
-
-      <Panel
-        title="System information"
-        description="Hardware and runtime details for the machine running Portr."
-        flush
-      >
-        <dl className="grid gap-x-8 gap-y-0 p-2 sm:grid-cols-2 lg:grid-cols-3">
-          {systemInfo.map(({ label, value }) => (
-            <div
-              key={label}
-              className="flex items-baseline justify-between gap-4 border-b border-border/60 px-2 py-2.5 last:border-b-0"
-            >
-              <dt className="text-xs text-muted-foreground">{label}</dt>
-              <dd className="data min-w-0 truncate text-xs font-medium">
-                {statsLoading ? (
-                  <Skeleton className="h-3.5 w-16" />
-                ) : (
-                  value
-                )}
-              </dd>
-            </div>
-          ))}
-        </dl>
-      </Panel>
+      {loading ? (
+        <Skeleton className="h-56 rounded-xl" />
+      ) : !countsTraffic ? (
+        <>
+          <Stats
+            items={[
+              { label: "Active tunnels", value: activeConnections },
+              { label: "Team members", value: teamMembers },
+              { label: "Connections all time", value: totalConnections },
+            ]}
+          />
+          <p className="text-sm text-muted-foreground">
+            Requests, failures and data are counted when the server runs with
+            PORTR_TRANSPORT=websocket.
+          </p>
+        </>
+      ) : totalConnections === 0 ? (
+        <section className="rounded-xl border px-6 py-14 sm:px-10">
+          <h2 className="text-2xl font-semibold tracking-[-0.03em]">
+            Your numbers start with your first tunnel
+          </h2>
+          <p className="mt-2 max-w-[56ch] text-muted-foreground">
+            Once one is running you’ll see requests, failures, response times
+            and data here, for each address and each person.
+          </p>
+          <Button className="mt-6" asChild>
+            <Link to={`/${team}/connect`}>Set up the client</Link>
+          </Button>
+        </section>
+      ) : (
+        <TrafficMetrics team={team} baseDomain={baseDomain} />
+      )}
+      {seesServer && <ServerMetrics team={team} />}
     </div>
-  );
+  )
 }

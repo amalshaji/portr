@@ -7,7 +7,7 @@ export default function IssueLink() {
       variant="ghost"
       size="sm"
       asChild
-      className="rounded-full px-3 text-muted-foreground hover:text-foreground"
+      className="text-muted-foreground hover:text-foreground"
     >
       <a
         href="https://github.com/amalshaji/portr/issues/new?assignees=&labels=&projects=&template=bug_report.md&title="

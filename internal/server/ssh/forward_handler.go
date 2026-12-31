@@ -43,11 +43,23 @@ type boundForward struct {
 	close  func()
 }
 
+// forwardID names a forward by the address the client asked for and the client's
+// connection, so that each connection only finds its own.
+type forwardID struct {
+	connection sshserver.Context
+	address    string
+}
+
 type forwardedTCPHandler struct {
 	mu       sync.Mutex
-	forwards map[string]*boundForward
+	forwards map[forwardID]*boundForward
 	onBound  func(sshserver.Context, string, uint32) error
 	onClosed func(sshserver.Context, string, uint32)
+	// admit decides whether another visitor may connect. Nil lets everyone in.
+	admit func(sshserver.Context) (release func(), ok bool)
+	// listenHost picks the address to listen on. Nil uses the client's. onBound
+	// and onClosed get this address.
+	listenHost func(ctx sshserver.Context, requested string) (string, error)
 
 	keepAliveInterval time.Duration
 	keepAliveTimeout  time.Duration
@@ -66,7 +78,7 @@ func (h *forwardedTCPHandler) HandleSSHRequest(ctx sshserver.Context, _ *sshserv
 	case "tcpip-forward":
 		return h.open(ctx, req)
 	case "cancel-tcpip-forward":
-		return h.cancel(req)
+		return h.cancel(ctx, req)
 	default:
 		return false, nil
 	}
@@ -81,8 +93,14 @@ func (h *forwardedTCPHandler) open(ctx sshserver.Context, req *gossh.Request) (b
 		return false, []byte("port forwarding is disabled")
 	}
 
-	requestedAddr := net.JoinHostPort(payload.BindAddr, strconv.Itoa(int(payload.BindPort)))
-	listener, err := net.Listen("tcp", requestedAddr)
+	host := payload.BindAddr
+	if h.listenHost != nil {
+		var err error
+		if host, err = h.listenHost(ctx, host); err != nil {
+			return false, nil
+		}
+	}
+	listener, err := net.Listen("tcp", net.JoinHostPort(host, strconv.Itoa(int(payload.BindPort))))
 	if err != nil {
 		return false, nil
 	}
@@ -100,31 +118,32 @@ func (h *forwardedTCPHandler) open(ctx sshserver.Context, req *gossh.Request) (b
 	boundPort := uint32(port)
 	boundAddr := net.JoinHostPort(payload.BindAddr, portString)
 
-	if err := h.onBound(ctx, payload.BindAddr, boundPort); err != nil {
+	if err := h.onBound(ctx, host, boundPort); err != nil {
 		_ = listener.Close()
 		log.Error("Failed to register bound SSH forward", "address", boundAddr, "error", err)
 		return false, nil
 	}
 
+	id := forwardID{connection: ctx, address: boundAddr}
 	forward := &boundForward{}
 	h.mu.Lock()
 	if h.forwards == nil {
-		h.forwards = make(map[string]*boundForward)
+		h.forwards = make(map[forwardID]*boundForward)
 	}
-	h.forwards[boundAddr] = forward
+	h.forwards[id] = forward
 	h.mu.Unlock()
 
 	closeForward := func() {
 		forward.closed.Do(func() {
 			_ = listener.Close()
 			h.mu.Lock()
-			current := h.forwards[boundAddr]
+			current := h.forwards[id]
 			if current == forward {
-				delete(h.forwards, boundAddr)
+				delete(h.forwards, id)
 			}
 			h.mu.Unlock()
 			if current == forward && h.onClosed != nil {
-				h.onClosed(ctx, payload.BindAddr, boundPort)
+				h.onClosed(ctx, host, boundPort)
 			}
 		})
 	}
@@ -142,7 +161,7 @@ func (h *forwardedTCPHandler) open(ctx sshserver.Context, req *gossh.Request) (b
 	return true, gossh.Marshal(&remoteForwardSuccess{BindPort: boundPort})
 }
 
-func (h *forwardedTCPHandler) cancel(req *gossh.Request) (bool, []byte) {
+func (h *forwardedTCPHandler) cancel(ctx sshserver.Context, req *gossh.Request) (bool, []byte) {
 	var payload remoteForwardCancelRequest
 	if err := gossh.Unmarshal(req.Payload, &payload); err != nil {
 		return false, nil
@@ -150,11 +169,12 @@ func (h *forwardedTCPHandler) cancel(req *gossh.Request) (bool, []byte) {
 
 	addr := net.JoinHostPort(payload.BindAddr, strconv.Itoa(int(payload.BindPort)))
 	h.mu.Lock()
-	forward := h.forwards[addr]
+	forward := h.forwards[forwardID{connection: ctx, address: addr}]
 	h.mu.Unlock()
 	if forward == nil {
 		return true, nil
 	}
+	ctx.SetValue(stoppedContextKey{}, true)
 	forward.close()
 	return true, nil
 }
@@ -206,7 +226,18 @@ func (h *forwardedTCPHandler) accept(
 			OriginAddr: originHost,
 			OriginPort: uint32(originPort),
 		})
-		go proxyForwardedConnection(connection, localConn, payload)
+		release := func() {}
+		if h.admit != nil {
+			var ok bool
+			if release, ok = h.admit(ctx); !ok {
+				_ = localConn.Close()
+				continue
+			}
+		}
+		go func() {
+			defer release()
+			proxyForwardedConnection(connection, localConn, payload)
+		}()
 	}
 }
 

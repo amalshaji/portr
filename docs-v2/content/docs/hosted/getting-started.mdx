@@ -1,0 +1,94 @@
+---
+title: Getting started
+description: Sign up for hosted Portr, make a team, choose a plan and open your first tunnel.
+---
+
+import { Step, Steps } from 'fumadocs-ui/components/steps';
+
+You need a GitHub or Google account, and something running on your computer to share.
+
+<Steps>
+<Step>
+
+### Sign up
+
+Open [app.portr.dev/signup](https://app.portr.dev/signup) and choose **Continue with GitHub** or **Continue with Google**. There is no password to make.
+
+If a teammate invited you, open the link in the invite email instead. You join their team and can skip to [Install Portr](#install-portr).
+
+</Step>
+<Step>
+
+### Create a team
+
+Give the team a name. The team URL fills in by itself, and you can change it. You need a team even if you work alone, and you are its owner.
+
+If you see **Join your team** instead, your company already uses Portr and your email address lets you in. Join that team and skip to [Install Portr](#install-portr).
+
+</Step>
+<Step>
+
+### Choose a plan
+
+Choose **Solo** if you work alone, or **Team** to work with up to <PlanValue plan="team" value="people" /> people. You pay through Razorpay, every month. You can [change it later](/docs/hosted/plans-and-limits#change-plan), and your first payment has a [7-day refund](/docs/hosted/cancelling-and-refunds#get-a-refund).
+
+</Step>
+<Step>
+
+### Install Portr
+
+On macOS or Linux, with Homebrew:
+
+```bash
+brew install amalshaji/taps/portr
+```
+
+Or with the install script:
+
+```bash
+curl -sSf https://install.portr.dev | sh
+```
+
+For other systems, download the program from [GitHub releases](https://github.com/amalshaji/portr/releases).
+
+</Step>
+<Step>
+
+### Connect it to your team
+
+```bash
+portr auth login
+```
+
+Your browser opens. Check that it shows the right team, then choose **Connect**. The terminal waits up to 5 minutes. You do this once on each computer.
+
+If the computer has no browser, open **Connect** in the dashboard, choose **Secret key**, and run the command it shows. That command contains your secret key, so keep it to yourself.
+
+</Step>
+<Step>
+
+### Share a port
+
+Use the port your app runs on. For `localhost:3000`:
+
+```bash
+portr http 3000
+```
+
+The terminal shows a public address that ends in `portr.space`. Open it on your phone or send it to someone. It works until you stop the command with `Ctrl+C`.
+
+</Step>
+</Steps>
+
+<Callout type="warning">
+  Anyone who has the address can open it, unless you [limit who can](/docs/hosted/addresses-and-access#choose-who-can-open-http-tunnels). Don't share something you wouldn't want a stranger to see.
+</Callout>
+
+## What next
+
+- [Keep the same address](/docs/hosted/addresses-and-access#reserve-an-address) every time you start the tunnel.
+- [Look at each request](/docs/client/http-tunnel) your tunnel receives, and [send it again](/docs/client/request-replay).
+- [Invite your teammates](/docs/hosted/people-and-roles).
+- [Start several tunnels](/docs/client/templates) with one command.
+
+If something does not work, see [common problems](/docs/hosted/support#common-problems).

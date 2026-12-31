@@ -14,6 +14,7 @@ import type { ReservedSubdomain } from "@/types"
 interface ReleaseReservationDialogProps {
   reservation: ReservedSubdomain | null
   baseDomain: string
+  shared: boolean
   releasing: boolean
   onClose: () => void
   onRelease: () => Promise<void>
@@ -22,6 +23,7 @@ interface ReleaseReservationDialogProps {
 export function ReleaseReservationDialog({
   reservation,
   baseDomain,
+  shared,
   releasing,
   onClose,
   onRelease,
@@ -29,6 +31,15 @@ export function ReleaseReservationDialog({
   const fullDomain = reservation
     ? `${reservation.subdomain}.${baseDomain}`
     : "This subdomain"
+  const idle = reservation?.claim_status === "idle"
+  let description = idle
+    ? `${fullDomain} will become available to other users.`
+    : `${fullDomain} will stay unavailable until its current tunnel stops, then other users can claim it.`
+  if (shared) {
+    description = idle
+      ? "Any other team can then reserve it, and links that use it will stop being yours."
+      : "Any other team can then reserve it. The live tunnel keeps the name until it stops."
+  }
 
   return (
     <AlertDialog
@@ -37,18 +48,16 @@ export function ReleaseReservationDialog({
     >
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>Release this subdomain?</AlertDialogTitle>
+          <AlertDialogTitle>Release {fullDomain}?</AlertDialogTitle>
           <AlertDialogDescription>
-            {reservation?.claim_status === "idle"
-              ? `${fullDomain} will become available to other users.`
-              : `${fullDomain} will stay unavailable until its current tunnel stops, then other users can claim it.`}
+            {description}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel disabled={releasing}>Keep reserved</AlertDialogCancel>
           <AlertDialogAction
             disabled={releasing}
-            className="bg-destructive text-white hover:bg-destructive/90"
+            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             onClick={(event) => {
               event.preventDefault()
               void onRelease()

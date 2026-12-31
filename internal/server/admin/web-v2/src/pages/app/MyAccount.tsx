@@ -15,6 +15,8 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import Panel from "@/components/Panel";
+import EmailAddress from "./EmailAddress";
+import SignInMethods from "./SignInMethods";
 import { useUserStore } from "@/lib/store";
 import {
   Copy,
@@ -30,7 +32,7 @@ import { copyCodeToClipboard } from "@/lib/utils";
 
 export default function MyAccount() {
   const { team } = useParams<{ team: string }>();
-  const { currentUser, setCurrentUser } = useUserStore();
+  const { currentUser, setCurrentUser, authConfig } = useUserStore();
 
   const refetchCurrentUser = async () => {
     if (!team) return;
@@ -170,8 +172,7 @@ export default function MyAccount() {
 
   const copySecretKey = () => {
     if (currentUser?.secret_key) {
-      copyCodeToClipboard(String(currentUser.secret_key));
-      toast.success("Secret key copied to clipboard");
+      copyCodeToClipboard(String(currentUser.secret_key), "Secret key copied");
     }
   };
 
@@ -179,9 +180,9 @@ export default function MyAccount() {
   const secretKey = currentUser?.secret_key ? String(currentUser.secret_key) : "";
 
   return (
-    <div className="mx-auto w-full max-w-3xl space-y-6">
+    <div className="max-w-3xl space-y-6">
       <Panel
-        icon={<User className="size-4" />}
+        icon={<User />}
         title="Profile"
         description="Your name as it appears to the rest of the team."
       >
@@ -211,101 +212,106 @@ export default function MyAccount() {
           </div>
         </div>
 
-        <Button onClick={updateProfile} disabled={isUpdating} size="sm">
-          {isUpdating && <LoaderCircle className="size-4 animate-spin" />}
+        <Button onClick={updateProfile} disabled={isUpdating}>
+          {isUpdating && <LoaderCircle className="animate-spin" />}
           Save profile
         </Button>
       </Panel>
 
-      <Panel
-        icon={<KeySquare className="size-4" />}
-        title="Password"
-        description="Used to sign in to this console. Changing it signs out your other sessions."
-      >
-        {hasPassword && (
-          <div className="space-y-2">
-            <Label htmlFor="current_password">Current password</Label>
-            <Input
-              type="password"
-              id="current_password"
-              autoComplete="current-password"
-              className="sm:max-w-[calc(50%-0.5rem)]"
-              value={currentPassword}
-              onChange={(e) => setCurrentPassword(e.target.value)}
-              aria-invalid={currentPasswordError ? true : undefined}
-              aria-describedby={
-                currentPasswordError ? "current-password-error" : undefined
-              }
-            />
-            {currentPasswordError && (
-              <p
-                id="current-password-error"
-                role="alert"
-                className="text-xs text-destructive"
-              >
-                {currentPasswordError}
-              </p>
-            )}
-          </div>
-        )}
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <div className="space-y-2">
-            <Label htmlFor="password">New password</Label>
-            <Input
-              type="password"
-              id="password"
-              autoComplete="new-password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-            />
-          </div>
+      {authConfig?.hosted && currentUser && (
+        <EmailAddress
+          email={currentUser.user.email}
+          onChanged={refetchCurrentUser}
+        />
+      )}
 
-          <div className="space-y-2">
-            <Label htmlFor="confirm_password">Confirm password</Label>
-            <Input
-              type="password"
-              id="confirm_password"
-              autoComplete="new-password"
-              value={confirmPassword}
-              onChange={(e) => setConfirmPassword(e.target.value)}
-              aria-invalid={passwordError ? true : undefined}
-              aria-describedby={passwordError ? "confirm-password-error" : undefined}
-            />
-            {passwordError && (
-              <p
-                id="confirm-password-error"
-                role="alert"
-                className="text-xs text-destructive"
-              >
-                {passwordError}
-              </p>
-            )}
-          </div>
-        </div>
+      <SignInMethods />
 
-        <Button
-          onClick={changePassword}
-          disabled={
-            isChangingPassword || !password || (hasPassword && !currentPassword)
-          }
-          size="sm"
+      {authConfig?.password_enabled && (
+        <Panel
+          icon={<KeySquare />}
+          title="Password"
+          description="Used to sign in to this console. Changing it signs out your other sessions."
         >
-          {isChangingPassword && (
-            <LoaderCircle className="size-4 animate-spin" />
+          {hasPassword && (
+            <div className="space-y-2">
+              <Label htmlFor="current_password">Current password</Label>
+              <Input
+                type="password"
+                id="current_password"
+                autoComplete="current-password"
+                className="sm:max-w-[calc(50%-0.5rem)]"
+                value={currentPassword}
+                onChange={(e) => setCurrentPassword(e.target.value)}
+                aria-invalid={currentPasswordError ? true : undefined}
+                aria-describedby={
+                  currentPasswordError ? "current-password-error" : undefined
+                }
+              />
+              {currentPasswordError && (
+                <p
+                  id="current-password-error"
+                  role="alert"
+                  className="text-xs text-destructive"
+                >
+                  {currentPasswordError}
+                </p>
+              )}
+            </div>
           )}
-          {hasPassword ? "Update password" : "Add password"}
-        </Button>
-      </Panel>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div className="space-y-2">
+              <Label htmlFor="password">New password</Label>
+              <Input
+                type="password"
+                id="password"
+                autoComplete="new-password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+              />
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="confirm_password">Confirm password</Label>
+              <Input
+                type="password"
+                id="confirm_password"
+                autoComplete="new-password"
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                aria-invalid={passwordError ? true : undefined}
+                aria-describedby={passwordError ? "confirm-password-error" : undefined}
+              />
+              {passwordError && (
+                <p
+                  id="confirm-password-error"
+                  role="alert"
+                  className="text-sm text-destructive"
+                >
+                  {passwordError}
+                </p>
+              )}
+            </div>
+          </div>
+
+          <Button
+            onClick={changePassword}
+            disabled={
+              isChangingPassword || !password || (hasPassword && !currentPassword)
+            }
+          >
+            {isChangingPassword && (
+              <LoaderCircle className="animate-spin" />
+            )}
+            {hasPassword ? "Update password" : "Add password"}
+          </Button>
+        </Panel>
+      )}
 
       <Panel
-        icon={<KeyRound className="size-4" />}
+        icon={<KeyRound />}
         title="Client secret key"
-        description={
-          <>
-            Authenticates the Portr client against{" "}
-            <span className="data">{team}</span>.
-          </>
-        }
+        description={`Signs the Portr client in to ${team}. Keep it to yourself.`}
       >
         <div className="flex gap-2">
           <div className="relative flex-1">
@@ -316,30 +322,28 @@ export default function MyAccount() {
               readOnly
               aria-label="Client secret key"
               value={secretKey}
-              className="data pr-10 text-sm"
+              className="pr-11 font-mono text-[13px] max-sm:text-base"
             />
             <Button
               variant="ghost"
-              size="sm"
+              size="icon"
               aria-label={secretKeyVisible ? "Hide secret key" : "Show secret key"}
               aria-pressed={secretKeyVisible}
-              className="absolute top-1/2 right-1 size-7 -translate-y-1/2 p-0"
+              className="absolute top-0 right-0"
               onClick={() => setSecretKeyVisible((visible) => !visible)}
             >
               {secretKeyVisible ? (
-                <EyeOff className="size-4" />
+                <EyeOff />
               ) : (
-                <Eye className="size-4" />
+                <Eye />
               )}
             </Button>
           </div>
           <Button
             variant="outline"
-            size="sm"
-            className="h-9"
             onClick={copySecretKey}
           >
-            <Copy className="size-4" />
+            <Copy />
             Copy
           </Button>
         </div>
@@ -347,9 +351,9 @@ export default function MyAccount() {
         <div className="flex flex-wrap items-center gap-3">
           <AlertDialog>
             <AlertDialogTrigger asChild>
-              <Button variant="outline" size="sm" disabled={isRotatingSecretKey}>
+              <Button variant="outline" disabled={isRotatingSecretKey}>
                 {isRotatingSecretKey && (
-                  <LoaderCircle className="size-4 animate-spin" />
+                  <LoaderCircle className="animate-spin" />
                 )}
                 Rotate key
               </Button>
@@ -359,7 +363,7 @@ export default function MyAccount() {
                 <AlertDialogTitle>Rotate your secret key?</AlertDialogTitle>
                 <AlertDialogDescription>
                   The current key stops working immediately. Every machine using
-                  it has to be re-authenticated with the new key before it can
+                  it has to be signed in again with the new key before it can
                   open a tunnel.
                 </AlertDialogDescription>
               </AlertDialogHeader>
@@ -371,7 +375,7 @@ export default function MyAccount() {
               </AlertDialogFooter>
             </AlertDialogContent>
           </AlertDialog>
-          <p className="text-xs text-muted-foreground">
+          <p className="text-sm text-muted-foreground">
             Rotating invalidates the previous key immediately.
           </p>
         </div>

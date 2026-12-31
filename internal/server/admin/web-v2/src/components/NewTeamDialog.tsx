@@ -14,6 +14,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { slugFromName } from '@/lib/team-slug'
 
 interface NewTeamDialogProps {
   isOpen: boolean
@@ -30,13 +31,7 @@ export default function NewTeamDialog({ isOpen, setIsOpen }: NewTeamDialogProps)
   const handleTeamNameChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const name = e.target.value
     setTeamName(name)
-    // Generate the slug automatically
-    setTeamSlug(
-      name
-        .toLowerCase()
-        .replace(/\s+/g, '-')
-        .replace(/[^a-z0-9-]/g, '')
-    )
+    setTeamSlug(slugFromName(name))
   }
 
   const createTeam = async () => {
@@ -48,7 +43,7 @@ export default function NewTeamDialog({ isOpen, setIsOpen }: NewTeamDialogProps)
     }
 
     if (!teamSlug) {
-      setError('Team slug is required')
+      setError('Use at least one letter or number in the name')
       return
     }
 
@@ -69,10 +64,10 @@ export default function NewTeamDialog({ isOpen, setIsOpen }: NewTeamDialogProps)
       const data = await response.json()
 
       if (response.ok) {
-        toast.success('Team created successfully!')
+        toast.success('Team created')
         setIsOpen(false)
-        // Navigate to the new team
-        navigate(`/${teamSlug}/overview`)
+        // The server decides the address, and can add to it.
+        navigate(`/${data.slug}/overview`)
       } else {
         setError(data.error || data.message || 'Failed to create team')
       }
@@ -99,34 +94,34 @@ export default function NewTeamDialog({ isOpen, setIsOpen }: NewTeamDialogProps)
     <AlertDialog open={isOpen} onOpenChange={handleOpenChange}>
       <AlertDialogContent className="sm:max-w-md">
         <AlertDialogHeader>
-          <AlertDialogTitle>Create New Team</AlertDialogTitle>
+          <AlertDialogTitle>New team</AlertDialogTitle>
           <AlertDialogDescription>
-            Create a new team to manage connections and users
+            A team has its own people, reserved domains and connections.
           </AlertDialogDescription>
         </AlertDialogHeader>
 
         <div className="space-y-4 py-4">
           <div className="space-y-2">
-            <Label htmlFor="team-name">Team Name</Label>
+            <Label htmlFor="team-name">Team name</Label>
             <Input
               id="team-name"
               value={teamName}
               onChange={handleTeamNameChange}
-              placeholder="My Awesome Team"
+              placeholder="Acme"
             />
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="team-slug">Team Slug</Label>
+            <Label htmlFor="team-slug">Team address</Label>
             <Input
               id="team-slug"
               value={teamSlug}
-              placeholder="my-awesome-team"
+              placeholder="acme"
               className="font-mono"
               readOnly
             />
-            <p className="text-xs text-muted-foreground">
-              The slug will be used in URLs and is automatically generated from the team name
+            <p className="text-sm text-muted-foreground">
+              Used in links to this team. It follows the name.
             </p>
           </div>
 
@@ -140,8 +135,8 @@ export default function NewTeamDialog({ isOpen, setIsOpen }: NewTeamDialogProps)
         <AlertDialogFooter>
           <AlertDialogCancel>Cancel</AlertDialogCancel>
           <Button onClick={createTeam} disabled={submitting || !teamName || !teamSlug}>
-            {submitting && <LoaderCircle className="mr-2 h-4 w-4 animate-spin" />}
-            Create Team
+            {submitting && <LoaderCircle className="animate-spin" />}
+            Create team
           </Button>
         </AlertDialogFooter>
       </AlertDialogContent>

@@ -56,8 +56,19 @@ func (s *TeamUserService) Invite(ctx context.Context, actorTeamUserID uint, inpu
 		return nil, ErrInvalidRole
 	}
 
+	// Hashing takes a while, and the transaction below keeps other writers waiting
+	// on SQLite. So it happens first, even if the password turns out unused.
+	password, err := GenerateRandomPassword()
+	if err != nil {
+		return nil, err
+	}
+	newUser := models.User{Email: input.Email, IsSuperuser: input.SetSuperuser}
+	if err := newUser.SetPassword(password); err != nil {
+		return nil, err
+	}
+
 	result := &InviteUserResult{}
-	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		actor, err := inviteActor(tx, actorTeamUserID)
 		if err != nil {
 			return err
@@ -82,11 +93,18 @@ func (s *TeamUserService) Invite(ctx context.Context, actorTeamUserID uint, inpu
 			return err
 		}
 
-		user, password, err := findOrCreateInvitedUser(tx, input, settings.AutoSignupEnabled)
+		// They sign in with GitHub instead.
+		if settings.AutoSignupEnabled {
+			newUser.Password = nil
+		}
+
+		user, created, err := findOrCreateInvitedUser(tx, newUser)
 		if err != nil {
 			return err
 		}
-		result.Password = password
+		if created && newUser.Password != nil {
+			result.Password = password
+		}
 
 		teamUser := models.TeamUser{UserID: user.ID, TeamID: team.ID, Role: input.Role}
 		createResult := tx.Clauses(clause.OnConflict{
@@ -99,7 +117,7 @@ func (s *TeamUserService) Invite(ctx context.Context, actorTeamUserID uint, inpu
 		if createResult.RowsAffected == 0 {
 			return ErrUserAlreadyInTeam
 		}
-		if err := tx.Preload("User").Preload("User.GithubUser").Preload("Team").First(&teamUser, teamUser.ID).Error; err != nil {
+		if err := tx.Preload("User").Preload("User.Identities").Preload("Team").First(&teamUser, teamUser.ID).Error; err != nil {
 			return err
 		}
 
@@ -127,53 +145,32 @@ func inviteActor(tx *gorm.DB, teamUserID uint) (*models.TeamUser, error) {
 	return &actor, nil
 }
 
-func findOrCreateInvitedUser(tx *gorm.DB, input InviteUserInput, autoSignupEnabled bool) (*models.User, string, error) {
+// findOrCreateInvitedUser returns the account with newUser's email, and whether
+// it had to be created.
+func findOrCreateInvitedUser(tx *gorm.DB, newUser models.User) (*models.User, bool, error) {
 	var user models.User
-	err := tx.Where("LOWER(email) = ?", input.Email).First(&user).Error
-	if err == nil {
-		if input.SetSuperuser && !user.IsSuperuser {
-			user.IsSuperuser = true
-			if err := tx.Save(&user).Error; err != nil {
-				return nil, "", err
-			}
+	err := tx.Where("LOWER(email) = ?", newUser.Email).First(&user).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		created := tx.Clauses(clause.OnConflict{
+			Columns:   []clause.Column{{Name: "email"}},
+			DoNothing: true,
+		}).Create(&newUser)
+		if created.Error != nil {
+			return nil, false, created.Error
 		}
-		return &user, "", nil
-	}
-	if !errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, "", err
-	}
-
-	candidate := models.User{Email: input.Email, IsSuperuser: input.SetSuperuser}
-	password := ""
-	if !autoSignupEnabled {
-		password, err = GenerateRandomPassword()
-		if err != nil {
-			return nil, "", err
+		if created.RowsAffected > 0 {
+			return &newUser, true, nil
 		}
-		if err := candidate.SetPassword(password); err != nil {
-			return nil, "", err
-		}
+		err = tx.Where("LOWER(email) = ?", newUser.Email).First(&user).Error
 	}
-
-	createResult := tx.Clauses(clause.OnConflict{
-		Columns:   []clause.Column{{Name: "email"}},
-		DoNothing: true,
-	}).Create(&candidate)
-	if createResult.Error != nil {
-		return nil, "", createResult.Error
+	if err != nil {
+		return nil, false, err
 	}
-	if createResult.RowsAffected > 0 {
-		return &candidate, password, nil
-	}
-
-	if err := tx.Where("LOWER(email) = ?", input.Email).First(&user).Error; err != nil {
-		return nil, "", err
-	}
-	if input.SetSuperuser && !user.IsSuperuser {
+	if newUser.IsSuperuser && !user.IsSuperuser {
 		user.IsSuperuser = true
 		if err := tx.Save(&user).Error; err != nil {
-			return nil, "", err
+			return nil, false, err
 		}
 	}
-	return &user, "", nil
+	return &user, false, nil
 }

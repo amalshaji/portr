@@ -115,7 +115,7 @@ describe("ClientTemplate", () => {
       screen.getByText("Only team admins can change the client template."),
     ).toBeInTheDocument()
     expect(
-      screen.getByRole("button", { name: "Save template" }),
-    ).toBeDisabled()
+      screen.queryByRole("button", { name: "Save template" }),
+    ).not.toBeInTheDocument()
   })
 })

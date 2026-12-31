@@ -9,7 +9,9 @@ import (
 
 	"github.com/amalshaji/portr/internal/server/admin/middleware"
 	"github.com/amalshaji/portr/internal/server/admin/models"
+	"github.com/amalshaji/portr/internal/server/admin/services"
 	serverConfig "github.com/amalshaji/portr/internal/server/config"
+	"github.com/amalshaji/portr/internal/utils"
 	"github.com/elastic/go-sysinfo"
 	"github.com/elastic/go-sysinfo/types"
 	"github.com/gofiber/fiber/v2"
@@ -89,8 +91,21 @@ func NewHandler(db *gorm.DB, store *session.Store, cfg *serverConfig.AdminConfig
 // defaultClientTemplate is served to teams that have not configured one.
 const defaultClientTemplate = `tunnels:
   - name: portr
-    subdomain: portr
+    subdomain: %s
     port: 4321`
+
+// exampleSubdomain is the name in the default template. On hosted servers it
+// has to differ between teams, since only one of them can use it.
+func (h *Handler) exampleSubdomain(team *models.Team) string {
+	if !h.config.Hosted {
+		return "portr"
+	}
+	name := team.Slug + "-dev"
+	if utils.ValidateSubdomain(name) != nil || services.IsBlockedSubdomain(name) {
+		return utils.GenerateTunnelSubdomain()
+	}
+	return name
+}
 
 type DownloadConfigInput struct {
 	SecretKey string `json:"secret_key" validate:"required"`
@@ -115,7 +130,7 @@ func (h *Handler) DownloadConfig(c *fiber.Ctx) error {
 	template := strings.TrimSpace(teamUser.Team.ClientTemplate)
 	hasTemplate := template != ""
 	if !hasTemplate {
-		template = defaultClientTemplate
+		template = fmt.Sprintf(defaultClientTemplate, h.exampleSubdomain(&teamUser.Team))
 	}
 
 	return c.JSON(fiber.Map{
@@ -189,6 +204,8 @@ func (h *Handler) GetStats(c *fiber.Ctx) error {
 	teamStats := fiber.Map{
 		"active_connections": activeConnections,
 		"team_members":       teamMembers,
+		// SSH tunnels carry traffic that the server cannot count.
+		"counts_traffic": h.config.Transport == serverConfig.TransportWebSocket,
 	}
 
 	// On a hosted server the machine's load is not the team's business.

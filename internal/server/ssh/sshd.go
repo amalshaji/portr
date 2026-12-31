@@ -16,6 +16,7 @@ import (
 	"github.com/amalshaji/portr/internal/server/config"
 	"github.com/amalshaji/portr/internal/server/db"
 	"github.com/amalshaji/portr/internal/server/keylock"
+	"github.com/amalshaji/portr/internal/server/netutil"
 	"github.com/amalshaji/portr/internal/server/proxy"
 	"github.com/amalshaji/portr/internal/server/service"
 	"github.com/gliderlabs/ssh"
@@ -31,8 +32,10 @@ type SshServer struct {
 	transitions *keylock.Locks // orders a connection's status writes
 	leaseMu     sync.Mutex
 	forwards    map[string]map[string]forwardLease // connection ID -> backend -> lease
+	sessions    sync.Map                           // ssh.Context -> *db.Connection
 
 	loginTimeout time.Duration
+	tcpLimits    *netutil.Limits
 }
 
 type forwardLease struct {
@@ -43,6 +46,9 @@ type forwardLease struct {
 type reservedConnectionContextKey struct{}
 
 type loginTimerContextKey struct{}
+
+// stoppedContextKey marks a client whose tunnel ends on purpose.
+type stoppedContextKey struct{}
 
 // defaultLoginTimeout bounds how long a client may take to log in, so half-open
 // connections cannot pile up.
@@ -57,6 +63,7 @@ func New(config *config.SshConfig, proxy *proxy.Proxy, service *service.Service)
 		forwards:    make(map[string]map[string]forwardLease),
 
 		loginTimeout: defaultLoginTimeout,
+		tcpLimits:    netutil.NewLimits("open TCP connections", config.MaxTCPConnections),
 	}
 }
 
@@ -104,6 +111,21 @@ func connectionCredentials(ctx ssh.Context) (string, string, error) {
 	return userSplit[0], userSplit[1], nil
 }
 
+// httpListenHost keeps HTTP tunnels reachable for the proxy only, which decides
+// who may open them.
+const httpListenHost = "127.0.0.1"
+
+func (s *SshServer) listenHost(ctx ssh.Context, requested string) (string, error) {
+	connection, err := s.GetReservedConnectionFromSshContext(ctx)
+	if err != nil {
+		return "", err
+	}
+	if connection.Type == string(constants.Http) {
+		return httpListenHost, nil
+	}
+	return requested, nil
+}
+
 func (s *SshServer) activateForward(ctx ssh.Context, host string, port uint32) error {
 	reservedConnection, err := s.GetReservedConnectionFromSshContext(ctx)
 	if err != nil {
@@ -124,6 +146,10 @@ func (s *SshServer) activateForward(ctx ssh.Context, host string, port uint32) e
 	}
 
 	connectionID := reservedConnection.ID
+	if reservedConnection.Reconnecting {
+		s.closeLostSessions(ctx, connectionID)
+		reservedConnection.Reconnecting = false
+	}
 	defer s.transitions.Lock(connectionID)()
 
 	active := s.leases(connectionID)
@@ -144,6 +170,7 @@ func (s *SshServer) activateForward(ctx ssh.Context, host string, port uint32) e
 				return err
 			}
 		}
+		s.proxy.SetTeam(lease.subdomain, uint(reservedConnection.CreatedBy.TeamID))
 		if err := s.proxy.AddBackend(lease.subdomain, backend); err != nil {
 			if len(active) == 0 {
 				s.markClosed(connectionID)
@@ -159,6 +186,19 @@ func (s *SshServer) activateForward(ctx ssh.Context, host string, port uint32) e
 	}
 	s.forwards[connectionID][backend] = lease
 	return nil
+}
+
+// admitVisitor applies the limit on TCP tunnels. Connections of an HTTP tunnel
+// come from the proxy, which limits requests instead.
+func (s *SshServer) admitVisitor(ctx ssh.Context) (release func(), ok bool) {
+	connection, err := s.GetReservedConnectionFromSshContext(ctx)
+	if err != nil {
+		return nil, false
+	}
+	if connection.Type != string(constants.Tcp) {
+		return func() {}, true
+	}
+	return s.tcpLimits.Acquire(connection.ID)
 }
 
 func (s *SshServer) leases(connectionID string) map[string]forwardLease {
@@ -188,7 +228,7 @@ func (s *SshServer) closeForward(ctx ssh.Context, host string, port uint32) {
 	}
 
 	if lease.connectionType != string(constants.Tcp) {
-		if err := s.proxy.RemoveBackend(lease.subdomain, backend); err != nil {
+		if err := s.proxy.RemoveBackend(lease.subdomain, backend, ctx.Value(stoppedContextKey{}) == nil); err != nil {
 			log.Error("Failed to remove tunnel backend", "connection_id", connectionID, "backend", backend, "error", err)
 		}
 	}
@@ -270,6 +310,9 @@ func (s *SshServer) Build() *ssh.Server {
 	forwardHandler := &forwardedTCPHandler{
 		onBound:  s.activateForward,
 		onClosed: s.closeForward,
+		admit:    s.admitVisitor,
+
+		listenHost: s.listenHost,
 
 		keepAliveInterval: keepAliveInterval,
 		keepAliveTimeout:  keepAliveTimeout,
@@ -305,6 +348,7 @@ func (s *SshServer) Build() *ssh.Server {
 				if timer, ok := ctx.Value(loginTimerContextKey{}).(*time.Timer); ok {
 					timer.Stop()
 				}
+				s.trackSession(ctx, reservedConnection)
 			}
 			return err == nil
 		},

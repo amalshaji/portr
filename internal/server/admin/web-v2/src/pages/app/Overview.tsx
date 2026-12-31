@@ -1,74 +1,106 @@
-import { Fragment } from "react"
+import { useState } from "react"
 import { Link, useParams } from "react-router-dom"
-import { ArrowRight, ExternalLink, Globe2, Terminal } from "lucide-react"
+import { ArrowRight, Copy, LoaderCircle } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import GuidedSetup from "@/components/GuidedSetup"
 import Panel from "@/components/Panel"
-import RouteLine, {
-  connectionRouteName,
-  connectionRouteState,
-} from "@/components/RouteLine"
+import ConnectionAddress from "@/components/ConnectionAddress"
+import { PlanAction } from "@/components/PlanNotice"
+import Stats from "@/components/Stats"
+import BusiestAddresses from "@/components/usage/BusiestAddresses"
+import TeamNumbers from "@/components/usage/TeamNumbers"
+import TrafficPanel from "@/components/usage/TrafficPanel"
+import { useUsage } from "@/hooks/use-usage"
 import { useSetupScript, useTeamOverview } from "@/hooks/use-team-overview"
+import { useTeamPlan } from "@/hooks/use-team-plan"
+import StatusDot from "@/components/StatusDot"
+import { publicAddress } from "@/lib/connections"
 import { relativeTime } from "@/lib/humanize"
-import { cn } from "@/lib/utils"
+import { planProblem } from "@/lib/paused"
+import { personName } from "@/lib/people"
+import { useUserStore } from "@/lib/store"
+import type { UsageRange } from "@/lib/usage"
+import { cn, copyCodeToClipboard } from "@/lib/utils"
+import type { Connection } from "@/types"
 
-/** The page's anchor in both states: eyebrow, display headline, actions, and a
- *  strip along the bottom — the tunnel diagram on first run, the workspace
- *  readouts once the team has connected. */
-function Hero({
-  team,
-  eyebrow,
+const headline =
+  "text-[clamp(1.9rem,4vw,2.75rem)] leading-[1.05] font-semibold tracking-[-0.03em]"
+
+/** The page's headline, with its actions beside it. */
+function PageHead({
   title,
   description,
   children,
 }: {
-  team?: string
-  eyebrow: string
   title: string
-  description: string
+  description?: string
   children: React.ReactNode
 }) {
   return (
-    <section className="dark overflow-hidden rounded-lg border border-border bg-[var(--portr-night-deep)] text-foreground">
-      <div className="grid gap-8 p-6 sm:p-8 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-start">
-        <div className="max-w-2xl">
-          <p className="eyebrow flex items-center gap-2">
-            <span className="size-1.5 rounded-full bg-signal-live" />
-            {eyebrow}
-          </p>
-          <h2 className="mt-4 max-w-xl text-[clamp(2rem,4vw,3.25rem)] leading-[1.04] font-semibold">
-            {title}
-          </h2>
-          <p className="mt-4 max-w-lg text-sm leading-6 text-muted-foreground">
+    <div className="flex flex-wrap items-end justify-between gap-5 pt-3 pb-1">
+      <div>
+        <h2 className={headline}>{title}</h2>
+        {description && (
+          <p className="mt-3 max-w-[58ch] text-muted-foreground">
             {description}
           </p>
-        </div>
-
-        <div className="flex flex-wrap gap-2 lg:justify-end">
-          <Button asChild>
-            <Link to={`/${team}/connections`}>
-              View connections
-              <ArrowRight className="size-4" />
-            </Link>
-          </Button>
-          <Button asChild variant="outline">
-            <a
-              href="https://portr.dev/docs/client"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Client docs
-              <ExternalLink className="size-3.5" />
-            </a>
-          </Button>
-        </div>
+        )}
       </div>
+      {children}
+    </div>
+  )
+}
 
-      <div className="border-t border-border bg-card/40 px-6 py-5 sm:px-8">
-        {children}
+function DocsLink() {
+  return (
+    <Button asChild variant="outline">
+      <a
+        href="https://portr.dev/docs/client"
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        Client docs
+      </a>
+    </Button>
+  )
+}
+
+/** A running tunnel: its address, who opened it and a button to copy it. */
+function LiveTunnel({
+  connection,
+  baseDomain,
+}: {
+  connection: Connection
+  baseDomain: string
+}) {
+  const address = publicAddress(connection, baseDomain)
+
+  return (
+    <li className="flex items-center gap-3 py-2 pr-3 pl-5">
+      <StatusDot live />
+      <div className="min-w-0 flex-1">
+        <p className="truncate font-medium [&_span]:font-normal">
+          <ConnectionAddress connection={connection} baseDomain={baseDomain} />
+        </p>
+        <p className="truncate text-sm text-muted-foreground">
+          {personName(connection.created_by.user)},{" "}
+          {relativeTime(connection.started_at ?? connection.created_at)}
+        </p>
       </div>
-    </section>
+      {address && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          aria-label={`Copy ${address}`}
+          className="text-muted-foreground"
+          onClick={() => copyCodeToClipboard(address, "Address copied")}
+        >
+          <Copy />
+        </Button>
+      )}
+    </li>
   )
 }
 
@@ -89,13 +121,31 @@ function FirstRunSetup({ team }: { team?: string }) {
 
 export default function Overview() {
   const { team } = useParams<{ team: string }>()
+  const currentUser = useUserStore((state) => state.currentUser)
   const {
-    connections,
+    liveConnections,
+    baseDomain,
     totalConnections,
     activeConnections,
     teamMembers,
+    countsTraffic,
     loading,
   } = useTeamOverview(team)
+
+  const [range, setRange] = useState<UsageRange>("7d")
+  const byTime = useUsage(
+    countsTraffic && totalConnections > 0 ? team : undefined,
+    range,
+    "time",
+  )
+
+  const teamName = currentUser?.team?.name || team
+  const plan = useTeamPlan(team)
+  const problem = plan && planProblem(plan, teamName ?? "")
+  // The notice above the page says it when staff suspended the team. No date or
+  // payment brings its tunnels back.
+  const suspended = !!currentUser?.team?.suspended
+  const paused = problem?.paused && !suspended ? problem : null
 
   // Which page this is depends on whether the team has ever connected, so hold
   // a neutral frame rather than flashing the wrong one.
@@ -104,95 +154,46 @@ export default function Overview() {
       <div className="space-y-6">
         <div className="grid gap-3 sm:grid-cols-3">
           {[0, 1, 2].map((item) => (
-            <Skeleton key={item} className="h-20 rounded-md" />
+            <Skeleton key={item} className="h-20 rounded-xl" />
           ))}
         </div>
-        <Skeleton className="h-56 rounded-md" />
+        <Skeleton className="h-56 rounded-xl" />
       </div>
     )
   }
 
   // First run: the whole page is the setup path, because nothing else exists yet.
-  if (totalConnections === 0) {
+  if (totalConnections === 0 && !paused && !suspended) {
     return (
       <div className="space-y-6">
-        <Hero
-          team={team}
-          eyebrow={`${team || "Workspace"} setup`}
-          title="Bring your first tunnel online"
-          description="Install the Portr client, connect it to this workspace, then turn any local service into a shareable endpoint."
-        >
-          <div
-            aria-label="Tunnel route from local service through Portr to a public URL"
-            className="overflow-x-auto"
-          >
-            <div className="grid min-w-[34rem] grid-cols-[1fr_auto_1fr_auto_1fr] items-center gap-3">
-              {[
-                {
-                  Icon: Terminal,
-                  title: "Local service",
-                  detail: "localhost",
-                  mono: true,
-                },
-                {
-                  Icon: null,
-                  title: "Portr relay",
-                  detail: "Encrypted route",
-                  mono: false,
-                },
-                {
-                  Icon: Globe2,
-                  title: "Public URL",
-                  detail: "Shareable endpoint",
-                  mono: false,
-                },
-              ].map(({ Icon, title, detail, mono }, index) => (
-                <Fragment key={title}>
-                  {index > 0 && (
-                    <ArrowRight className="size-4 text-signal-live/60" />
-                  )}
-                  <div
-                    className={cn(
-                      "flex items-center gap-3 rounded-md border p-3.5",
-                      Icon
-                        ? "border-border bg-background/40"
-                        : "border-signal-live/25 bg-signal-live/10",
-                    )}
-                  >
-                    <span className="flex size-9 shrink-0 items-center justify-center rounded-sm bg-[var(--portr-night-deep)] text-muted-foreground">
-                      {Icon ? (
-                        <Icon className="size-4" />
-                      ) : (
-                        <img
-                          src={`${import.meta.env.BASE_URL}portr-mark.svg`}
-                          alt=""
-                          className="size-6"
-                        />
-                      )}
-                    </span>
-                    <span className="min-w-0">
-                      <span className="block text-xs font-semibold">
-                        {title}
-                      </span>
-                      <span
-                        className={cn(
-                          "block text-[0.65rem] text-muted-foreground",
-                          mono && "data",
-                        )}
-                      >
-                        {detail}
-                      </span>
-                    </span>
-                  </div>
-                </Fragment>
-              ))}
-            </div>
-          </div>
-        </Hero>
+        <div className="py-4">
+          <h2 className={headline}>Bring your first tunnel online</h2>
+          <p className="mt-3 max-w-[52ch] text-muted-foreground">
+            Install the Portr client, connect it to {teamName}, then
+            turn any local service into a public address.
+          </p>
+        </div>
 
         <FirstRunSetup team={team} />
+
+        <div className="flex items-center gap-3 rounded-xl border p-5">
+          <LoaderCircle className="size-4 animate-spin text-muted-foreground motion-reduce:animate-none" />
+          <p>Waiting for your first tunnel</p>
+        </div>
       </div>
     )
+  }
+
+  let running = `${activeConnections} tunnels running`
+  if (activeConnections === 0) running = "No tunnels running right now"
+  if (activeConnections === 1) running = "1 tunnel running"
+
+  let description = paused?.text
+  if (!paused && activeConnections > 0) {
+    description = "Everything your team is sharing right now."
+  } else if (!paused && !suspended) {
+    description =
+      "Start a tunnel from the Portr client and it appears here within seconds."
   }
 
   const readouts = [
@@ -203,85 +204,88 @@ export default function Overview() {
 
   return (
     <div className="space-y-6">
-      <Hero
-        team={team}
-        eyebrow={`${team || "Workspace"} workspace`}
-        title={
-          activeConnections === 0
-            ? "No tunnels running right now"
-            : activeConnections === 1
-              ? "1 tunnel running"
-              : `${activeConnections} tunnels running`
-        }
-        description={
-          activeConnections === 0
-            ? "Start a tunnel from the Portr client and it appears here within seconds."
-            : "Live routes are serving traffic through this workspace right now."
-        }
+      <PageHead
+        title={paused?.title ?? running}
+        description={description}
       >
-        <dl className="grid gap-3 sm:grid-cols-3">
-          {readouts.map(({ label, value }) => (
-            <div
-              key={label}
-              className="rounded-md border border-border bg-background/40 p-3.5"
-            >
-              <dt className="eyebrow">{label}</dt>
-              <dd className="tabular mt-1 font-display text-2xl font-semibold">
-                {value}
-              </dd>
-            </div>
-          ))}
-        </dl>
-      </Hero>
+        <div className="flex flex-wrap items-center gap-2">
+          {paused ? (
+            <PlanAction problem={paused} />
+          ) : (
+            <Button asChild>
+              <Link to={`/${team}/connections`}>View connections</Link>
+            </Button>
+          )}
+          <DocsLink />
+        </div>
+      </PageHead>
 
-      <Panel
-        title="Recent routes"
-        flush
-        action={
-          <Button asChild variant="ghost" size="sm">
-            <Link to={`/${team}/connections`}>
-              All connections
-              <ArrowRight className="size-3.5" />
-            </Link>
-          </Button>
-        }
-      >
-        {connections.length === 0 ? (
-          <p className="px-4 py-8 text-center text-sm text-muted-foreground">
-            No connections yet. Start a tunnel to see it here.
-          </p>
-        ) : (
-          <ul className="divide-y divide-border">
-            {connections.map((connection) => (
-              <li
-                key={connection.id}
-                className="flex items-center gap-4 px-4 py-3.5"
-              >
-                <RouteLine
-                  name={connectionRouteName(connection)}
-                  state={connectionRouteState(connection)}
-                  className="min-w-0 max-w-2xl flex-1"
+      {countsTraffic && team ? (
+        <>
+          <TeamNumbers
+            team={team}
+            range={range}
+            members={teamMembers}
+            byTime={byTime}
+          />
+          <TrafficPanel usage={byTime} range={range} onRange={setRange} />
+        </>
+      ) : (
+        <Stats items={readouts} />
+      )}
+
+      <div className={cn("grid gap-6", countsTraffic && "lg:grid-cols-2")}>
+        <Panel
+          title="Live now"
+          flush
+          action={
+            <Button
+              asChild
+              variant="ghost"
+              size="sm"
+              className="-my-1 text-muted-foreground"
+            >
+              <Link to={`/${team}/connections`}>
+                All connections
+                <ArrowRight />
+              </Link>
+            </Button>
+          }
+        >
+          {liveConnections.length === 0 ? (
+            <p className="px-6 py-12 text-center text-muted-foreground">
+              {paused
+                ? "Nothing is running."
+                : "Nothing is running. Tunnels appear here within seconds."}
+            </p>
+          ) : (
+            <ul className="divide-y">
+              {liveConnections.map((connection) => (
+                <LiveTunnel
+                  key={connection.id}
+                  connection={connection}
+                  baseDomain={baseDomain}
                 />
-                <span className="data w-20 shrink-0 text-right text-xs text-muted-foreground">
-                  {relativeTime(connection.started_at ?? connection.created_at)}
-                </span>
-              </li>
-            ))}
-          </ul>
+              ))}
+            </ul>
+          )}
+        </Panel>
+        {countsTraffic && team && (
+          <BusiestAddresses team={team} range={range} baseDomain={baseDomain} />
         )}
-      </Panel>
+      </div>
 
       <Panel flush>
         <Link
           to={`/${team}/connect`}
-          className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left outline-none transition-colors hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring"
+          className="flex w-full items-center justify-between gap-3 px-5 py-4 text-left transition-colors -outline-offset-2 hover:bg-subtle"
         >
           <span>
-            <span className="block text-sm font-semibold">
+            <span className="block font-medium">
               Connect another machine
             </span>
-            <span className="block text-xs text-muted-foreground">
-              Install the client and authenticate it against this team.
+            <span className="block text-sm text-muted-foreground">
+              Install the client and sign it in to this team.
             </span>
           </span>
           <ArrowRight className="size-4 shrink-0 text-muted-foreground" />

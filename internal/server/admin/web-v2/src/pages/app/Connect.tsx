@@ -12,7 +12,6 @@ export default function Connect() {
       setupState={state}
       setupScript={script}
       onRetry={retry}
-      showSteps={false}
     />
   )
 }

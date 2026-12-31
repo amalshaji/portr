@@ -3,6 +3,7 @@ package sshd
 import (
 	"testing"
 
+	"github.com/amalshaji/portr/internal/server/admin/models"
 	serverconfig "github.com/amalshaji/portr/internal/server/config"
 	serverdb "github.com/amalshaji/portr/internal/server/db"
 	"github.com/amalshaji/portr/internal/server/proxy"
@@ -36,7 +37,7 @@ func newLeaseTestServer(t *testing.T) (*SshServer, *gorm.DB, *fakeSSHContext) {
 		t.Fatalf("create connection: %v", err)
 	}
 
-	proxyServer := proxy.New(&serverconfig.Config{Domain: "example.com"})
+	proxyServer := proxy.New(&serverconfig.Config{TunnelDomain: "example.com"})
 	sshServer := New(
 		&serverconfig.SshConfig{},
 		proxyServer,
@@ -90,5 +91,22 @@ func TestReactivatedConnectionClearsClosedTimestamp(t *testing.T) {
 	}
 	if connection.Status != "active" || connection.ClosedAt != nil {
 		t.Fatalf("expected clean active state, status=%q closed_at=%v", connection.Status, connection.ClosedAt)
+	}
+}
+
+func TestHTTPForwardsListenForTheProxyOnly(t *testing.T) {
+	for kind, want := range map[string]string{"http": "127.0.0.1", "tcp": "0.0.0.0"} {
+		t.Run(kind, func(t *testing.T) {
+			server, database, ctx := newLeaseTestServer(t)
+			if err := database.AutoMigrate(&models.Team{}, &models.User{}); err != nil {
+				t.Fatal(err)
+			}
+			if err := database.Model(&serverdb.Connection{}).Where("id = 'connection'").Update("type", kind).Error; err != nil {
+				t.Fatal(err)
+			}
+			if host, err := server.listenHost(ctx, "0.0.0.0"); err != nil || host != want {
+				t.Fatalf("listens on %q, %v", host, err)
+			}
+		})
 	}
 }

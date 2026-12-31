@@ -68,6 +68,8 @@ type TeamResponse struct {
 	ID   uint   `json:"id"`
 	Name string `json:"name"`
 	Slug string `json:"slug"`
+	// Suspended teams cannot run tunnels. It is only sent for them.
+	Suspended bool `json:"suspended,omitempty"`
 }
 
 // GetCurrentUser returns current user info with team context
@@ -80,7 +82,7 @@ func (h *Handler) GetCurrentUser(c *fiber.Ctx) error {
 	}
 
 	// Load full user and team data including GitHub user
-	if err := h.db.Preload("User").Preload("User.GithubUser").Preload("Team").First(teamUser, teamUser.ID).Error; err != nil {
+	if err := h.db.Preload("User").Preload("User.Identities").Preload("Team").First(teamUser, teamUser.ID).Error; err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
 			"error": "Failed to load user data",
 		})
@@ -97,9 +99,9 @@ func (h *Handler) GetCurrentUser(c *fiber.Ctx) error {
 	}
 
 	// Add GitHub user data if it exists
-	if teamUser.User.GithubUser != nil {
+	if github := teamUser.User.GitHub(); github != nil {
 		userResponse.GithubUser = &GithubUserResponse{
-			GithubAvatarURL: teamUser.User.GithubUser.GithubAvatarURL,
+			GithubAvatarURL: github.AvatarURL,
 		}
 	}
 
@@ -107,9 +109,10 @@ func (h *Handler) GetCurrentUser(c *fiber.Ctx) error {
 		ID:   teamUser.ID,
 		User: userResponse,
 		Team: TeamResponse{
-			ID:   teamUser.Team.ID,
-			Name: teamUser.Team.Name,
-			Slug: teamUser.Team.Slug,
+			ID:        teamUser.Team.ID,
+			Name:      teamUser.Team.Name,
+			Slug:      teamUser.Team.Slug,
+			Suspended: teamUser.Team.SuspendedAt != nil,
 		},
 		Role:      teamUser.Role,
 		SecretKey: teamUser.SecretKey,
@@ -142,9 +145,10 @@ func (h *Handler) GetUserTeams(c *fiber.Ctx) error {
 	var response []TeamResponse
 	for _, team := range teams {
 		response = append(response, TeamResponse{
-			ID:   team.ID,
-			Name: team.Name,
-			Slug: team.Slug,
+			ID:        team.ID,
+			Name:      team.Name,
+			Slug:      team.Slug,
+			Suspended: team.SuspendedAt != nil,
 		})
 	}
 

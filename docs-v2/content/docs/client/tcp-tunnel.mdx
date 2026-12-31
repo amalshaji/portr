@@ -36,7 +36,19 @@ TCP tunnels work differently from HTTP tunnels:
 - **Custom protocols**: Tunnel any service that uses TCP connections
 - **Legacy applications**: Connect to services that don't use HTTP
 
+## Who can connect
+
+<Callout type="warning">
+  Anyone who can reach the server can connect to the port, and automated scanners try open ports all the time. Only open a tunnel to a service that asks for a strong password or a key, and stop the tunnel when you no longer need it. `--basic-auth` does not cover TCP tunnels.
+</Callout>
+
+## Who can open one
+
+By default everyone in a team can open TCP tunnels. A team admin can limit this to admins on the dashboard, under **Settings**, **General**. TCP tunnels that members have open then close within a few seconds.
+
 ## Port Requirements
+
+<HostedNote about="tcp" />
 
 <Callout type="warning">
   Your Portr server needs to have the port range `30001-40001` open to accept incoming TCP connections. Make sure your server administrator has configured these ports.

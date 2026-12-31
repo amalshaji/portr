@@ -1,17 +1,36 @@
 import { useState, useEffect } from "react";
-import { useParams } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
+import { Plus } from "lucide-react";
 import {
   Select,
   SelectContent,
   SelectItem,
+  SelectSeparator,
   SelectTrigger,
 } from "@/components/ui/select";
+import { useSidebar } from "@/components/ui/sidebar";
+import { useUserStore } from "@/lib/store";
 import type { Team } from "@/types";
 
-export default function TeamSelector() {
+const NEW_TEAM = "+new";
+
+export default function TeamSelector({ onNewTeam }: { onNewTeam: () => void }) {
+  const { setOpenMobile } = useSidebar();
+  const navigate = useNavigate();
+  const hosted = useUserStore((state) => state.authConfig?.hosted ?? false);
+  const isSuperuser = useUserStore(
+    (state) => state.currentUser?.user.is_superuser ?? false
+  );
+  // The same rule the server applies.
+  const canCreate = hosted || isSuperuser;
   const { team: currentTeamSlug } = useParams<{ team: string }>();
-  const [teams, setTeams] = useState<Team[]>([]);
-  const [currentTeam, setCurrentTeam] = useState<Team | null>(null);
+  const [loadedTeams, setTeams] = useState<Team[]>([]);
+  // Someone may have just renamed the team they are in.
+  const renamed = useUserStore((state) => state.currentUser?.team);
+  const teams = loadedTeams.map((team) =>
+    renamed?.id === team.id ? { ...team, name: renamed.name } : team
+  );
+  const currentTeam = teams.find((team) => team.slug === currentTeamSlug);
 
   useEffect(() => {
     const getMyTeams = async () => {
@@ -22,18 +41,8 @@ export default function TeamSelector() {
           },
         });
         if (response.ok) {
-          const teamsData = await response.json();
-          setTeams(teamsData);
-
-          // Find current team
-          if (currentTeamSlug) {
-            const team = teamsData.find(
-              (t: Team) => t.slug === currentTeamSlug
-            );
-            if (team) {
-              setCurrentTeam(team);
-            }
-          }
+          // Null once they have left their last team.
+          setTeams((await response.json()) ?? []);
         }
       } catch (error) {
         console.error("Failed to fetch teams:", error);
@@ -44,6 +53,13 @@ export default function TeamSelector() {
   }, [currentTeamSlug]);
 
   const switchTeams = (value: string) => {
+    if (value === NEW_TEAM) {
+      setOpenMobile(false);
+      // Hosted teams have their own page, because they need a plan next.
+      if (hosted) navigate("/new-team");
+      else onNewTeam();
+      return;
+    }
     window.location.href = `/${value}/overview`;
   };
 
@@ -51,11 +67,11 @@ export default function TeamSelector() {
     <Select value={currentTeamSlug} onValueChange={switchTeams}>
       <SelectTrigger
         aria-label="Switch team"
-        className="w-full rounded-md border-sidebar-border bg-background px-2.5 shadow-none hover:bg-sidebar-accent focus-visible:ring-2 data-[size=default]:h-11 group-data-[collapsible=icon]:size-9! group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-1! group-data-[collapsible=icon]:[&>svg]:hidden"
+        className="w-full border-sidebar-border bg-background px-2.5 shadow-none hover:bg-sidebar-accent focus-visible:ring-2 data-[size=default]:h-12 pointer-coarse:data-[size=default]:h-12 group-data-[collapsible=icon]:size-9! group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-1! group-data-[collapsible=icon]:[&>svg]:hidden"
       >
         <div className="flex min-w-0 items-center gap-2.5">
-          <div className="flex size-7 shrink-0 items-center justify-center rounded-sm bg-sidebar-primary text-sidebar-primary-foreground">
-            <span className="data text-[0.65rem] font-semibold">
+          <div className="flex size-7 shrink-0 items-center justify-center rounded-md bg-sidebar-primary text-sidebar-primary-foreground">
+            <span className="text-[11px] font-semibold">
               {currentTeam?.name?.slice(0, 2).toUpperCase() || "TE"}
             </span>
           </div>
@@ -63,19 +79,19 @@ export default function TeamSelector() {
             <span className="block truncate text-sm font-medium leading-4">
               {currentTeam?.name || "Select team"}
             </span>
-            <span className="data block truncate text-[0.68rem] leading-4 text-muted-foreground">
+            <span className="block truncate text-xs leading-4 text-muted-foreground">
               {currentTeamSlug || "workspace"}
             </span>
           </div>
         </div>
       </SelectTrigger>
       <SelectContent className="p-0">
-        <div className="eyebrow px-2 py-1.5">Your teams</div>
+        <div className="px-2 py-1.5 text-xs text-muted-foreground">Your teams</div>
         {teams.map((team) => (
           <SelectItem key={team.id} value={team.slug}>
             <div className="flex items-center gap-2">
-              <div className="flex size-6 items-center justify-center rounded-sm bg-muted">
-                <span className="data text-[0.62rem] font-semibold">
+              <div className="flex size-6 items-center justify-center rounded-md bg-muted">
+                <span className="text-[11px] font-semibold">
                   {team.name.slice(0, 2).toUpperCase()}
                 </span>
               </div>
@@ -83,6 +99,19 @@ export default function TeamSelector() {
             </div>
           </SelectItem>
         ))}
+        {canCreate && (
+          <>
+            <SelectSeparator />
+            <SelectItem value={NEW_TEAM}>
+              <div className="flex items-center gap-2">
+                <span className="flex size-6 items-center justify-center">
+                  <Plus className="size-4" />
+                </span>
+                New team
+              </div>
+            </SelectItem>
+          </>
+        )}
       </SelectContent>
     </Select>
   );

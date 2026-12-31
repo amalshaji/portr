@@ -283,10 +283,10 @@ Anything that names a path on one machine is rejected too, since a template is s
 New members get the template on a fresh setup:
 
 ```bash
-portr auth set --token {your_token} --remote {your_domain}
+portr auth login --remote {your_domain}
 ```
 
-If you already have a config file, `portr auth set` only refreshes the token and urls. Pull the template explicitly:
+If you already have a config file, `portr auth login` only refreshes the token and urls. Pull the template explicitly:
 
 ```bash
 portr config pull
@@ -317,10 +317,11 @@ These options apply to the entire client configuration:
 - **disable_dashboard**: Disable the local inspector dashboard completely (default: false)
 - **disable_update_check**: Disable automatic update checks and notifications (default: false)
 - **enable_request_logging**: Persist local HTTP and WebSocket inspector logs for `portr logs`, replay, and the dashboard (default: true)
+- **disable_compression**: Send responses exactly as your local server produced them, see [Compression](/docs/client/http-tunnel#compression) (default: false)
 - **redact_headers**: Header names whose values are replaced with `[redacted]` in newly captured logs
 - **connection_log_retention_days**: Auto-delete connection logs older than N days (default: 0, disabled)
 - **health_check_interval**: Health check interval in seconds (default: 3)
-- **health_check_max_retries**: Maximum health check retry attempts (default: 10)
+- **health_check_max_retries**: Maximum reconnect attempts after a tunnel drops (default: 0, keep trying until the server is back). With the default, the client still stops after the server refuses it 10 times in a row, for example because the secret key was rotated. While a hosted team is paused, for example because its data for the period is used up, the client asks again about once a minute and the tunnel comes back by itself
 
 ### Stub Tunnel Options
 

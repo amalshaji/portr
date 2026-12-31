@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/amalshaji/portr/internal/server/admin/models"
 	"github.com/amalshaji/portr/internal/server/config"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/stdlib"
@@ -18,11 +19,6 @@ import (
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 )
-
-// maxPostgresConns stays well below the PostgreSQL default of 100 connections,
-// so bursts wait for a free connection instead of failing. It leaves room for
-// separate admin and tunnel processes and overlapping deploys.
-const maxPostgresConns = 25
 
 // postgresStatementTimeout ends any query that runs, or waits for a lock, for
 // too long. Without it, a few stuck queries could hold every pooled connection
@@ -40,7 +36,7 @@ func New(config *config.DatabaseConfig) *Db {
 	}
 }
 
-func openPostgres(url string) (*sql.DB, error) {
+func openPostgres(url string, maxConnections int) (*sql.DB, error) {
 	config, err := pgx.ParseConfig(url)
 	if err != nil {
 		return nil, err
@@ -52,7 +48,8 @@ func openPostgres(url string) (*sql.DB, error) {
 		_, err := conn.Exec(ctx, fmt.Sprintf("SET statement_timeout = %d", postgresStatementTimeout.Milliseconds()))
 		return err
 	}))
-	conn.SetMaxOpenConns(maxPostgresConns)
+	// Bursts wait for a free connection instead of failing.
+	conn.SetMaxOpenConns(maxConnections)
 	return conn, nil
 }
 
@@ -76,7 +73,14 @@ func (d *Db) Connect() {
 			log.Fatalf("failed to create database directory: %v", err)
 		}
 
-		d.Conn, err = gorm.Open(sqlite.Open(dbPath), &gorm.Config{})
+		// SQLite refuses a transaction at once if it has read something and
+		// another connection writes before it does. Taking the write lock at the
+		// start makes it wait for its turn instead.
+		separator := "?"
+		if strings.Contains(dbPath, "?") {
+			separator = "&"
+		}
+		d.Conn, err = gorm.Open(sqlite.Open(dbPath+separator+"_txlock=immediate"), &gorm.Config{})
 
 		// Enable SQLite pragmas for better performance and concurrency
 		if err == nil {
@@ -97,7 +101,7 @@ func (d *Db) Connect() {
 		}
 	case "postgres", "postgresql":
 		var conn *sql.DB
-		conn, err = openPostgres(d.config.Url)
+		conn, err = openPostgres(d.config.Url, d.config.MaxConnections)
 		if err == nil {
 			d.Conn, err = gorm.Open(postgres.New(postgres.Config{Conn: conn}), &gorm.Config{})
 		}
@@ -108,4 +112,20 @@ func (d *Db) Connect() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	if err := prepareModels(d.Conn); err != nil {
+		log.Fatal(err)
+	}
+}
+
+// prepareModels makes gorm learn every table before anything else uses it. It
+// does that on first use otherwise, which can crash the server when background
+// jobs and requests start at the same moment.
+func prepareModels(conn *gorm.DB) error {
+	for _, model := range append(models.All(), &Connection{}, &TeamUser{}) {
+		statement := &gorm.Statement{DB: conn}
+		if err := statement.Parse(model); err != nil {
+			return fmt.Errorf("failed to prepare %T: %w", model, err)
+		}
+	}
+	return nil
 }

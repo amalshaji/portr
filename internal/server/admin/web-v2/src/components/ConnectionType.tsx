@@ -1,3 +1,4 @@
+import { Badge } from '@/components/ui/badge'
 import type { ConnectionType } from '@/types'
 
 interface ConnectionTypeProps {
@@ -6,8 +7,8 @@ interface ConnectionTypeProps {
 
 export default function ConnectionType({ type }: ConnectionTypeProps) {
   return (
-    <span className="data inline-flex items-center rounded-sm border border-border px-1.5 py-0.5 text-[0.65rem] uppercase text-muted-foreground">
+    <Badge variant="outline" className="text-muted-foreground uppercase">
       {type}
-    </span>
+    </Badge>
   )
 }

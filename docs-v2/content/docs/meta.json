@@ -3,6 +3,7 @@
   "pages": [
     "index",
     "getting-started",
+    "hosted",
     "client",
     "server",
     "local-development",

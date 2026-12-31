@@ -10,6 +10,7 @@ import (
 	"github.com/amalshaji/portr/internal/server/admin/ratelimit"
 	"github.com/amalshaji/portr/internal/server/admin/services"
 	serverConfig "github.com/amalshaji/portr/internal/server/config"
+	"github.com/amalshaji/portr/internal/server/support"
 	"github.com/charmbracelet/log"
 	"github.com/gofiber/fiber/v2"
 	"github.com/gofiber/fiber/v2/middleware/session"
@@ -27,12 +28,12 @@ type Handler struct {
 	createLimit *ratelimit.Limiter
 }
 
-func NewHandler(db *gorm.DB, store *session.Store, cfg *serverConfig.AdminConfig) *Handler {
+func NewHandler(db *gorm.DB, store *session.Store, cfg *serverConfig.AdminConfig, billing *services.SubscriptionService) *Handler {
 	return &Handler{
 		db:          db,
 		store:       store,
 		teamUsers:   services.NewTeamUserService(db),
-		teams:       services.NewTeamService(db, cfg.Hosted),
+		teams:       services.NewTeamService(db, cfg.Hosted).WithBilling(billing),
 		hosted:      cfg.Hosted,
 		createLimit: ratelimit.New(ratelimit.Rule{Burst: 10, Every: time.Hour}),
 	}
@@ -40,6 +41,8 @@ func NewHandler(db *gorm.DB, store *session.Store, cfg *serverConfig.AdminConfig
 
 type NewTeamInput struct {
 	Name string `json:"name" validate:"required"`
+	// Slug is only used when a team is created on a hosted server.
+	Slug string `json:"slug"`
 }
 
 type AddUserInput struct {
@@ -58,6 +61,21 @@ type TeamResponse struct {
 	ID   uint   `json:"id"`
 	Name string `json:"name"`
 	Slug string `json:"slug"`
+}
+
+// staffTeamResponse adds what only staff may see.
+type staffTeamResponse struct {
+	TeamResponse
+	SuspendedAt     *time.Time `json:"suspended_at,omitempty"`
+	SuspendedReason string     `json:"suspended_reason,omitempty"`
+}
+
+func staffResponse(team *models.Team) staffTeamResponse {
+	return staffTeamResponse{
+		TeamResponse:    TeamResponse{ID: team.ID, Name: team.Name, Slug: team.Slug},
+		SuspendedAt:     team.SuspendedAt,
+		SuspendedReason: team.SuspendedReason,
+	}
 }
 
 type TeamUserListResponse struct {
@@ -98,13 +116,9 @@ func (h *Handler) ListTeams(c *fiber.Ctx) error {
 		})
 	}
 
-	response := make([]TeamResponse, 0, len(teams))
-	for _, team := range teams {
-		response = append(response, TeamResponse{
-			ID:   team.ID,
-			Name: team.Name,
-			Slug: team.Slug,
-		})
+	response := make([]staffTeamResponse, 0, len(teams))
+	for i := range teams {
+		response = append(response, staffResponse(&teams[i]))
 	}
 
 	return c.JSON(response)
@@ -136,22 +150,9 @@ func (h *Handler) CreateTeam(c *fiber.Ctx) error {
 		}
 	}
 
-	team, err := h.teams.Create(c.UserContext(), user.ID, input.Name)
-	switch {
-	case err == nil:
-	case errors.Is(err, services.ErrTeamNameRequired):
-		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Team name is required"})
-	case errors.Is(err, services.ErrTeamNameTooLong):
-		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Team name must be 64 characters or fewer"})
-	case errors.Is(err, services.ErrTeamNameTaken):
-		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
-			"error": "A team with this name already exists, please choose a different name",
-		})
-	default:
-		log.Error("CreateTeam: Failed to create team", "user_id", user.ID, "error", err)
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
-			"error": "Failed to create team",
-		})
+	team, err := h.teams.Create(c.UserContext(), user.ID, input.Name, input.Slug)
+	if err != nil {
+		return teamNameError(c, err, "Failed to create team")
 	}
 
 	log.Info("CreateTeam: Created team", "team_id", team.ID, "team_slug", team.Slug, "user_id", user.ID)
@@ -160,6 +161,135 @@ func (h *Handler) CreateTeam(c *fiber.Ctx) error {
 		Name: team.Name,
 		Slug: team.Slug,
 	})
+}
+
+// RenameTeam changes the name of the current team. Its address stays.
+func (h *Handler) RenameTeam(c *fiber.Ctx) error {
+	var input NewTeamInput
+	if err := c.BodyParser(&input); err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Invalid input"})
+	}
+	team := middleware.GetCurrentTeamUser(c).Team
+	if err := h.teams.Rename(c.UserContext(), &team, input.Name); err != nil {
+		return teamNameError(c, err, "Failed to rename team")
+	}
+	return c.JSON(TeamResponse{ID: team.ID, Name: team.Name, Slug: team.Slug})
+}
+
+// DeleteTeam deletes the current team. The owner types its name to confirm.
+func (h *Handler) DeleteTeam(c *fiber.Ctx) error {
+	var input NewTeamInput
+	if err := c.BodyParser(&input); err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Invalid input"})
+	}
+	owner := middleware.GetCurrentTeamUser(c)
+	err := h.teams.Delete(c.UserContext(), owner, input.Name)
+	switch {
+	case err == nil:
+		log.Info("DeleteTeam: Deleted team", "team_id", owner.TeamID, "team_slug", owner.Team.Slug, "user_id", owner.UserID)
+		return c.JSON(fiber.Map{"status": "ok"})
+	case errors.Is(err, services.ErrOwnerRequired):
+		return c.Status(fiber.StatusForbidden).JSON(fiber.Map{"error": "Only the owner can delete the team"})
+	case errors.Is(err, services.ErrTeamNameMismatch):
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Type the team's name to delete it", "code": "name_mismatch"})
+	case errors.Is(err, services.ErrBillingNotStopped):
+		log.Error("Failed to stop a team's payments", "team_id", owner.TeamID, "error", err)
+		return c.Status(fiber.StatusServiceUnavailable).JSON(fiber.Map{"error": "The team's payments could not be stopped, so it was not deleted. Try again in a few minutes", "code": "billing_not_stopped"})
+	case errors.Is(err, services.ErrSubscriptionActive):
+		return c.Status(fiber.StatusConflict).JSON(fiber.Map{"error": "Cancel the team's subscription first", "code": "subscription_active"})
+	default:
+		log.Error("Failed to delete team", "team_id", owner.TeamID, "error", err)
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to delete team"})
+	}
+}
+
+type RestoreTeamInput struct {
+	Slug string `json:"slug"`
+}
+
+// RestoreTeam lets staff bring back a team that was deleted by mistake.
+func (h *Handler) RestoreTeam(c *fiber.Ctx) error {
+	var input RestoreTeamInput
+	if err := c.BodyParser(&input); err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Invalid input"})
+	}
+	team, err := h.teams.Restore(c.UserContext(), input.Slug)
+	if errors.Is(err, services.ErrTeamNotFound) {
+		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "No deleted team has this address"})
+	}
+	if err != nil {
+		log.Error("Failed to restore team", "team_slug", input.Slug, "error", err)
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to restore team"})
+	}
+	log.Info("RestoreTeam: Restored team", "team_id", team.ID, "team_slug", team.Slug, "user_id", middleware.GetCurrentUser(c).ID)
+	return c.JSON(TeamResponse{ID: team.ID, Name: team.Name, Slug: team.Slug})
+}
+
+type SuspendTeamInput struct {
+	Slug   string `json:"slug"`
+	Reason string `json:"reason"`
+}
+
+// SuspendTeam lets staff stop a team's tunnels. Its members can still sign in.
+func (h *Handler) SuspendTeam(c *fiber.Ctx) error {
+	var input SuspendTeamInput
+	if err := c.BodyParser(&input); err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Invalid input"})
+	}
+	team, err := h.teams.Suspend(c.UserContext(), input.Slug, input.Reason)
+	return suspensionResponse(c, "Suspended team", team, err)
+}
+
+// UnsuspendTeam lets a suspended team open tunnels again.
+func (h *Handler) UnsuspendTeam(c *fiber.Ctx) error {
+	var input SuspendTeamInput
+	if err := c.BodyParser(&input); err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Invalid input"})
+	}
+	team, err := h.teams.Unsuspend(c.UserContext(), input.Slug)
+	return suspensionResponse(c, "Lifted team suspension", team, err)
+}
+
+func suspensionResponse(c *fiber.Ctx, done string, team *models.Team, err error) error {
+	switch {
+	case err == nil:
+		log.Info(done, "team_id", team.ID, "team_slug", team.Slug, "user_id", middleware.GetCurrentUser(c).ID)
+		return c.JSON(staffResponse(team))
+	case errors.Is(err, services.ErrTeamNotFound):
+		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "No team has this address"})
+	case errors.Is(err, services.ErrSuspensionReason):
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Give a reason of up to 500 characters", "code": "invalid_reason"})
+	default:
+		log.Error("Failed to change a team's suspension", "error", err)
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to change the team's suspension"})
+	}
+}
+
+func teamNameError(c *fiber.Ctx, err error, failure string) error {
+	switch {
+	case errors.Is(err, services.ErrOwnsSuspendedTeam):
+		return c.Status(fiber.StatusForbidden).JSON(fiber.Map{
+			"error": "You own a suspended team, so you can't create another one. " + support.Contact(),
+			"code":  "team_suspended",
+		})
+	case errors.Is(err, services.ErrTeamNameRequired):
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Team name is required"})
+	case errors.Is(err, services.ErrTeamNameTooLong):
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Team name must be 64 characters or fewer"})
+	case errors.Is(err, services.ErrTeamSlugInvalid):
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+			"error": "Use up to 48 lowercase letters, numbers and single hyphens", "code": "slug_invalid",
+		})
+	case errors.Is(err, services.ErrTeamSlugTaken):
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "This URL is taken. Choose another one", "code": "slug_taken"})
+	case errors.Is(err, services.ErrTeamNameTaken):
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+			"error": "A team with this name already exists, please choose a different name",
+		})
+	default:
+		log.Error(failure, "error", err)
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": failure})
+	}
 }
 
 func (h *Handler) GetTeamUsers(c *fiber.Ctx) error {
@@ -192,7 +322,7 @@ func (h *Handler) GetTeamUsers(c *fiber.Ctx) error {
 	h.db.Model(&models.TeamUser{}).Where("team_id = ?", teamUser.TeamID).Count(&total)
 
 	// Get paginated results
-	err := h.db.Preload("User").Preload("User.GithubUser").
+	err := h.db.Preload("User").Preload("User.Identities").
 		Where("team_id = ?", teamUser.TeamID).
 		Order("created_at DESC").
 		Limit(pageSize).Offset(offset).
@@ -308,8 +438,8 @@ func teamUserListResponseFor(teamUser models.TeamUser) TeamUserListResponse {
 		LastName:    teamUser.User.LastName,
 		IsSuperuser: teamUser.User.IsSuperuser,
 	}
-	if teamUser.User.GithubUser != nil {
-		user.GithubUser = &GithubUserResponse{GithubAvatarURL: teamUser.User.GithubUser.GithubAvatarURL}
+	if github := teamUser.User.GitHub(); github != nil {
+		user.GithubUser = &GithubUserResponse{GithubAvatarURL: github.AvatarURL}
 	}
 
 	return TeamUserListResponse{
@@ -317,6 +447,46 @@ func teamUserListResponseFor(teamUser models.TeamUser) TeamUserListResponse {
 		User:      user,
 		Role:      teamUser.Role,
 		CreatedAt: teamUser.CreatedAt.Format("2006-01-02T15:04:05Z"),
+	}
+}
+
+type ChangeRoleInput struct {
+	Role string `json:"role"`
+}
+
+func (h *Handler) ChangeRole(c *fiber.Ctx) error {
+	teamUser := middleware.GetCurrentTeamUser(c)
+	if teamUser == nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Team context required"})
+	}
+	memberID, err := c.ParamsInt("id")
+	if err != nil || memberID <= 0 {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Invalid team user ID"})
+	}
+	var input ChangeRoleInput
+	if err := c.BodyParser(&input); err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request body"})
+	}
+
+	member, err := h.teamUsers.ChangeRole(c.UserContext(), teamUser.ID, uint(memberID), input.Role)
+	switch {
+	case err == nil:
+		return c.JSON(teamUserListResponseFor(*member))
+	case errors.Is(err, services.ErrInvalidRole):
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Role must be either 'admin' or 'member'"})
+	case errors.Is(err, services.ErrAdminAccessRequired):
+		return c.Status(fiber.StatusForbidden).JSON(fiber.Map{"error": "Admin access required"})
+	case errors.Is(err, services.ErrMemberNotFound):
+		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "User not found in team"})
+	case errors.Is(err, services.ErrOwnerFixed):
+		return c.Status(fiber.StatusForbidden).JSON(fiber.Map{"error": "The owner's role cannot be changed"})
+	case errors.Is(err, services.ErrOwnRole):
+		return c.Status(fiber.StatusForbidden).JSON(fiber.Map{"error": "You cannot change your own role"})
+	case errors.Is(err, services.ErrSuperuserAccessRequired):
+		return c.Status(fiber.StatusForbidden).JSON(fiber.Map{"error": "Only superuser can change a superuser's role"})
+	default:
+		log.Error("Failed to change role", "error", err)
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to change the role"})
 	}
 }
 
@@ -328,17 +498,19 @@ func (h *Handler) RemoveUser(c *fiber.Ctx) error {
 		})
 	}
 
-	// Check permissions
-	if !teamUser.CanManageTeam() {
-		return c.Status(fiber.StatusForbidden).JSON(fiber.Map{
-			"error": "Admin access required",
-		})
-	}
-
 	teamUserID, paramErr := c.ParamsInt("id")
 	if paramErr != nil || teamUserID == 0 {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
 			"error": "Invalid team user ID",
+		})
+	}
+
+	// On a hosted server anyone may leave. On a self-hosted one that could
+	// delete their account, so it stays with the admins.
+	leaving := h.hosted && uint(teamUserID) == teamUser.ID
+	if !teamUser.CanManageTeam() && !leaving {
+		return c.Status(fiber.StatusForbidden).JSON(fiber.Map{
+			"error": "Admin access required",
 		})
 	}
 
@@ -358,7 +530,7 @@ func (h *Handler) RemoveUser(c *fiber.Ctx) error {
 		})
 	}
 
-	if !teamUser.CanManageMember(&teamUserToDelete) {
+	if !leaving && !teamUser.CanManageMember(&teamUserToDelete) {
 		return c.Status(fiber.StatusForbidden).JSON(fiber.Map{
 			"error": "Only an owner can remove an owner",
 		})
@@ -391,12 +563,36 @@ func (h *Handler) RemoveUser(c *fiber.Ctx) error {
 		}
 	}
 
+	// On a hosted server the team keeps the names its members reserved.
+	reservations := tx.Model(&models.SubdomainReservation{}).Where("team_user_id = ?", teamUserToDelete.ID)
+	var reservationErr error
+	if h.hosted {
+		reservationErr = reservations.Update("team_user_id", nil).Error
+	} else {
+		reservationErr = reservations.Delete(&models.SubdomainReservation{}).Error
+	}
+	if reservationErr != nil {
+		tx.Rollback()
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
+			"error": "Failed to update reserved subdomains",
+		})
+	}
+
 	// Delete team user
 	if err := tx.Delete(&teamUserToDelete).Error; err != nil {
 		tx.Rollback()
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
 			"error": "Failed to remove user from team",
 		})
+	}
+
+	if h.hosted && !leaving {
+		if err := services.RememberRemoval(tx, teamUserToDelete.TeamID, &teamUserToDelete.User); err != nil {
+			tx.Rollback()
+			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
+				"error": "Failed to remove user from team",
+			})
+		}
 	}
 
 	// Check if user has any other team memberships
@@ -426,7 +622,12 @@ func (h *Handler) RemoveUser(c *fiber.Ctx) error {
 			}
 		}
 
-		if err := tx.Delete(&teamUserToDelete.User).Error; err != nil {
+		// SQLite does not delete these by itself.
+		err := tx.Where("user_id = ?", teamUserToDelete.UserID).Delete(&models.UserIdentity{}).Error
+		if err == nil {
+			err = tx.Delete(&teamUserToDelete.User).Error
+		}
+		if err != nil {
 			tx.Rollback()
 			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
 				"error": "Failed to delete user",

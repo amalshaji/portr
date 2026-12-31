@@ -12,7 +12,7 @@ COPY assets/brand/portr-mark-on-light.svg ./public/portr-mark-on-light.svg
 
 RUN bun run build:app
 
-FROM golang:1.25-alpine AS builder
+FROM golang:1.27-alpine AS builder
 
 RUN apk add --no-cache gcc musl-dev
 

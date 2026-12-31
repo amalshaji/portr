@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/valyala/fasthttp"
@@ -17,6 +18,7 @@ const (
 	SessionCookie = "__Host-portr_session"
 	OAuthCookie   = "__Host-portr_oauth"
 	csrfCookie    = "__Host-portr_csrf"
+	attemptCookie = "__Host-portr_login"
 	CSRFHeader    = "X-CSRF-Token"
 
 	sessionMaxAge = 7 * 24 * 60 * 60
@@ -41,6 +43,31 @@ func EnsureCSRFCookie(c *fiber.Ctx) {
 		setCookie(c, csrfCookie, CSRFToken(session), sessionMaxAge, false)
 	}
 }
+
+// SetLoginAttempt ties an emailed sign-in code to this browser.
+func SetLoginAttempt(c *fiber.Ctx, attempt string, lifetime time.Duration) {
+	setCookie(c, attemptCookie, attempt, int(lifetime.Seconds()), true)
+}
+
+func LoginAttempt(c *fiber.Ctx) string {
+	return c.Cookies(attemptCookie)
+}
+
+func ClearLoginAttempt(c *fiber.Ctx) {
+	setCookie(c, attemptCookie, "", 0, true)
+}
+
+// NoPasswords refuses the password actions on hosted servers, where people sign
+// in with a connected account.
+func NoPasswords(c *fiber.Ctx) error {
+	return c.Status(fiber.StatusForbidden).JSON(fiber.Map{
+		"code":     "passwords_disabled",
+		"error":    noPasswordsMessage,
+		"password": noPasswordsMessage, // where the sign-in form shows errors
+	})
+}
+
+const noPasswordsMessage = "This server does not use passwords. Sign in with GitHub or Google"
 
 func setCookie(c *fiber.Ctx, name, value string, maxAge int, httpOnly bool) {
 	cookie := &fiber.Cookie{
@@ -108,11 +135,15 @@ func refuseRequest(c *fiber.Ctx) error {
 
 // SecurityHeaders limits what a page can load and stops other sites from
 // showing the dashboard inside theirs. The Vite dev server needs scripts from
-// its own address, so development gets a shorter policy.
-func SecurityHeaders(https, useVite bool) fiber.Handler {
+// its own address, so development gets a shorter policy. With billing, pages may
+// also open Razorpay's payment window.
+func SecurityHeaders(https, useVite, billing bool) fiber.Handler {
 	policy := "frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'"
 	if !useVite {
 		policy += "; default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:"
+		if billing {
+			policy += "; script-src 'self' https://checkout.razorpay.com; frame-src https://api.razorpay.com https://checkout.razorpay.com; connect-src 'self' https://api.razorpay.com https://lumberjack.razorpay.com"
+		}
 	}
 	return func(c *fiber.Ctx) error {
 		c.Set(fiber.HeaderContentSecurityPolicy, policy)

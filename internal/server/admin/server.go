@@ -9,19 +9,31 @@ import (
 	"strings"
 	"time"
 
+	"github.com/amalshaji/portr/internal/server/admin/api/abuse"
 	"github.com/amalshaji/portr/internal/server/admin/api/auth"
 	"github.com/amalshaji/portr/internal/server/admin/api/autosignup"
+	"github.com/amalshaji/portr/internal/server/admin/api/billing"
+	"github.com/amalshaji/portr/internal/server/admin/api/cli"
 	"github.com/amalshaji/portr/internal/server/admin/api/config"
 	"github.com/amalshaji/portr/internal/server/admin/api/connection"
+	"github.com/amalshaji/portr/internal/server/admin/api/customdomain"
+	"github.com/amalshaji/portr/internal/server/admin/api/handover"
+	"github.com/amalshaji/portr/internal/server/admin/api/invite"
+	"github.com/amalshaji/portr/internal/server/admin/api/plan"
 	"github.com/amalshaji/portr/internal/server/admin/api/subdomain"
 	"github.com/amalshaji/portr/internal/server/admin/api/team"
+	"github.com/amalshaji/portr/internal/server/admin/api/teamdomain"
+	"github.com/amalshaji/portr/internal/server/admin/api/tunnelaccess"
+	usageAPI "github.com/amalshaji/portr/internal/server/admin/api/usage"
 	"github.com/amalshaji/portr/internal/server/admin/api/user"
 	"github.com/amalshaji/portr/internal/server/admin/db"
 	"github.com/amalshaji/portr/internal/server/admin/middleware"
 	"github.com/amalshaji/portr/internal/server/admin/scheduler"
+	"github.com/amalshaji/portr/internal/server/admin/services"
 	"github.com/amalshaji/portr/internal/server/admin/utils"
 	serverConfig "github.com/amalshaji/portr/internal/server/config"
 	"github.com/amalshaji/portr/internal/server/stats"
+	"github.com/amalshaji/portr/internal/server/usage"
 	"github.com/charmbracelet/log"
 	"github.com/gofiber/fiber/v2"
 	"github.com/gofiber/fiber/v2/middleware/cors"
@@ -40,13 +52,16 @@ var templateFS embed.FS
 var staticFS embed.FS
 
 type Server struct {
-	app            *fiber.App
-	config         *serverConfig.AdminConfig
-	db             *db.AdminDB
-	auth           *middleware.AuthMiddleware
-	scheduler      *scheduler.Scheduler
-	store          *session.Store
-	startTime      time.Time
+	app       *fiber.App
+	config    *serverConfig.AdminConfig
+	db        *db.AdminDB
+	auth      *middleware.AuthMiddleware
+	scheduler *scheduler.Scheduler
+	store     *session.Store
+	startTime time.Time
+	// subscriptions is nil on servers without payments. It holds locks, so there
+	// is only one.
+	subscriptions  *services.SubscriptionService
 	statsCollector *stats.StatsCollector
 }
 
@@ -66,7 +81,14 @@ func NewServer(cfg *serverConfig.AdminConfig, database *gorm.DB) *Server {
 	}))
 
 	https := strings.HasPrefix(cfg.DomainAddress(), "https://")
-	app.Use(middleware.SecurityHeaders(https, cfg.UseVite))
+	app.Use(middleware.SecurityHeaders(https, cfg.UseVite, cfg.BillingEnabled()))
+
+	app.Use(func(c *fiber.Ctx) error {
+		if cfg.ServesOnlyTunnels(string(c.Context().Host())) {
+			return c.Status(fiber.StatusNotFound).SendString("Not found")
+		}
+		return c.Next()
+	})
 
 	app.Use(cors.New(cors.Config{
 		AllowOrigins:     cfg.DomainAddress(),
@@ -89,7 +111,7 @@ func NewServer(cfg *serverConfig.AdminConfig, database *gorm.DB) *Server {
 		config:         cfg,
 		db:             db.New(database),
 		auth:           middleware.NewAuthMiddleware(database, cfg.Hosted),
-		scheduler:      scheduler.New(database),
+		scheduler:      scheduler.New(database, cfg.Hosted),
 		store:          store,
 		startTime:      time.Now(),
 		statsCollector: stats.NewStatsCollector(),
@@ -100,6 +122,18 @@ func NewServer(cfg *serverConfig.AdminConfig, database *gorm.DB) *Server {
 		return c.Next()
 	})
 
+	server.scheduler.Add("Check custom domains", 10*time.Minute, services.NewCustomDomainService(database, cfg).Recheck)
+	if cfg.Hosted {
+		server.scheduler.Add("Send data limit emails", time.Minute, services.NewDataNoticeService(database, cfg).Send)
+	}
+	if cfg.BillingEnabled() {
+		server.subscriptions = services.NewSubscriptionService(database, services.NewRazorpayService(cfg.Razorpay.APIURL, cfg.Razorpay.KeyID, cfg.Razorpay.KeySecret))
+		server.scheduler.Add("End replaced subscriptions", time.Hour, server.subscriptions.SettleAll)
+		server.scheduler.Add("Send payment reminders", time.Hour, services.NewPaymentReminderService(database, cfg).Send)
+	}
+	server.scheduler.Add("Clean up traffic counts", 6*time.Hour, func(ctx context.Context) error {
+		return usage.CleanUp(ctx, database)
+	})
 	server.setupRoutes()
 
 	return server
@@ -135,17 +169,46 @@ func (s *Server) setupRoutes() {
 	s.setupAuthRoutes(v1)
 	s.setupUserRoutes(v1)
 	s.setupTeamRoutes(v1)
+	if s.config.Hosted && s.config.EmailEnabled() {
+		s.setupInviteRoutes(v1)
+		s.setupTeamDomainRoutes(v1)
+		s.setupHandoverRoutes(v1)
+		v1.Post("/abuse-reports", abuse.NewHandler(s.db.DB, s.config).Report)
+	}
 	s.setupConnectionRoutes(v1)
 	s.setupSubdomainRoutes(v1)
+	s.setupCustomDomainRoutes(v1)
 	s.setupConfigRoutes(v1)
-	s.setupAutoSignupRoutes(v1)
+	if !s.config.Hosted {
+		s.setupAutoSignupRoutes(v1)
+	}
+	tunnelAccess := tunnelaccess.NewHandler(s.db.DB, s.config)
+	v1.Get("/team/tunnel-access", s.auth.RequireTeamUser, tunnelAccess.Get)
+	v1.Patch("/team/tunnel-access", s.auth.RequireAdmin, tunnelAccess.Update)
+	v1.Get("/usage", s.auth.RequireTeamUser, usageAPI.NewHandler(s.db.DB, s.config).Get)
+	if s.config.Hosted {
+		s.setupPlanRoutes(v1)
+	}
+	s.setupCLIRoutes(v1)
 	s.setupAdminRoutes(v1)
+	if s.config.BillingEnabled() {
+		s.setupBillingRoutes(v1)
+	}
 
 	s.app.Use("/static", filesystem.New(filesystem.Config{
 		Root:       http.FS(staticFS),
 		PathPrefix: "static",
 		Browse:     false,
 	}))
+
+	s.app.Get(tunnelaccess.LoginPath, s.auth.OptionalAuth, tunnelAccess.Login)
+
+	if s.config.Hosted {
+		// The website links here. The sign-in page itself is at "/".
+		s.app.Get("/login", func(c *fiber.Ctx) error {
+			return c.Redirect("/", fiber.StatusFound)
+		})
+	}
 
 	s.app.Get("/*", s.auth.RequireAuthRedirect, func(c *fiber.Ctx) error {
 		// Skip static paths
@@ -161,11 +224,32 @@ func (s *Server) setupAuthRoutes(v1 fiber.Router) {
 	authGroup := v1.Group("/auth")
 
 	authGroup.Get("/auth-config", authHandler.GetAuthConfig)
-	authGroup.Post("/login", authHandler.Login)
+	if s.config.Hosted {
+		authGroup.Post("/login", middleware.NoPasswords)
+		if s.config.EmailEnabled() {
+			authGroup.Get("/code", authHandler.GetCode)
+			authGroup.Post("/code", authHandler.SendCode)
+			authGroup.Post("/code/verify", authHandler.VerifyCode)
+		}
+	} else {
+		authGroup.Post("/login", authHandler.Login)
+	}
 	authGroup.Post("/logout", s.auth.RequireAuth, authHandler.Logout)
 
 	authGroup.Get("/github", authHandler.GitHubLogin)
-	authGroup.Get("/github/callback", authHandler.GitHubCallback)
+	authGroup.Get("/github/callback", s.auth.OptionalAuth, authHandler.GitHubCallback)
+	authGroup.Get("/google", authHandler.GoogleLogin)
+	authGroup.Get("/google/callback", s.auth.OptionalAuth, authHandler.GoogleCallback)
+
+	account := v1.Group("/user/me", s.auth.RequireAuth)
+	account.Get("/identities", authHandler.ListIdentities)
+	account.Post("/identities/:provider/connect", authHandler.ConnectIdentity)
+	account.Delete("/identities/:provider", authHandler.DisconnectIdentity)
+	if s.config.Hosted && s.config.EmailEnabled() {
+		account.Post("/email", authHandler.SendEmailChange)
+		account.Post("/email/confirm", authHandler.SendEmailConfirm)
+		account.Post("/email/verify", authHandler.VerifyEmail)
+	}
 }
 
 func (s *Server) setupUserRoutes(v1 fiber.Router) {
@@ -175,12 +259,16 @@ func (s *Server) setupUserRoutes(v1 fiber.Router) {
 	userGroup.Get("/me", s.auth.RequireTeamUser, userHandler.GetCurrentUser)
 	userGroup.Get("/me/teams", s.auth.RequireAuth, userHandler.GetUserTeams)
 	userGroup.Patch("/me/update", s.auth.RequireAuth, userHandler.UpdateUser)
-	userGroup.Patch("/me/change-password", s.auth.RequireAuth, userHandler.ChangePassword)
+	if s.config.Hosted {
+		userGroup.Patch("/me/change-password", s.auth.RequireAuth, middleware.NoPasswords)
+	} else {
+		userGroup.Patch("/me/change-password", s.auth.RequireAuth, userHandler.ChangePassword)
+	}
 	userGroup.Patch("/me/rotate-secret-key", s.auth.RequireTeamUser, userHandler.RotateSecretKey)
 }
 
 func (s *Server) setupTeamRoutes(v1 fiber.Router) {
-	teamHandler := team.NewHandler(s.db.DB, s.store, s.config)
+	teamHandler := team.NewHandler(s.db.DB, s.store, s.config, s.subscriptions)
 	teamGroup := v1.Group("/team")
 
 	teamGroup.Get("/", s.auth.RequireSuperuser, teamHandler.ListTeams)
@@ -190,10 +278,45 @@ func (s *Server) setupTeamRoutes(v1 fiber.Router) {
 	} else {
 		teamGroup.Post("/", s.auth.RequireSuperuser, teamHandler.CreateTeam)
 	}
+	teamGroup.Patch("/", s.auth.RequireAdmin, teamHandler.RenameTeam)
+	if s.config.Hosted {
+		teamGroup.Delete("/", s.auth.RequireTeamUser, teamHandler.DeleteTeam)
+		teamGroup.Post("/restore", s.auth.RequireSuperuser, teamHandler.RestoreTeam)
+		teamGroup.Post("/suspend", s.auth.RequireSuperuser, teamHandler.SuspendTeam)
+		teamGroup.Post("/unsuspend", s.auth.RequireSuperuser, teamHandler.UnsuspendTeam)
+	}
 	teamGroup.Get("/users", s.auth.RequireTeamUser, teamHandler.GetTeamUsers)
 	teamGroup.Post("/add", s.auth.RequireAdmin, teamHandler.AddUser)
-	teamGroup.Delete("/users/:id", s.auth.RequireAdmin, teamHandler.RemoveUser)
-	teamGroup.Post("/users/:id/reset-password", s.auth.RequireAdmin, teamHandler.ResetUserPassword)
+	teamGroup.Patch("/users/:id", s.auth.RequireAdmin, teamHandler.ChangeRole)
+	teamGroup.Delete("/users/:id", s.auth.RequireTeamUser, teamHandler.RemoveUser)
+	if s.config.Hosted {
+		teamGroup.Post("/users/:id/reset-password", s.auth.RequireAdmin, middleware.NoPasswords)
+	} else {
+		teamGroup.Post("/users/:id/reset-password", s.auth.RequireAdmin, teamHandler.ResetUserPassword)
+	}
+}
+
+func (s *Server) setupInviteRoutes(v1 fiber.Router) {
+	handler := invite.NewHandler(s.db.DB, s.config)
+	teamInvites := v1.Group("/team/invites", s.auth.RequireAdmin)
+
+	teamInvites.Get("/", handler.List)
+	teamInvites.Post("/", handler.Create)
+	teamInvites.Post("/:id/resend", handler.Resend)
+	teamInvites.Delete("/:id", handler.Cancel)
+
+	v1.Post("/invite", s.auth.OptionalAuth, handler.Show)
+	v1.Post("/invite/accept", s.auth.RequireAuth, handler.Accept)
+}
+
+func (s *Server) setupHandoverRoutes(v1 fiber.Router) {
+	handler := handover.NewHandler(s.db.DB, s.config, s.subscriptions)
+	group := v1.Group("/team/handover", s.auth.RequireTeamUser)
+
+	group.Get("/", handler.Get)
+	group.Post("/", handler.Request)
+	group.Delete("/", handler.Cancel)
+	group.Post("/accept", handler.Accept)
 }
 
 func (s *Server) setupConnectionRoutes(v1 fiber.Router) {
@@ -211,6 +334,18 @@ func (s *Server) setupSubdomainRoutes(v1 fiber.Router) {
 	group.Get("/", handler.List)
 	group.Post("/", handler.Create)
 	group.Delete("/:subdomain", handler.Delete)
+	v1.Patch("/reserved-subdomains/:subdomain", s.auth.RequireAdmin, handler.SetAccess)
+}
+
+func (s *Server) setupCustomDomainRoutes(v1 fiber.Router) {
+	handler := customdomain.NewHandler(s.db.DB, s.config)
+	v1.Get("/custom-domains", s.auth.RequireTeamUser, handler.List)
+	group := v1.Group("/custom-domains", s.auth.RequireAdmin)
+
+	group.Post("/", handler.Create)
+	group.Patch("/:id", handler.Update)
+	group.Post("/:id/verify", handler.Verify)
+	group.Delete("/:id", handler.Delete)
 }
 
 func (s *Server) setupConfigRoutes(v1 fiber.Router) {
@@ -232,11 +367,58 @@ func (s *Server) setupAutoSignupRoutes(v1 fiber.Router) {
 	autoSignupGroup.Patch("/", s.auth.RequireSuperuser, autoSignupHandler.Update)
 }
 
+// setupTeamDomainRoutes serves the hosted form of auto signup, which each team
+// sets for itself.
+func (s *Server) setupTeamDomainRoutes(v1 fiber.Router) {
+	handler := teamdomain.NewHandler(s.db.DB, s.config)
+	group := v1.Group("/team/auto-signup", s.auth.RequireAdmin)
+
+	group.Get("/", handler.Get)
+	group.Patch("/", handler.Update)
+	group.Post("/domains", handler.Add)
+	group.Post("/domains/:id/verify", handler.Verify)
+	group.Delete("/domains/:id", handler.Remove)
+
+	v1.Get("/user/me/open-teams", s.auth.RequireAuth, handler.ListOpen)
+	v1.Post("/user/me/open-teams/:id/join", s.auth.RequireAuth, handler.Join)
+}
+
+func (s *Server) setupCLIRoutes(v1 fiber.Router) {
+	handler := cli.NewHandler(s.db.DB, s.config)
+	group := v1.Group("/cli")
+
+	group.Post("/authorize", s.auth.RequireAuth, handler.Authorize)
+	group.Post("/token", handler.Token)
+}
+
 func (s *Server) setupAdminRoutes(v1 fiber.Router) {
-	teamHandler := team.NewHandler(s.db.DB, s.store, s.config)
+	teamHandler := team.NewHandler(s.db.DB, s.store, s.config, s.subscriptions)
 	adminGroup := v1.Group("/admin", s.auth.RequireAPIAuth)
 
 	adminGroup.Post("/users", teamHandler.AddUserWithAPIKey)
+}
+
+func (s *Server) setupPlanRoutes(v1 fiber.Router) {
+	handler := plan.NewHandler(s.db.DB)
+	v1.Get("/team/plan", s.auth.RequireTeamUser, handler.Get)
+	v1.Put("/staff/teams/:id/plan", s.auth.RequireSuperuser, handler.Give)
+}
+
+func (s *Server) setupBillingRoutes(v1 fiber.Router) {
+	// Outside the group below, because Razorpay has no user.
+	messages := billing.NewMessageHandler(s.db.DB, s.config.Razorpay.WebhookSecret, s.subscriptions)
+	v1.Post("/razorpay/webhook", messages.Receive)
+
+	handler := billing.NewHandler(s.db.DB, s.config, s.subscriptions)
+	v1.Post("/staff/refunds", s.auth.RequireSuperuser, handler.Refund)
+	group := v1.Group("/billing", s.auth.RequireTeamUser, handler.RequireOwner)
+
+	group.Get("/plans", handler.ListPlans)
+	group.Get("/subscription", handler.GetSubscription)
+	group.Get("/overview", handler.Overview)
+	group.Post("/subscribe", handler.Subscribe)
+	group.Post("/cancel", handler.Cancel)
+	group.Post("/verify-payment", handler.VerifyPayment)
 }
 
 func (s *Server) handleIndex(c *fiber.Ctx) error {

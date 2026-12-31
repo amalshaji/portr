@@ -317,7 +317,7 @@ func checkSecretKey(ctx context.Context, cfg config.Config) (string, doctorCheck
 		return "", check
 	}
 
-	connectionID, err := tunneltransport.CreateNewConnectionWithContext(ctx, doctorClientConfig(cfg))
+	created, err := tunneltransport.CreateNewConnectionWithContext(ctx, doctorClientConfig(cfg))
 	if err != nil {
 		check.Status = doctorFail
 		check.Detail = err.Error()
@@ -327,7 +327,7 @@ func checkSecretKey(ctx context.Context, cfg config.Config) (string, doctorCheck
 
 	check.Status = doctorPass
 	check.Detail = fmt.Sprintf("accepted by %s (reserved a short-lived diagnostic connection)", cfg.ServerUrl)
-	return connectionID, check
+	return created.ConnectionID, check
 }
 
 // checkWebSocketEndpoint performs the websocket connect handshake without
@@ -515,7 +515,7 @@ func checkDashboardPort(cfg config.Config) doctorCheck {
 
 	// Mirrors the probe the dashboard itself does before binding.
 	client := &http.Client{Timeout: 2 * time.Second}
-	response, err := client.Get(fmt.Sprintf("http://localhost:%d/is-this-portr-server", cfg.DashboardPort))
+	response, err := client.Get(cfg.GetDashboardAddress() + "/is-this-portr-server")
 	if err != nil {
 		check.Status = doctorPass
 		check.Detail = fmt.Sprintf("port %d is free", cfg.DashboardPort)

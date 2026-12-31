@@ -2,8 +2,8 @@ package services
 
 import (
 	"context"
-	"database/sql"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"time"
@@ -18,10 +18,15 @@ var (
 	ErrSubdomainInUse         = errors.New("subdomain is in use")
 	ErrSubdomainUnavailable   = errors.New("subdomain is unavailable")
 	ErrReservationExists      = errors.New("reservation already exists")
-	ErrReservationLimit       = errors.New("reservation limit reached")
 	ErrReservationNotFound    = errors.New("reservation not found")
+	ErrReservationNotYours    = errors.New("reservation belongs to another member")
 	ErrReservationUnavailable = errors.New("reservation service is busy")
 )
+
+// ReservationLimitError says how many names the member or team may reserve.
+type ReservationLimitError struct{ Limit int }
+
+func (e *ReservationLimitError) Error() string { return "reservation limit reached" }
 
 const transactionAttempts = 3
 
@@ -42,18 +47,52 @@ type ReservedSubdomain struct {
 	ClaimStatus SubdomainClaimStatus
 }
 
+// SubdomainService manages reserved names. On hosted servers the whole team
+// shares its reservations. On self-hosted servers each member keeps their own.
 type SubdomainService struct {
-	db *gorm.DB
+	db     *gorm.DB
+	hosted bool
 }
 
-func NewSubdomainService(db *gorm.DB) *SubdomainService {
-	return &SubdomainService{db: db}
+func NewSubdomainService(db *gorm.DB, hosted bool) *SubdomainService {
+	return &SubdomainService{db: db, hosted: hosted}
 }
 
-func (s *SubdomainService) List(ctx context.Context, teamUserID uint) ([]ReservedSubdomain, error) {
+// heldBy limits a reservation query to the ones the member may use.
+func (s *SubdomainService) heldBy(db *gorm.DB, teamUser *models.TeamUser) *gorm.DB {
+	if s.hosted {
+		return db.Where("team_id = ?", teamUser.TeamID)
+	}
+	return db.Where("team_user_id = ?", teamUser.ID)
+}
+
+// CanRelease reports whether the member may give up a reservation they can
+// see. Members release their own, admins and owners release any. A name with its
+// own rule for visitors is up to admins, because releasing it drops the rule.
+func CanRelease(teamUser *models.TeamUser, reservation *models.SubdomainReservation) bool {
+	return (isReservedBy(reservation, teamUser.ID) && reservation.Access == "") || teamUser.CanManageTeam()
+}
+
+func isReservedBy(reservation *models.SubdomainReservation, teamUserID uint) bool {
+	return reservation.TeamUserID != nil && *reservation.TeamUserID == teamUserID
+}
+
+// canUseReservation reports whether the member may open a tunnel on the name.
+func canUseReservation(teamUser *models.TeamUser, reservation *models.SubdomainReservation, hosted bool) bool {
+	if hosted {
+		return reservation.TeamID == teamUser.TeamID
+	}
+	return isReservedBy(reservation, teamUser.ID)
+}
+
+func (s *SubdomainService) List(ctx context.Context, teamUser *models.TeamUser) ([]ReservedSubdomain, error) {
 	var reservations []models.SubdomainReservation
-	if err := s.db.WithContext(ctx).
-		Where("team_user_id = ?", teamUserID).
+	query := s.heldBy(s.db.WithContext(ctx), teamUser)
+	if s.hosted {
+		// Shared lists show who reserved each name.
+		query = query.Preload("TeamUser.User")
+	}
+	if err := query.
 		Order("created_at DESC").
 		Find(&reservations).Error; err != nil {
 		return nil, err
@@ -98,23 +137,43 @@ func (s *SubdomainService) List(ctx context.Context, teamUserID uint) ([]Reserve
 	return items, nil
 }
 
-func (s *SubdomainService) Reserve(ctx context.Context, teamUserID uint, subdomain string, limit int) (*ReservedSubdomain, error) {
+// LimitFor returns the team's own limit if staff set one, and otherwise the
+// server's.
+func (s *SubdomainService) LimitFor(db *gorm.DB, teamID uint, serverLimit int) (int, error) {
+	if !s.hosted {
+		return serverLimit, nil
+	}
+	var team models.Team
+	if err := db.Select("id", "reserved_subdomain_limit").First(&team, teamID).Error; err != nil {
+		return 0, err
+	}
+	if team.ReservedSubdomainLimit != nil {
+		return *team.ReservedSubdomainLimit, nil
+	}
+	return serverLimit, nil
+}
+
+func (s *SubdomainService) Reserve(ctx context.Context, member *models.TeamUser, subdomain string, limit int) (*ReservedSubdomain, error) {
+	if s.hosted && mayNotUse(member, subdomain) {
+		return nil, ErrSubdomainBlocked
+	}
+
 	reservation := &ReservedSubdomain{ClaimStatus: SubdomainClaimIdle}
-	err := withSubdomainRetry(ctx, s.db, func(tx *gorm.DB) error {
+	err := claimSubdomain(ctx, s.db, subdomain, func(tx *gorm.DB) error {
 		reservation.ClaimStatus = SubdomainClaimIdle
 		membershipQuery := tx.WithContext(ctx)
 		if tx.Dialector.Name() == "postgres" {
 			membershipQuery = membershipQuery.Clauses(clause.Locking{Strength: "UPDATE"})
 		}
 		var teamUser models.TeamUser
-		if err := membershipQuery.First(&teamUser, teamUserID).Error; err != nil {
+		if err := membershipQuery.First(&teamUser, member.ID).Error; err != nil {
 			return err
 		}
 
 		var existing models.SubdomainReservation
 		err := tx.WithContext(ctx).Where("LOWER(subdomain) = ?", subdomain).First(&existing).Error
 		switch {
-		case err == nil && existing.TeamUserID == teamUserID:
+		case err == nil && canUseReservation(&teamUser, &existing, s.hosted):
 			return ErrReservationExists
 		case err == nil:
 			return ErrSubdomainUnavailable
@@ -127,7 +186,7 @@ func (s *SubdomainService) Reserve(ctx context.Context, teamUserID uint, subdoma
 			Where("LOWER(subdomain) = ? AND status IN (?, ?)", subdomain, models.ConnectionStatusReserved, models.ConnectionStatusActive).
 			First(&openConnection).Error
 		switch {
-		case err == nil && openConnection.CreatedByID != teamUserID:
+		case err == nil && openConnection.CreatedByID != teamUser.ID && !(s.hosted && openConnection.TeamID == teamUser.TeamID):
 			return ErrSubdomainUnavailable
 		case err == nil:
 			reservation.ClaimStatus = claimStatusForConnection(openConnection.Status)
@@ -135,17 +194,26 @@ func (s *SubdomainService) Reserve(ctx context.Context, teamUserID uint, subdoma
 			return err
 		}
 
+		// The whole team shares one limit, so its members take turns.
+		if s.hosted {
+			if err := lockUntilCommit(tx.WithContext(ctx), fmt.Sprintf("reservations of team %d", teamUser.TeamID)); err != nil {
+				return err
+			}
+		}
 		var count int64
-		if err := tx.WithContext(ctx).Model(&models.SubdomainReservation{}).
-			Where("team_user_id = ?", teamUserID).
+		if err := s.heldBy(tx.WithContext(ctx).Model(&models.SubdomainReservation{}), &teamUser).
 			Count(&count).Error; err != nil {
 			return err
 		}
+		limit, err := s.LimitFor(tx.WithContext(ctx), teamUser.TeamID, limit)
+		if err != nil {
+			return err
+		}
 		if limit == 0 || count >= int64(limit) {
-			return ErrReservationLimit
+			return &ReservationLimitError{Limit: limit}
 		}
 
-		created := models.SubdomainReservation{Subdomain: subdomain, TeamUserID: teamUserID}
+		created := models.SubdomainReservation{Subdomain: subdomain, TeamID: teamUser.TeamID, TeamUserID: &teamUser.ID}
 		if err := tx.WithContext(ctx).Create(&created).Error; err != nil {
 			return err
 		}
@@ -161,26 +229,50 @@ func (s *SubdomainService) Reserve(ctx context.Context, teamUserID uint, subdoma
 	return reservation, nil
 }
 
-func (s *SubdomainService) Release(ctx context.Context, teamUserID uint, subdomain string) error {
-	result := s.db.WithContext(ctx).
-		Where("team_user_id = ? AND LOWER(subdomain) = ?", teamUserID, subdomain).
-		Delete(&models.SubdomainReservation{})
-	if result.Error != nil {
-		return result.Error
-	}
-	if result.RowsAffected == 0 {
+func (s *SubdomainService) Release(ctx context.Context, teamUser *models.TeamUser, subdomain string) error {
+	var reservation models.SubdomainReservation
+	err := s.heldBy(s.db.WithContext(ctx), teamUser).Where("LOWER(subdomain) = ?", subdomain).First(&reservation).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return ErrReservationNotFound
 	}
-	return nil
+	if err != nil {
+		return err
+	}
+	if !CanRelease(teamUser, &reservation) {
+		return ErrReservationNotYours
+	}
+	return s.db.WithContext(ctx).Delete(&reservation).Error
 }
 
-func withSubdomainRetry(ctx context.Context, db *gorm.DB, operation func(*gorm.DB) error) error {
+// SetAccess gives one of the team's reserved names its own rule for visitors.
+// Empty makes it follow the team's rule again.
+func (s *SubdomainService) SetAccess(ctx context.Context, teamID uint, subdomain, access string) error {
+	if access != "" && !isTunnelAccess(access) {
+		return ErrInvalidTunnelAccess
+	}
+	changed := s.db.WithContext(ctx).Model(&models.SubdomainReservation{}).
+		Where("team_id = ? AND LOWER(subdomain) = ?", teamID, subdomain).Update("access", access)
+	if changed.Error == nil && changed.RowsAffected == 0 {
+		return ErrReservationNotFound
+	}
+	return changed.Error
+}
+
+// claimSubdomain runs an operation that gives someone a subdomain, as a tunnel
+// or a reservation. Operations on the same subdomain run one after another,
+// because each checks both tables before it writes to one of them.
+func claimSubdomain(ctx context.Context, db *gorm.DB, subdomain string, operation func(*gorm.DB) error) error {
 	if db.Dialector.Name() == "sqlite" {
 		sqliteSubdomainTransactions.Lock()
 		defer sqliteSubdomainTransactions.Unlock()
 	}
 	for attempt := 0; attempt < transactionAttempts; attempt++ {
-		err := db.WithContext(ctx).Transaction(operation, &sql.TxOptions{Isolation: sql.LevelSerializable})
+		err := db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+			if err := lockUntilCommit(tx, "subdomain "+strings.ToLower(subdomain)); err != nil {
+				return err
+			}
+			return operation(tx)
+		})
 		if err == nil || !isRetryableTransactionError(err) {
 			return err
 		}
@@ -191,6 +283,19 @@ func withSubdomainRetry(ctx context.Context, db *gorm.DB, operation func(*gorm.D
 		}
 	}
 	return ErrReservationUnavailable
+}
+
+// lockUntilCommit waits for other transactions that hold the lock with this
+// name. SQLite needs no lock, since it runs one write transaction at a time.
+//
+// Serializable transactions are no replacement. On small tables PostgreSQL sees
+// conflicts between different subdomains and refuses most of them when a client
+// opens many tunnels at once.
+func lockUntilCommit(tx *gorm.DB, name string) error {
+	if tx.Dialector.Name() != "postgres" {
+		return nil
+	}
+	return tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", "portr "+name).Error
 }
 
 func isConstraintError(err error, constraint string) bool {
@@ -209,9 +314,7 @@ func claimStatusForConnection(status string) SubdomainClaimStatus {
 
 func isRetryableTransactionError(err error) bool {
 	message := strings.ToLower(err.Error())
-	return strings.Contains(message, "sqlstate 40001") ||
-		strings.Contains(message, "could not serialize") ||
-		strings.Contains(message, "database is locked") ||
+	return strings.Contains(message, "database is locked") ||
 		strings.Contains(message, "database table is locked") ||
 		strings.Contains(message, "database is busy")
 }
